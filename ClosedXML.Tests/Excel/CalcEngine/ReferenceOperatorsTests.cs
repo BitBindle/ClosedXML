@@ -114,7 +114,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [TestCase("SUMPRODUCT(A1:A3*B1:B3)", 32)]
         [TestCase("SUMPRODUCT((A1:A3>1)*B1:B3)", 11)]
-        [TestCase("MMULT(TRANSPOSE(A1:A3*1),B1:B3)", 32)]
+        [TestCase("MMULT({1,2,3}*1,B1:B3)", 32)]
         [TestCase("ROWS(A1:A3*1)", 3)]
         [TestCase("SUMPRODUCT(ABS(-A1:A3))", 6)]
         [TestCase("SUMPRODUCT(INDEX(A1:B3,0,2))", 15)]

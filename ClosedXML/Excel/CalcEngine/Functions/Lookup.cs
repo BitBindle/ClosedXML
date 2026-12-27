@@ -40,6 +40,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("VLOOKUP", 3, 4, AdaptLookupInTable(Vlookup), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Looks in the first column of an array and moves across the row to return the value of a cell
 
             ce.KeepWholeArray(2, "HLOOKUP", "VLOOKUP");
+            ce.IntersectInNormalFormula("TRANSPOSE");
             ce.IntersectRange(2, "MATCH");
             ce.RefuseSheetRanges(XLError.IncompatibleValue, "HLOOKUP", "LOOKUP", "MATCH", "VLOOKUP");
             ce.RefuseExternalReferences("OFFSET");

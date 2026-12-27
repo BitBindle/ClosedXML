@@ -141,6 +141,11 @@ namespace ClosedXML.Excel.CalcEngine
         public void IntersectRange(int parameter, string functionName) => _func[functionName].IntersectedRangeParameter = parameter;
 
         /// <summary>
+        /// Set <see cref="FunctionDefinition.IntersectsInNormalFormula"/> for a function.
+        /// </summary>
+        public void IntersectInNormalFormula(string functionName) => _func[functionName].IntersectsInNormalFormula = true;
+
+        /// <summary>
         /// Set <see cref="FunctionDefinition.SheetRangeError"/> for functions.
         /// </summary>
         public void RefuseSheetRanges(XLError error, params ReadOnlySpan<string> functionNames)

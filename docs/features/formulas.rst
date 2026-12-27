@@ -355,6 +355,9 @@ has no such cell, the result is ``#REF!``.
 A range in an argument of one value is still the cell in the same row or
 column.
 
+``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
+Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.
+
 All rows after the last used row of the sheet have the same result. The calculation of a full column needs only one of them.
 For example, ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` only for the used rows and for one more row.
 The same applies to the operators, e.g. ``SUM((A:A>5)*B:B)``. A function with random numbers, e.g. ``RANDBETWEEN``, still
@@ -439,7 +442,8 @@ The functions read their arguments as Excel does:
   a formula converts to a number, and to the parts of a complex number. A cell with a number keeps all digits.
 * A number in a formula is not always the nearest number of its text. For example, ``=4022800.8089836`` is
   ``4022800.8089835998``, as in Excel. The same applies to a text that a formula or a method such as
-  ``GetValue<double>()`` converts to a number.
+  ``GetValue<double>()`` converts to a number. The zeros at the end have an effect, e.g. ``VALUE("538.9231957760")`` is
+  ``538.9231957760001``.
 * A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
   zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.

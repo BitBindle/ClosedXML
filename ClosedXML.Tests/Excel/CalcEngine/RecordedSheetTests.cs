@@ -13,6 +13,7 @@ public class RecordedSheetTests
     [TestCase("VLOOKUP(2,A1:C3,{1,2})", 2d, 20d)]
     [TestCase("VLOOKUP(2,A1:C3,{1,\"2\"})", 2d, 20d)]
     [TestCase("VLOOKUP(2,A1:C3,{1.9,2.5})", 2d, 20d)]
+    // The sheet has the next two formulas with other arrays: {1;99} is a column, and {1,2,3} has three items.
     [TestCase("VLOOKUP({1,99},A1:C3,{1,2},FALSE)", 1d, XLError.NoValueAvailable)]
     [TestCase("VLOOKUP({1,3},A1:C3,{1,2})", 1d, 3d)]
     [TestCase("VLOOKUP(2,A1:C3,{1,#NUM!})", XLError.CellReference, XLError.CellReference)]
@@ -53,6 +54,27 @@ public class RecordedSheetTests
         // No result is recorded for a cell with a text. An array with the same text is #REF!.
         Assert.AreEqual(XLError.CellReference, ws.Evaluate("VLOOKUP(2,A1:C3,C1)"));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("VLOOKUP(99,A1:C3,C1,FALSE)"));
+    }
+
+    [TestCase("TRANSPOSE(A1:A3)")]
+    [TestCase("TRANSPOSE(A1:A3*1)")]
+    [TestCase("ROWS(TRANSPOSE(A1:A3))")]
+    [TestCase("SUMPRODUCT(TRANSPOSE(A1:A3*1))")]
+    [Issue("339")]
+    public void Transpose_in_normal_formula_uses_the_cell_in_the_row_of_the_formula(string formula)
+    {
+        using var wb = CreateLookupWorkbook();
+        var ws = wb.Worksheet(1);
+        ws.Cell("K36").FormulaA1 = formula;
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("K36").Value);
+
+        // An array formula and an array of constants do not have implicit intersection.
+        ws.Range("K37:K37").FormulaArrayA1 = formula;
+        Assert.IsTrue(ws.Cell("K37").Value.IsNumber);
+        ws.Cell("K38").FormulaA1 = "SUM(TRANSPOSE({1,2,3}))";
+        Assert.AreEqual(6, ws.Cell("K38").Value);
+        ws.Cell("K39").FormulaA1 = "ROWS(TRANSPOSE({1,2,3}*1))";
+        Assert.AreEqual(3, ws.Cell("K39").Value);
     }
 
     [Test]

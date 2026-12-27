@@ -386,12 +386,22 @@ namespace ClosedXML.Excel.CalcEngine
                     return false;
             }
 
-            // Excel does not always read the nearest number, e.g. 4022800.8089835998 for 4022800.8089836. The zeros at the
-            // end also have an effect, e.g. 538.9231957760001 for 538.9231957760.
+            number = ConvertDigits(text, number);
+            return true;
+        }
+
+        /// <summary>
+        /// Convert a number as Excel does. Excel does not always read the nearest number, e.g. 4022800.8089835998 for
+        /// <c>4022800.8089836</c>. The zeros at the end also have an effect, e.g. 538.9231957760001 for <c>538.9231957760</c>.
+        /// </summary>
+        /// <param name="text">The text of the number.</param>
+        /// <param name="number">The nearest double of the first <see cref="MaxNumberDigits"/> digits.</param>
+        internal static double ConvertDigits(ReadOnlySpan<char> text, double number)
+        {
             if (double.IsNormal(number))
                 number = Functions.SignificantDigits.Read(number).ToDouble(Math.Min(CountDigits(text), MaxNumberDigits));
 
-            return true;
+            return Functions.XLMath.ToZeroIfSubnormal(number);
         }
 
         /// <summary>

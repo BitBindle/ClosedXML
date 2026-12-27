@@ -256,7 +256,7 @@ public class ComplexNumberFunctionTests
         few.Cell("B1").Value = 2;
         few.Cell("B2").Value = "2i";
         wb.AddWorksheet("Errors").Cell("XFD1048576").FormulaA1 = "1/0";
-        ws.Cell("A1").FormulaA1 = formula;
+        ws.Range("A1:A1").FormulaArrayA1 = formula;
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("A1").Value);
     }
 
@@ -269,7 +269,7 @@ public class ComplexNumberFunctionTests
         using var wb = new XLWorkbook(new LoadOptions { CancellationToken = cts.Token });
         var ws = wb.AddWorksheet();
         wb.AddWorksheet("Data").Cell("XFD1048576").Value = 2;
-        ws.Cell("A1").FormulaA1 = formula;
+        ws.Range("A1:A1").FormulaArrayA1 = formula;
         cts.CancelAfter(TimeSpan.FromMilliseconds(200));
 
         Assert.Throws<OperationCanceledException>(() => _ = ws.Cell("A1").Value);

@@ -191,10 +191,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                     if (databaseColumns[column] is not { } databaseColumn)
                     {
-                        // The criterion is a condition, not a value of a column. A constant text is not a true condition.
-                        if (criterion.IsText && IsConstantCell(ctx, criteriaArgument, row, column))
+                        // The criterion is a condition, not a value of a column.
+                        if (IsConstantCell(ctx, criteriaArgument, row, column))
                         {
-                            canMatch = false;
+                            canMatch &= IsTrueCondition(criterion);
                             continue;
                         }
 
@@ -212,6 +212,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             return rows;
+        }
+
+        /// <summary>
+        /// Is the constant a true condition? The text <c>TRUE</c> also is, but no other text.
+        /// </summary>
+        private static bool IsTrueCondition(ScalarValue constant)
+        {
+            if (constant.IsText)
+                return string.Equals(constant.GetText(), "TRUE", StringComparison.OrdinalIgnoreCase);
+
+            return constant.IsLogical ? constant.GetLogical() : constant.IsNumber && constant.GetNumber() != 0;
         }
 
         /// <summary>

@@ -138,6 +138,27 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.That(ws.Cell("E20").Value, Is.EqualTo(XLCellValue.FromObject(expected)));
         }
 
+        // Excel 16.0 selects each record for 5 below the label 5. The repository DnaCalc gives the rule for the other values.
+        [TestCase(5, 6)]
+        [TestCase(double.Epsilon, 6)]
+        [TestCase(0, 0)]
+        [TestCase(true, 6)]
+        [TestCase(false, 0)]
+        [TestCase("TRUE", 6)]
+        [TestCase("true", 6)]
+        [TestCase("TRUE ", 0)]
+        [TestCase("1", 0)]
+        [TestCase(XLError.DivisionByZero, 0)]
+        [Issue("339")]
+        public void Constant_criterion_without_column_is_a_condition(object criterion, int expectedCount)
+        {
+            using var wb = CreateWorkbook();
+            var ws = wb.Worksheet(1);
+            ws.Cell("K1").Value = 5;
+            ws.Cell("K2").Value = XLCellValue.FromObject(criterion);
+            Assert.That(ws.Evaluate("DCOUNT(A5:E11,,K1:K2)"), Is.EqualTo((XLCellValue)expectedCount));
+        }
+
         [Test]
         [Issue("337")]
         public void Array_of_fields_gives_result_for_each_field()
@@ -200,7 +221,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("A1").InsertData(new object[][]
             {
                 new object[] { "Tree", "Height", "Age", "Yield", "Profit", "Height", "Formula", "Tree" },
-                new object[] { "=Apple", ">10", null, null, null, "<16", true, "Banana" },
+                new object[] { "=Apple", ">10", null, null, null, "<16", null, "Banana" },
                 new object[] { "=Pear" },
                 new object[] { },
                 new object[] { "Tree", "Height", "Age", "Yield", "Profit" },
@@ -211,6 +232,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                 new object[] { "Pear", 9, 8, 8, 77 },
                 new object[] { "Apple", 8, 9, 6, 45 },
             });
+            ws.Cell("G2").FormulaA1 = "B6>10";
             return wb;
         }
     }

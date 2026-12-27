@@ -119,6 +119,12 @@ namespace ClosedXML.Excel.CalcEngine
         public int? IntersectedRangeParameter { get; set; }
 
         /// <summary>
+        /// Do ranges have implicit intersection in the normal formula of a cell, e.g. in <c>SUMPRODUCT(TRANSPOSE(A1:A3*1))</c>?
+        /// An array of constants does not change. A formula without a cell has no implicit intersection.
+        /// </summary>
+        public bool IntersectsInNormalFormula { get; set; }
+
+        /// <summary>
         /// The error that replaces a range of sheets in a parameter that accepts a range, e.g. <c>N(Jan:Mar!A1)</c>. It is
         /// <c>null</c>, if the function reads the range of sheets or finds the error.
         /// </summary>
@@ -144,6 +150,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// Is the argument the function that this function calls?
         /// </summary>
         public bool IsLambdaParameter(int paramIndex, int argCount) => paramIndex == (LambdaParameter == LastParameter ? argCount - 1 : LambdaParameter);
+
+        /// <summary>
+        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>.
+        /// </summary>
+        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula;
 
         /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
@@ -420,10 +431,16 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Replace the range in the <see cref="IntersectedRangeParameter"/> with its cell.
+        /// Replace the ranges of <see cref="IntersectsInNormalFormula"/> and <see cref="IntersectedRangeParameter"/> with a cell.
         /// </summary>
         private void IntersectRange(CalcContext ctx, Span<AnyValue> args)
         {
+            if (HasIntersectedArguments(ctx))
+            {
+                foreach (ref var item in args)
+                    item = item.ImplicitIntersection(ctx);
+            }
+
             if (!(IntersectedRangeParameter < args.Length) || !ctx.HasFormulaAddress)
                 return;
 
