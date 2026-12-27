@@ -210,6 +210,51 @@ public class ExtensionRuleCopyTests
     }
 
     [Test]
+    public void Many_copies_of_a_rule_are_one_rule([Values(1, 2)] int distance)
+    {
+        // The consolidation of all areas for each copy needs minutes.
+        const int copyCount = 2000;
+        using var file = CreateFile(("Rules", CreateFormatting(Expression)), ("Target", string.Empty));
+        using var wb = new XLWorkbook(file);
+        for (var i = 0; i < copyCount; ++i)
+            wb.Worksheet("Rules").Range("A1:B1").CopyTo(wb.Worksheet("Target").Cell(1 + i * distance, 1));
+
+        using var saved = Save(wb);
+        var rows = Enumerable.Range(0, copyCount).Select(i => 1 + i * distance);
+        var expected = distance == 1 ? $"A1:B{copyCount}" : string.Join(" ", rows.Select(row => $"A{row}:B{row}"));
+        Assert.AreEqual(expected + " A1=Source!$A$1", GetRules(saved, "Target"));
+    }
+
+    [Test]
+    public void Copied_rules_are_after_a_rule_without_a_priority([Values(null, int.MaxValue)] int? priority)
+    {
+        using var file = CreateFile(("Rules", GetRule("Source!$A$1=1", "J1:J9", 2, FirstId)), ("Target", string.Empty));
+        using (var package = SpreadsheetDocument.Open(file, true))
+        {
+            var worksheet = GetWorksheet(package, "Target");
+            var rule = worksheet.Descendants<ConditionalFormattingRule>().Single(rule => rule.Priority!.Value == 2);
+            rule.Priority = priority;
+            worksheet.Save();
+        }
+
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Rules").Cell("J1").CopyTo(wb.Worksheet("Target").Cell("J1"));
+        using var saved = Save(wb);
+        Assert.AreEqual("1, 2, 1, Source!$A$1=1, 2", GetRulesOfCell(saved, "Target", "J1"));
+    }
+
+    [Test]
+    public void Copied_rules_are_after_an_extension_rule_with_the_highest_priority()
+    {
+        var otherRule = GetRule("Source!$A$1=2", "J1:J9", int.MaxValue, SecondId);
+        using var file = CreateFile(("Rules", GetRule("Source!$A$1=1", "J1:J9", 2, FirstId)), ("Target", otherRule));
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Rules").Cell("J1").CopyTo(wb.Worksheet("Target").Cell("J1"));
+        using var saved = Save(wb);
+        Assert.AreEqual("1, 2, Source!$A$1=2, 1, Source!$A$1=1, 2", GetRulesOfCell(saved, "Target", "J1"));
+    }
+
+    [Test]
     public void Copied_rule_of_the_sheet_is_after_a_rule_of_a_pivot_table()
     {
         var otherRule = GetRule("Source!$A$1=2", "J1:J9", 4, SecondId).Replace("<x14:conditionalFormatting ", "<x14:conditionalFormatting pivot=\"1\" ");

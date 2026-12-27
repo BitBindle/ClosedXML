@@ -185,10 +185,7 @@ namespace ClosedXML.Excel
             StopIfTrue = other.StopIfTrue;
             ExtensionElement = other.ExtensionElement;
             if (ExtensionElement is not null && worksheet == other._worksheet)
-            {
                 ExtensionRuleId = other.ExtensionRuleId;
-                Priority = other.Priority;
-            }
 
             var sourceAnchor = other.Areas[0].FirstPoint;
             var targetAnchor = Areas[0].FirstPoint;
@@ -210,7 +207,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// The id of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. The parts of a split rule have the same id
-        /// until the save. A copy has no id until the save.
+        /// until the save. A copy of a cell or of a sheet has no id until the save.
         /// </summary>
         internal string? ExtensionRuleId { get; set; }
 
@@ -219,6 +216,12 @@ namespace ClosedXML.Excel
         /// for a copy. The areas, the formulas, the priority and the id of the element can be old.
         /// </summary>
         internal X14.ConditionalFormattingRule? ExtensionElement { get; init; }
+
+        /// <summary>
+        /// The highest priority after a load. A rule of a file can have no priority, and it is then the last rule. The copies of other
+        /// rules can be after it.
+        /// </summary>
+        internal const int MaxLoadedPriority = 2_000_000_000;
 
         /// <summary>
         /// Priority of formatting rule. Lower values have higher priority than higher values.

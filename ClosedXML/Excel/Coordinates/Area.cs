@@ -395,6 +395,18 @@ internal readonly struct Area : IEquatable<Area>, IEnumerable<Point>
     }
 
     /// <summary>
+    /// Get the area with the cells beside it. An area at the edge of the sheet has no cells there.
+    /// </summary>
+    internal Area WithNeighbors()
+    {
+        return new Area(
+            Math.Max(TopRow - 1, XLHelper.MinRowNumber),
+            Math.Max(LeftColumn - 1, XLHelper.MinColumnNumber),
+            Math.Min(BottomRow + 1, XLHelper.MaxRowNumber),
+            Math.Min(RightColumn + 1, XLHelper.MaxColumnNumber));
+    }
+
+    /// <summary>
     /// Return a new range that has the same size as the current one,
     /// </summary>
     /// <param name="topLeftCorner">New top left coordinate of returned range.</param>

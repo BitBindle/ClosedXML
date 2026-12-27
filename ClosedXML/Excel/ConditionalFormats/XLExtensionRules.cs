@@ -86,7 +86,11 @@ internal sealed class XLExtensionRules : XLConditionalFormats
                 var otherRule = rule == lastRule ? GetLastRule(copy.Areas, except: rule) : lastRule;
                 if (!(otherRule?.Priority >= rule.Priority) && XLConditionalFormat.NoRangeComparer.Equals(rule, copy))
                 {
-                    rule.SetAreas(rule.GetConsolidatedAreas(new XLAreaList([.. rule.Areas, .. copy.Areas])));
+                    var areas = new XLAreaList([.. rule.Areas, .. copy.Areas]);
+
+                    // The consolidation reads all areas, so many copies need much time. Areas with a distance stay separate.
+                    var hasDistance = !copy.Areas.Any(area => rule.Areas.IntersectsWith(area.WithNeighbors()));
+                    rule.SetAreas(hasDistance ? areas : rule.GetConsolidatedAreas(areas));
                     return;
                 }
             }

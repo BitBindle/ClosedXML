@@ -25,7 +25,7 @@ internal static class ExtensionRules
     {
         var otherIds = worksheet.ConditionalFormats.Select<XLConditionalFormat, string>(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var elements = extensions.Descendants<X14.ConditionalFormattingRule>().ToList();
-        worksheet.ExtensionRules.HighestPriorityInFile = elements.Select(rule => rule.Priority?.Value ?? 0).DefaultIfEmpty().Max();
+        worksheet.ExtensionRules.HighestPriorityInFile = elements.Select(GetPriority).DefaultIfEmpty().Max();
         foreach (var rules in elements.ToLookup(rule => rule.Id?.Value, StringComparer.OrdinalIgnoreCase))
         {
             // The save needs the id to find the rule.
@@ -44,7 +44,7 @@ internal static class ExtensionRules
 
                 // Only the copy of a rule needs the element. The rules of a pivot table have no copies.
                 ExtensionElement = isOfPivotTable ? null : (X14.ConditionalFormattingRule)rule.CloneNode(true),
-                Priority = rule.Priority?.Value ?? 0,
+                Priority = GetPriority(rule),
             };
             if (rule.Type is not null)
                 extensionRule.ConditionalFormatType = rule.Type.Value.ToClosedXml();
@@ -88,13 +88,10 @@ internal static class ExtensionRules
             var id = rule.Id.WrapInBraces();
             var ruleElement = (X14.ConditionalFormattingRule)rule.ExtensionElement!.CloneNode(true);
             ruleElement.Id = id;
-            if (ruleElement.Priority is not null)
-                ruleElement.Priority = rule.Priority;
-
             var ruleParent = new X14.ConditionalFormatting(ruleElement, new OfficeExcel.ReferenceSequence());
             ruleParent.AddNamespaceDeclaration("xm", OpenXmlConst.XmMain2006);
             parent.Append(ruleParent);
-            SetAreasAndFormulas(ruleElement, rule, worksheet);
+            SetProperties(ruleElement, rule, worksheet);
             SetIdAfterSave(rule, id, worksheet, context);
         }
     }
@@ -129,7 +126,7 @@ internal static class ExtensionRules
                 AddCopy(ruleElement, rules[i]);
 
             if (rules.Count > 0)
-                SetAreasAndFormulas(ruleElement, rules[0], worksheet);
+                SetProperties(ruleElement, rules[0], worksheet);
             else
                 Remove(ruleElement);
         }
@@ -143,13 +140,19 @@ internal static class ExtensionRules
             var newParent = (X14.ConditionalFormatting)parent.CloneNode(false);
             newParent.Append(copy, new OfficeExcel.ReferenceSequence { Text = string.Empty });
             parent.InsertAfterSelf(newParent);
-            SetAreasAndFormulas(copy, rule, worksheet);
+            SetProperties(copy, rule, worksheet);
             SetIdAfterSave(rule, id, worksheet, context);
         }
     }
 
-    private static void SetAreasAndFormulas(X14.ConditionalFormattingRule ruleElement, XLConditionalFormat rule, XLWorksheet worksheet)
+    /// <summary>
+    /// Write the priority, the formulas and the areas of a rule to its element.
+    /// </summary>
+    private static void SetProperties(X14.ConditionalFormattingRule ruleElement, XLConditionalFormat rule, XLWorksheet worksheet)
     {
+        if (ruleElement.Priority is not null)
+            ruleElement.Priority = rule.Priority;
+
         foreach (var (formula, value) in GetFormulas(ruleElement).Zip(rule.Values.OrderBy(value => value.Key).Select(value => value.Value!.Value)))
         {
             if (XStringConvert.Decode(formula.Text) != value)
@@ -183,6 +186,11 @@ internal static class ExtensionRules
         rule.Remove();
         if (parent?.Elements<X14.ConditionalFormattingRule>().Any() is false)
             parent.Remove();
+    }
+
+    private static int GetPriority(X14.ConditionalFormattingRule rule)
+    {
+        return Math.Min(rule.Priority?.Value ?? 0, XLConditionalFormat.MaxLoadedPriority);
     }
 
     /// <summary>
