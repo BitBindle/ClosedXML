@@ -84,6 +84,12 @@ internal sealed class TextFormat
         var text = Math.Abs(number) >= maxExact
             ? FormatLargeNumber(number, culture, use1904DateSystem)
             : _format.Format(IsDate ? number : SignificantDigits.Limit(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
+
+        // The library gives the text of the number for a time that rounds to a day after the last day.
+        const double minTimeBeforeMidnight = 0.9999;
+        if (IsDate && Math.Abs(number) % 1 > minTimeBeforeMidnight && text == number.ToString("G15", culture))
+            throw new FormatException("The time rounds to a day after the last day.");
+
         if (_isFraction)
             text = LimitFraction(text, number < 0);
         else if (number < 0 && !_hasSections && !IsDate)
@@ -97,7 +103,7 @@ internal sealed class TextFormat
         if (_showsSystemTime && culture.NumberFormat.NumberGroupSeparator is not "\u202F")
             text = text.Replace('\u202F', ' ');
 
-        // The end of the text has a day that only the library needs.
+        // The end of the text has the parts that only the library needs.
         var end = _endOfText == default ? -1 : text.LastIndexOf(_endOfText);
         if (end >= 0)
             text = text[..end];
@@ -116,9 +122,6 @@ internal sealed class TextFormat
     {
         var text = format.Format(number, culture, use1904DateSystem, _resolver);
         var start = text.IndexOf(LocalFormatCode.PartMark) + 1;
-        if (start == 0)
-            throw new FormatException("The time rounds to a day after the last day.");
-
         return text[start..text.LastIndexOf(LocalFormatCode.PartMark)];
     }
 
@@ -432,9 +435,8 @@ internal sealed class TextFormat
         {
             isFormatDate |= section.IsDate;
 
-            // For the library, a section with only marks is a text. It has no minus sign, and it can't have the code of a calendar.
-            if (dateParts.Count > 0 && section.HasOnlyMarksOfDate)
-                result.Append('"').Append(endOfText).Append("\"d");
+            if (dateParts.Count > 0 && section.IsDate)
+                AddEndOfText();
 
             if (system == SystemPattern.None || section.IsText)
                 return;
@@ -444,6 +446,15 @@ internal sealed class TextFormat
             showsSystemTime |= system == SystemPattern.Time;
             result.Length = resultStart;
             result.Append(condition).Append(system == SystemPattern.Time ? "[$-F400]h:mm:ss" : "[$-F800]yyyy");
+        }
+
+        // The library does not know the marks. For it, a section with only marks is a text, so it has no minus sign, and it can't have
+        // the code of a calendar. A section with the mark of a minute and without a different time does not round to a second.
+        void AddEndOfText()
+        {
+            var needsTime = !section.HasTime && dateParts.Any(part => part.IsMinute && result.ToString(resultStart, result.Length - resultStart).Contains(part.Placeholder));
+            if (needsTime || section.HasOnlyMarksOfDate)
+                result.Append('"').Append(endOfText).Append(needsTime ? "\"d s" : "\"d");
         }
     }
 
