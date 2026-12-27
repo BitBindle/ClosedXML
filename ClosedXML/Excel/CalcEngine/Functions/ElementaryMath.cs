@@ -186,7 +186,9 @@ internal static class ElementaryMath
         var size = Math.Abs(x);
         var square = RegisterMath.Multiply(size, size);
         var root = RegisterMath.Sqrt(RegisterMath.Add(square, 1));
-        return Math.CopySign(Log(RegisterMath.Add(size, root)), x);
+
+        // The sum changes a negative zero to zero.
+        return Math.CopySign(Log(RegisterMath.Add(size, root)), x) + 0.0;
     }
 
     /// <summary>

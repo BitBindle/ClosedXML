@@ -7,14 +7,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
     /// The functions of the depreciation.
     /// </summary>
     /// <remarks>
-    /// The functions have the steps of Excel, so also their rounding errors. The steps of <c>DB</c>, <c>DDB</c>, <c>SYD</c> and
-    /// <c>VDB</c> are from the project DnaCalc. See also <see cref="RegisterMath"/>.
+    /// The functions have the steps of Excel, so also their rounding errors. The steps of <c>DB</c>, <c>DDB</c>, <c>SYD</c>,
+    /// <c>VDB</c>, <c>AMORLINC</c> and <c>AMORDEGRC</c> are from the project DnaCalc. See also <see cref="RegisterMath"/>.
     /// </remarks>
     internal static class Depreciation
     {
         /// <summary>
-        /// The maximum number of periods that <c>VDB</c> calculates one by one. An asset with more periods has a formula without
-        /// a loop. Its last digits can be different from Excel.
+        /// The maximum number of periods that <c>VDB</c>, <c>AMORLINC</c> and <c>AMORDEGRC</c> calculate one by one. The other
+        /// periods have a formula without a loop. Its last digits can be different from Excel.
         /// </summary>
         private const int MaxPeriods = 100_000;
 
@@ -199,9 +199,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return 0;
 
             // Excel subtracts each depreciation from the value. A long life needs too many steps, so it starts with a power.
-            var skippedPeriods = Math.Max(Math.Min(fullPeriods, lastPeriod - 1) - 1 - MaxPeriods, 0);
-            value *= GetRemainingPart(degressiveRate, skippedPeriods);
-            for (var periodsLeft = (int)(fullPeriods - skippedPeriods) - 1; value >= salvage && value > 0; periodsLeft--)
+            // The number of steps comes first, because the subtraction of 1 does not change a very large number.
+            var steps = (int)Math.Min(fullPeriods - 1, MaxPeriods);
+            value *= GetRemainingPart(degressiveRate, fullPeriods - 1 - steps);
+            for (var periodsLeft = steps; value >= salvage && value > 0; periodsLeft--)
             {
                 ctx.ThrowIfCancelled();
 
