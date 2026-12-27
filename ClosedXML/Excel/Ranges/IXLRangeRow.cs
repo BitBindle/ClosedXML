@@ -104,6 +104,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Deletes this range and shifts the cells below.
         /// </summary>
+        /// <remarks>
+        /// A moved cell keeps its visible format. A delete of a full row with a shift up moves the rows with their properties,
+        /// for example the height.
+        /// </remarks>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
         /// different table or of the autofilter of the sheet. The method does not change the sheet.
@@ -113,6 +117,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Deletes this range and shifts the surrounding cells accordingly.
         /// </summary>
+        /// <remarks>
+        /// A moved cell keeps its visible format. A delete of a full row with a shift up moves the rows with their properties,
+        /// for example the height.
+        /// </remarks>
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
         /// <exception cref="InvalidOperationException">
         /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a

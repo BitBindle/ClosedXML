@@ -5,6 +5,7 @@ using System.Data;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 
 namespace ClosedXML.Excel
 {
@@ -174,8 +175,9 @@ namespace ClosedXML.Excel
 
             var ws = _worksheets.Values.Single(w => w.Position == position);
             ws.IsDeleted = true;
+            var visitor = new DeletedSheetVisitor(ws);
             foreach (var listener in GetWorkbookListeners(_worksheets.Values.Where(sheet => sheet != ws).ToList()))
-                listener.OnSheetDeleted(ws.Name);
+                listener.OnSheetDeleted(visitor);
 
             _workbook.NotifyWorksheetDeleting(ws);
 

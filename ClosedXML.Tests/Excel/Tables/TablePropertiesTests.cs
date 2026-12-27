@@ -53,7 +53,7 @@ public class TablePropertiesTests
         ("delete of a column", "T[[#This Row],[a]]*2", ws => ws.Table("T").Field("a").Delete(), "#REF!*2"),
         ("delete of one of two columns", "SUM(T[[#This Row],[a]:[b]])", ws => ws.Table("T").Field("a").Delete(), "SUM(#REF!)"),
         ("delete of another table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Tables.Remove("Other"), "SUM(Other[x])"),
-        ("delete of the sheet of another table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Delete(), "SUM(Other[x])"),
+        ("delete of the sheet of another table", "SUM(Other[x])", ws => ws.Workbook.Worksheet("Other").Delete(), "SUM(#REF!)"),
         ("delete of another sheet", "A2*Other!$G$2", ws => ws.Workbook.Worksheet("Other").Delete(), "A2*#REF!"),
         ("unknown table", "SUM(Unknown[x],T[unknown])", ws => ws.Table("T").Field("a").Name = "x", "SUM(Unknown[x],T[unknown])"),
         ("sort of the columns", "A2*2", ws => ws.Range("B1:C4").SortLeftToRight(XLSortOrder.Descending), "#REF!*2"),

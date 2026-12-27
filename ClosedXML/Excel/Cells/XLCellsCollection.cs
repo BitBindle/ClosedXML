@@ -590,15 +590,12 @@ namespace ClosedXML.Excel
             ChangeFormulas((formula, origin) => formula.RenameSheet(origin, oldSheetName, newSheetName));
         }
 
-        void IWorkbookListener.OnSheetDeleted(string sheetName)
+        void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
         {
-            var visitor = new DeletedSheetVisitor(sheetName);
-
-            // Most formulas do not use the sheet, so do not parse them. A quoted name has two apostrophes for each apostrophe.
-            var nameInFormula = sheetName.Replace("'", "''");
+            // Most formulas do not use the sheet, so do not parse them.
             ChangeFormulas((formula, origin) =>
             {
-                if (formula.A1.Contains(nameInFormula, StringComparison.OrdinalIgnoreCase))
+                if (visitor.CanChange(formula.A1))
                     formula.DeleteSheet(origin, _ws.Name, visitor);
             });
         }

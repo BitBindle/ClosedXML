@@ -8,8 +8,8 @@ namespace ClosedXML.Tests.Excel.AutoFilters;
 
 /// <summary>
 /// A filter hides only the rows below its header row. A shift of cells can move the filter, but not the rows. A row that
-/// is no longer in the filter must be visible, because no filter can show it again. An insert through a range of full rows
-/// also moves the rows, so the hidden rows move with the filter.
+/// is no longer in the filter must be visible, because no filter can show it again. An insert or a delete through a range of
+/// full rows also moves the rows, so the hidden rows move with the filter.
 /// </summary>
 [TestFixture]
 [Issue("198")]
@@ -25,6 +25,9 @@ public class FilterRowShiftTests
         ("delete of two cells above", ws => { ws.Row(1).InsertRowsAbove(2); ws.Range("B1:B2").Delete(XLShiftDeletedCells.ShiftCellsUp); }, "B2:B5", [5]),
         ("delete of the cells one by one", ws => ws.Range("B2:B5").Rows().Delete(), null, []),
         ("delete of cells of full rows", ws => ws.Range("A2:XFD3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B3", [3]),
+        ("delete of the full header row", ws => ws.Range("A2:XFD2").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [4]),
+        ("delete of the full header row one by one", ws => ws.Range("A2:XFD2").Rows().Delete(), "B2:B4", [4]),
+        ("delete of full rows one by one", ws => ws.Range("A3:XFD4").Rows().Delete(), "B2:B3", [3]),
         ("delete of cells in another column", ws => ws.Range("C1:C3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B5", [3, 5]),
         ("insert of a cell above", ws => ws.Range("B1").InsertRowsAbove(1), "B3:B6", [5]),
         ("insert of many cells above", ws => ws.Range("B2").InsertRowsAbove(5), "B7:B10", []),
@@ -72,6 +75,22 @@ public class FilterRowShiftTests
         ws.Range("B3:B4").Delete(XLShiftDeletedCells.ShiftCellsUp);
 
         CollectionAssert.AreEqual(new[] { 2, 3, 6 }, GetHiddenRows(ws));
+    }
+
+    [Test]
+    [Issue("277")]
+    public void Row_that_the_user_hides_below_the_filter_moves_with_a_delete_of_full_rows([Values] bool isOneByOne)
+    {
+        using var wb = new XLWorkbook();
+        var ws = AddFilter(wb, false);
+        ws.Row(7).Hide();
+
+        if (isOneByOne)
+            ws.Range("A3:XFD4").Rows().Delete();
+        else
+            ws.Range("A3:XFD4").Delete(XLShiftDeletedCells.ShiftCellsUp);
+
+        CollectionAssert.AreEqual(new[] { 3, 5 }, GetHiddenRows(ws));
     }
 
     [Test]

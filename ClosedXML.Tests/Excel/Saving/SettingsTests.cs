@@ -296,12 +296,10 @@ internal class SettingsTests
     {
         using var file = CreateFile(ws =>
         {
-            ws.Workbook.CalculationOnSave = true;
             ws.Workbook.ForceFullCalculation = true;
             ws.Workbook.FullCalculationOnLoad = true;
-            ws.Workbook.FullPrecision = true;
         });
-        Assert.AreEqual(new[] { "1", "1", "1", "1" }, ReadFlags(file));
+        Assert.AreEqual(new[] { null, "1", "1", null }, ReadFlags(file));
 
         using var wb = new XLWorkbook(file);
         wb.CalculationOnSave = false;
@@ -320,10 +318,43 @@ internal class SettingsTests
     }
 
     [Test]
-    public void Calculation_flags_of_new_workbook_are_not_written()
+    [Issue("218")]
+    public void Calculation_flags_have_the_default_values_of_the_file_format()
     {
-        using var file = CreateFile();
+        using var file = CreateFile(ws => AssertDefaults(ws.Workbook));
         Assert.AreEqual(new string[] { null, null, null, null }, ReadFlags(file));
+
+        using var wb = new XLWorkbook(file);
+        AssertDefaults(wb);
+
+        static void AssertDefaults(IXLWorkbook workbook)
+        {
+            Assert.IsTrue(workbook.CalculationOnSave);
+            Assert.IsFalse(workbook.ForceFullCalculation);
+            Assert.IsFalse(workbook.FullCalculationOnLoad);
+            Assert.IsTrue(workbook.FullPrecision);
+        }
+    }
+
+    [Test]
+    [Issue("218")]
+    public void Calculation_flags_that_are_turned_on_again_keep_their_attributes()
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Workbook.CalculationOnSave = false;
+            ws.Workbook.FullPrecision = false;
+        });
+        Assert.AreEqual(new[] { "0", null, null, "0" }, ReadFlags(file));
+
+        using var wb = new XLWorkbook(file);
+        Assert.IsFalse(wb.CalculationOnSave);
+        Assert.IsFalse(wb.FullPrecision);
+        wb.CalculationOnSave = true;
+        wb.FullPrecision = true;
+
+        using var saved = PackageEditor.Save(wb);
+        Assert.AreEqual(new[] { "1", null, null, "1" }, ReadFlags(saved));
     }
 
     private static string[] ReadFlags(MemoryStream file)

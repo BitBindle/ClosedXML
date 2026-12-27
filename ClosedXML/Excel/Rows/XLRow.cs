@@ -129,12 +129,7 @@ namespace ClosedXML.Excel
 
         public void Delete()
         {
-            int rowNumber = RowNumber();
-            AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp, areRowsMoved: true);
-            Worksheet.DeleteRow(rowNumber);
-
-            // The other comments keep the row above them.
-            Worksheet.Internals.CellsCollection.LimitRowOffsetsOfComments(rowNumber);
+            AsRange().Delete(XLShiftDeletedCells.ShiftCellsUp);
         }
 
         public new IXLRows InsertRowsBelow(Int32 numberOfRows)
