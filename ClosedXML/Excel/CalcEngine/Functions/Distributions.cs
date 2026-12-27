@@ -225,7 +225,7 @@ internal static class Distributions
 
         return cumulative
             ? -SpecialFunctions.ExpMinusOne(exponent)
-            : lambda * Math.Exp(exponent);
+            : XLMath.ToZeroIfSubnormal(lambda * Math.Exp(exponent));
     }
 
     private static ScalarValue FUpperTail(CalcContext ctx, double x, double degreesOfFreedom1, double degreesOfFreedom2)
@@ -612,21 +612,39 @@ internal static class Distributions
     private static ScalarValue TTwoTailsInv(CalcContext ctx, double probability, double degreesOfFreedom)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
-        if (probability is <= 0 or > 1 || degreesOfFreedom < 1)
+
+        // Excel has a check only for the half of the probability. Above 1, the result is the one for the other tail.
+        if (probability is < 0 or >= 2 || degreesOfFreedom < 1)
             return XLError.NumberInvalid;
 
-        return GetTwoTailsOfTInv(probability, degreesOfFreedom);
+        if (XLMath.ToZeroIfSubnormal(probability / 2) == 0)
+            return GetTInvOfZero(degreesOfFreedom);
+
+        return probability > 1
+            ? -GetTwoTailsOfTInv(2 - probability, degreesOfFreedom)
+            : GetTwoTailsOfTInv(probability, degreesOfFreedom);
     }
 
     private static ScalarValue TInv(CalcContext ctx, double probability, double degreesOfFreedom)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
-        if (probability is <= 0 or > 1 || degreesOfFreedom < 1)
+        if (probability is < 0 or >= 1 || degreesOfFreedom < 1)
             return XLError.NumberInvalid;
+
+        if (probability == 0)
+            return GetTInvOfZero(degreesOfFreedom);
 
         return probability < 0.5
             ? -GetTwoTailsOfTInv(2 * probability, degreesOfFreedom)
             : GetTwoTailsOfTInv(2 * (1 - probability), degreesOfFreedom);
+    }
+
+    /// <summary>
+    /// The inverse of the probability 0. Excel divides by the tangent only for one degree of freedom.
+    /// </summary>
+    private static XLError GetTInvOfZero(double degreesOfFreedom)
+    {
+        return degreesOfFreedom == 1 ? XLError.DivisionByZero : XLError.NumberInvalid;
     }
 
     /// <summary>
@@ -671,9 +689,9 @@ internal static class Distributions
         if (exponential == 0)
             return 0;
 
-        return isInRange
+        return XLMath.ToZeroIfSubnormal(isInRange
             ? alpha / beta * Math.Pow(z, alpha - 1) * exponential
-            : alpha * Math.Exp(logarithm - Math.Log(x)) * exponential;
+            : alpha * Math.Exp(logarithm - Math.Log(x)) * exponential);
     }
 
     /// <summary>

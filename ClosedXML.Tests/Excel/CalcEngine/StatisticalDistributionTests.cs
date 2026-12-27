@@ -229,6 +229,9 @@ public class StatisticalDistributionTests
     [TestCase("T.INV(0.5,7)", 0)]
     [TestCase("T.INV.2T(1,7)", 0)]
     [TestCase("WEIBULL(0,1,4,FALSE)", 0)]
+    [TestCase("WEIBULL.DIST(745,1,1,FALSE)", 0)] // The exact result has less than the 53 bits of a double
+    [TestCase("WEIBULL.DIST(502681,0.5,1,FALSE)", 0)]
+    [TestCase("EXPON.DIST(745,1,FALSE)", 0)]
     [TestCase("WEIBULL(0,2,4,FALSE)", 0)]
     [TestCase("WEIBULL(0,2,4,TRUE)", 0)]
     [TestCase("WEIBULL(1E100,3,1,FALSE)", 0)]
@@ -348,8 +351,10 @@ public class StatisticalDistributionTests
     [TestCase("T.DIST.2T(1,0)")]
     [TestCase("T.DIST.RT(1,0)")]
     [TestCase("TINV(0,5)")]
-    [TestCase("TINV(1.1,5)")]
+    [TestCase("TINV(2,5)")]
     [TestCase("T.INV(0,5)")]
+    [TestCase("T.INV(1,1)")]
+    [TestCase("T.INV.2T(-0.05,10)")]
     [TestCase("T.INV(0.5,0)")]
     [TestCase("T.INV.2T(0.5,0)")]
     [TestCase("WEIBULL(-1,1,1,TRUE)")]
@@ -358,6 +363,24 @@ public class StatisticalDistributionTests
     public void Result_is_num_error(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    // The recorded results of Excel for a probability above 1
+    [TestCase("T.INV.2T(1.5,10)", -0.6998120613124317)]
+    [TestCase("T.INV.2T(1.0000001,10)", -1.284989018215513E-07)]
+    [TestCase("TINV(1.5,5)", -0.7266868438004216)]
+    [Issue("336")]
+    public void Inverse_of_two_tails_is_negative_for_a_probability_above_1(string formula, double expected)
+    {
+        Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(expected).Within(1E-9).Percent);
+    }
+
+    [TestCase("T.INV(0,1)")]
+    [TestCase("TINV(0,1)")]
+    [Issue("336")]
+    public void Inverse_of_the_probability_0_divides_by_zero_for_one_degree_of_freedom(string formula)
+    {
+        Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(formula));
     }
 
     [TestCase("GAMMA(\"x\")", XLError.IncompatibleValue)]
