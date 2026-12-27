@@ -1568,8 +1568,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg2Converted.TryPickT0(out var arg2, out var err2))
                     return err2;
 
+                // An empty argument is an omitted one, but a blank cell is 0.
                 double? arg3 = null;
-                if (args.Length > 3)
+                if (args.Length > 3 && !args[3].IsBlank)
                 {
                     if (!ToNumber(args[3], ctx).TryPickT0(out var arg3Number, out var err3))
                         return err3;

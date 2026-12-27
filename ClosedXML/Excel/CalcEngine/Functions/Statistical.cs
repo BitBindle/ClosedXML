@@ -548,15 +548,14 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue DevSq(CalcContext ctx, Span<AnyValue> args)
         {
-            var result = GetSquareDiffSum(ctx, args, TallyNumbers.Default);
-            if (!result.TryPickT0(out var squareDiff, out var error))
+            if (!GetNumbers(ctx, args).TryPickT0(out var numbers, out var error))
                 return error;
 
             // An outlier, most others return #DIV/0! when they can't calculate mean.
-            if (squareDiff.Count == 0)
+            if (numbers.Count == 0)
                 return XLError.NumberInvalid;
 
-            return squareDiff.Sum;
+            return GetSquareDiff(numbers, GetCorrectedMean(numbers));
         }
 
         private static ScalarValue Fisher(CalcContext ctx, double x)
@@ -1626,29 +1625,42 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Calculate <c>SUM((x_i - mean_x)^2)</c> and number of samples. This method uses two-pass algorithm.
-        /// There are several one-pass algorithms, but they are not numerically stable. In this case, accuracy
-        /// takes precedence.
+        /// Get the mean from the same sum as <c>AVERAGE</c>. The sum is zero if the last addition gives almost zero.
         /// </summary>
-        private static OneOf<SquareDiff, XLError> GetSquareDiffSum(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        private static double GetCorrectedMean(List<double> numbers)
         {
-            if (!tally.Tally(ctx, args, new SumState(0.0, 0)).TryPickT0(out var sumState, out var sumError))
-                return sumError;
+            var (previous, sum) = (0d, 0d);
+            foreach (var number in numbers)
+            {
+                previous = sum;
+                sum = RegisterMath.Add(sum, number);
+            }
 
-            if (sumState.Count == 0)
-                return new SquareDiff(0.0, 0, double.NaN);
-
-            var sampleMean = sumState.Sum / sumState.Count;
-
-            // Calculate sum of squares of deviations from sample mean
-            var initialSquareDiffState = new SquareDiff(Sum: 0.0, Count: 0, SampleMean: sampleMean);
-            var result = tally.Tally(ctx, args, initialSquareDiffState);
-
-            if (!result.TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            return squareDiff;
+            return Divide(XLMath.ToZeroIfAlmostZero(sum, previous), numbers.Count);
         }
+
+        /// <summary>
+        /// Calculate <c>SUM((x_i - mean)^2)</c>.
+        /// </summary>
+        private static double GetSquareDiff(List<double> numbers, double mean)
+        {
+            var sum = 0d;
+            foreach (var number in numbers)
+            {
+                var difference = RegisterMath.Subtract(number, mean);
+                sum = RegisterMath.Add(sum, Multiply(difference, difference));
+            }
+
+            return sum;
+        }
+
+        /// <summary>
+        /// A product or a quotient that is too small for a double is zero in Excel.
+        /// </summary>
+        private static double Multiply(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(x, y));
+
+        /// <inheritdoc cref="Multiply"/>
+        private static double Divide(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, y));
 
         /// <summary>
         /// Get the numbers of the arguments. A scalar argument must be a number, but an array or a reference can have other
@@ -1853,16 +1865,6 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly record struct SumState(double Sum, int Count) : ITallyState<SumState>
         {
             public SumState Tally(double number) => new(Sum + number, Count + 1);
-        }
-
-        private readonly record struct SquareDiff(double Sum, int Count, double SampleMean) : ITallyState<SquareDiff>
-        {
-            public SquareDiff Tally(double sampleValue)
-            {
-                var diff = sampleValue - SampleMean;
-                var sum = Sum + XLMath.ToZeroIfSubnormal(diff * diff);
-                return new SquareDiff(sum, Count + 1, SampleMean);
-            }
         }
 
         private readonly record struct AbsDiffState(double Sum, double Mean) : ITallyState<AbsDiffState>

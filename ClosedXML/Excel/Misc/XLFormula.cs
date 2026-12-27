@@ -2,6 +2,7 @@ using ClosedXML.Parser;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using ClosedXML.Excel.CalcEngine.Visitors;
 
 namespace ClosedXML.Excel
 {
@@ -90,14 +91,15 @@ namespace ClosedXML.Excel
             static bool IsNumber(string text) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
         }
 
+        /// <summary>
+        /// Get a copy of the formula of a rule for a different first cell.
+        /// </summary>
         internal XLFormula GetAdjustedCopy(Point sourceAnchor, Point targetAnchor)
         {
             if (!IsFormula)
                 return new XLFormula(this);
 
-            var formulaR1C1 = FormulaConverter.ToR1C1(Value, sourceAnchor.Row, sourceAnchor.Column);
-            var formulaA1 = FormulaConverter.ToA1(formulaR1C1, targetAnchor.Row, targetAnchor.Column);
-            return new XLFormula { _value = formulaA1, IsFormula = true };
+            return new XLFormula { _value = MovedFormulaVisitor.Move(Value, sourceAnchor, targetAnchor), IsFormula = true };
         }
     }
 }
