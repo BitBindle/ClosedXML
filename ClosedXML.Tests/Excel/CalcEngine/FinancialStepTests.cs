@@ -161,12 +161,30 @@ public class FinancialStepTests
     [TestCase("DOLLARFR(3E-308,16)", 0)]
     [TestCase("ACCRINTM(40000,40000,0.05,1000,0)", 0)]
     [TestCase("FVSCHEDULE(2,{1E300,1E300})", 0)]
+    [TestCase("TBILLEQ(40000,40100,3.6)", 0)]
+    [TestCase("TBILLEQ(60,61,360)", 0)]
+    [TestCase("TBILLPRICE(40000,40100,3.6)", 0)]
+    [TestCase("MIRR({-0.5,-100},0.1,0.1)", -1)]
+    [TestCase("MIRR({-1,-2,-3},0.1,1E100)", -1)]
+    [TestCase("RRI(2,5,0)", -1)]
     public void Function_has_the_result_of_Excel(string formula, double expected)
     {
         Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
     }
 
     [TestCase("XIRR({-1000,1000.000021},{45000,45365},-1E-300)")]
+    [TestCase("DOLLARDE(1.5,1.5E308)")]
+    [TestCase("DOLLARFR(1.5,1.5E308)")]
+    [TestCase("MIRR({-0.5,-100},-1E241,-5E-8)")]
+    [TestCase("MIRR({0.5,100},1E241,0.1)")]
+    [TestCase("MIRR({0.5,100},0.1,-1E241)")]
+    [TestCase("MIRR({-1,-2,-3},0.1,-1E241)")]
+    [TestCase("RRI(1,5,-5)")]
+    [TestCase("RRI(2,-5,5)")]
+    [TestCase("TBILLEQ(39538,39538,0.09)")]
+    [TestCase("TBILLEQ(40000,40100,3.7)")]
+    [TestCase("TBILLPRICE(39538,39538,0.09)")]
+    [TestCase("YIELDMAT(39522,39755,39522,0.0625,100,0)")]
     [TestCase("ODDLYIELD(150,20189,100,0.05,95,100,1,0)")]
     [TestCase("ODDLYIELD(150,20089,100,0.05,95,100,1,0)")]
     [TestCase("ODDLYIELD(500,40000,2,0.05,95,100,2,0)")]
@@ -176,6 +194,14 @@ public class FinancialStepTests
     public void Function_has_the_number_error_of_Excel(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase("MIRR({-1;5;0},0.1,1E200)")]
+    [TestCase("NPER(1E-20,-100,1000)")] // The sum of 1 and the rate is 1.
+    [TestCase("PDURATION(1E-20,5,6)")]
+    public void Function_has_the_division_error_of_Excel(string formula)
+    {
+        Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(formula));
     }
 
     // The coupon date on or before the last interest date is in 1900. In the test above, it is in 1899.
