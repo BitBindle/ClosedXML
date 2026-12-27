@@ -57,6 +57,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("NUMBERVALUE(\",,\",\".\")", Locale)]
         [TestCase("NUMBERVALUE(\",,\",\".\",\",\")")]
         [TestCase("NUMBERVALUE(\" \")")]
+        [TestCase("NUMBERVALUE(\"\u200E-5\",\".\",\",\")", Locale)]
+        [TestCase("NUMBERVALUE(\"\u00A05\",\".\",\",\")")]
         [TestCase("IFERROR(NUMBERVALUE(\"abc\"),0)")]
         [TestCase("FIXED(1)", Locale)]
         [TestCase("DOLLAR(1)", Locale)]

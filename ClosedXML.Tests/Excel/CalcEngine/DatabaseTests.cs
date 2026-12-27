@@ -204,6 +204,57 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
+        [Issue("339")]
+        public void Empty_text_criterion_selects_the_records_with_a_text()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").InsertData(new object[][]
+            {
+                new object[] { "Name", "Count" },
+                new object[] { "a", 1 },
+                new object[] { string.Empty, 2 },
+                new object[] { 5, 4 },
+                new object[] { null, 8 },
+            });
+            ws.Cell("D1").Value = "Name";
+            ws.Cell("D2").Value = string.Empty;
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)3));
+
+            ws.Cell("D2").FormulaA1 = "\"\"";
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)3));
+
+            // A blank cell is not a condition.
+            ws.Cell("D2").Value = Blank.Value;
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)15));
+
+            // Below an unknown label, the empty text is a constant condition that is not true.
+            ws.Cell("D1").Value = "Unknown";
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)15));
+            ws.Cell("D2").Value = string.Empty;
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)0));
+        }
+
+        [TestCase("TRUE", true)]
+        [TestCase("no", true)]
+        [TestCase(true, false)]
+        [TestCase(1, false)]
+        [Issue("339")]
+        public void Text_as_a_condition_depends_on_the_language(object criterion, bool dependsOnLanguage)
+        {
+            using var wb = CreateWorkbook();
+            var ws = wb.Worksheet(1);
+            ws.Cell("K1").Value = "Unknown";
+            ws.Cell("K2").Value = XLCellValue.FromObject(criterion);
+            ws.Cell("G2").Value = Blank.Value;
+            ws.Cell("J1").FormulaA1 = "DCOUNT(A5:E11,2,K1:K2)";
+
+            var records = new List<XLCalculationRecord>();
+            wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+            Assert.That(records.Exists(r => r.Kind == XLCalculationRecordKind.LocaleOperation), Is.EqualTo(dependsOnLanguage));
+        }
+
+        [Test]
         public void Field_of_two_cells_gives_one_error_in_dynamic_array_formula()
         {
             using var wb = CreateWorkbook();

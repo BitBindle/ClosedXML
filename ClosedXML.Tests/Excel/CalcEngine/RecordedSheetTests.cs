@@ -116,6 +116,12 @@ public class RecordedSheetTests
         ws.Cell("K36").FormulaA1 = formula;
         Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("K36").Value);
 
+        // These results are not recorded. The row 2 has the cell A2 of the range.
+        ws.Cell("K2").FormulaA1 = "SUM(TRANSPOSE(A1:A3))";
+        Assert.AreEqual(2, ws.Cell("K2").Value);
+        ws.Cell("L2").FormulaA1 = "SUM(FVSCHEDULE(1,A1:A3*1))";
+        Assert.AreEqual(3, ws.Cell("L2").Value);
+
         // An array formula and an array of constants do not have implicit intersection.
         ws.Range("K37:K37").FormulaArrayA1 = formula;
         Assert.IsTrue(ws.Cell("K37").Value.IsNumber);
@@ -165,7 +171,7 @@ public class RecordedSheetTests
         var ws = wb.AddWorksheet();
         ws.Cell("A1").InsertData(new[] { 1, 2, 2, 3, 5 });
         ws.Cell("E1").Value = true;
-        ws.Cell("F1").Value = "2";
+        ws.Cell("F1").Value = "1";
         ws.Cell("M1").Value = string.Empty;
         ws.Cell("N1").Value = "x";
         Assert.AreEqual(2, ws.Evaluate(formula));
