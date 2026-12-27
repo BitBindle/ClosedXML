@@ -970,7 +970,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (divisor == 0)
                 return XLError.DivisionByZero;
 
-            return double.IsFinite(divisor) ? Math.Truncate(dividend / divisor) + 0.0 : XLError.NumberInvalid;
+            // Excel refuses a divisor below the smallest normal number, also for a dividend of zero.
+            return double.IsNormal(divisor) ? Math.Truncate(RegisterMath.Divide(dividend, divisor)) + 0.0 : XLError.NumberInvalid;
         }
 
         private static ScalarValue Radians(double angle)
