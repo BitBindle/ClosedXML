@@ -52,6 +52,14 @@ internal abstract class SheetRangeEndVisitor : ColumnKeepingVisitor
     /// </summary>
     internal virtual bool CanChange(string formula) => formula.Contains(NameInFormula, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Can the change of a workbook change the formula? A visitor for a different change needs the parser for each formula.
+    /// </summary>
+    internal static bool CanChange(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> change, string formula)
+    {
+        return change is not SheetRangeEndVisitor visitor || visitor.CanChange(formula);
+    }
+
     public override TransformedSymbol Reference3D(ModContext ctx, SymbolRange range, ReadOnlySpan<char> firstSheet, ReadOnlySpan<char> lastSheet, ReferenceArea reference)
     {
         var isFirstChanged = IsChangedSheet(firstSheet);

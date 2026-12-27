@@ -308,7 +308,7 @@ namespace ClosedXML.Excel
 
         private static string Modify(string text, XLTableField field, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
-            return text.Length == 0 ? text : XLCellFormula.ShiftText(text, field.OwnerTable.Worksheet.Name, origin, visitor);
+            return text.Length == 0 || !SheetRangeEndVisitor.CanChange(visitor, text) ? text : XLCellFormula.ShiftText(text, field.OwnerTable.Worksheet.Name, origin, visitor);
         }
 
         /// <summary>

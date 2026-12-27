@@ -4,7 +4,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 
 /// <summary>
 /// A visitor for a sheet with a new position. If the first or the last sheet of a 3D reference moves to the other side of the
-/// other end, the reference loses it. A 3D reference keeps its text for each other move, as in Excel.
+/// other end, the reference loses it. A 3D reference keeps its ends for each other move, as in Excel.
 /// </summary>
 internal sealed class MovedSheetVisitor : SheetRangeEndVisitor
 {

@@ -201,7 +201,7 @@ namespace ClosedXML.Excel
                 formulaStart++;
 
             var formulaA1 = formula[formulaStart..].Trim();
-            if (formulaA1.Length == 0)
+            if (formulaA1.Length == 0 || !SheetRangeEndVisitor.CanChange(refMod, formulaA1))
                 return formula;
 
             try
