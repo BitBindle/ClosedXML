@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine.Functions;
@@ -120,9 +121,31 @@ public class DecimalDigitTests
     [Test]
     public void Comparison_does_not_round_a_number_near_the_limits()
     {
-        // No result of Excel is recorded for these numbers. The rule is that of DnaCalc.
-        Assert.AreEqual(false, Evaluate("A1=B1", 1.7976931348623157E308, 1.7976931348623155E308).GetBoolean());
+        // The repository DnaCalc gives this rule for Excel 16.0. It has no file with the recorded results.
+        Assert.AreEqual(false, Evaluate("A1=B1", double.MaxValue, Math.BitDecrement(double.MaxValue)).GetBoolean());
         Assert.AreEqual(false, Evaluate("A1=B1", 1E-310, 1.1E-310).GetBoolean());
+
+        // Only the second number has the limit 2^1023.
+        var limit = Math.ScaleB(1, 1023);
+        Assert.AreEqual(true, Evaluate("A1=B1", limit, Math.BitDecrement(limit)).GetBoolean());
+        Assert.AreEqual(false, Evaluate("A1=B1", Math.BitDecrement(limit), limit).GetBoolean());
+    }
+
+    [Test]
+    public void Criterion_rounds_a_number_near_the_largest_number()
+    {
+        var limit = Math.ScaleB(1, 1023);
+        Assert.AreEqual(2, Evaluate("COUNTIF(A1:B1,A1)", 1.5E308, Math.BitIncrement(1.5E308)).GetNumber());
+        Assert.AreEqual(3, Evaluate("COUNTIF(A1:C1,B1)", Math.BitDecrement(limit), limit, Math.BitIncrement(limit)).GetNumber());
+        Assert.AreEqual(1, Evaluate("COUNTIF(A1:C1,A1)", 1.5E308, 0, -1.5E308).GetNumber());
+    }
+
+    [Test]
+    public void Comparison_ignores_the_last_zero_of_16_digits()
+    {
+        // The first number has 15 digits and the second number has 16 digits. The operators read only these numbers in this way.
+        var number = Math.ScaleB(1, -485);
+        Assert.AreEqual(true, Evaluate("A1=B1", number, Math.BitDecrement(number)).GetBoolean());
     }
 
     // Each number has at most 15 digits, so the conversion of its digits gives the number again.
