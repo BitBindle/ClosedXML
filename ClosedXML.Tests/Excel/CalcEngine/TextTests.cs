@@ -1314,9 +1314,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             ws.Cell("C1").FormulaA1 = formula;
 
-            // Excel actually returns #CALC!, but we don't have that error, mostly
-            // because parser doesn't recognize it.
-            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C1").Value);
+            Assert.AreEqual(XLError.Calculation, ws.Cell("C1").Value);
         }
 
         [TestCase("TEXTJOIN(\",\", \"Invalid\", \"Hello\", \"World\")")]

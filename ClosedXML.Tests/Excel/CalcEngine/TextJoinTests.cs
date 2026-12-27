@@ -1,0 +1,114 @@
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// The delimiters, the errors and the size limit of <c>TEXTJOIN</c> and <c>CONCAT</c>.
+/// </summary>
+[TestFixture]
+public class TextJoinTests
+{
+    // The sources of the repository DnaCalc/DnaCalc have these recorded results of Excel.
+    [TestCase("TEXTJOIN(Ja:Ma!A1,1,\"a\",\"b\")", "a1b")]
+    [TestCase("TEXTJOIN(Ja:Ma!A1:A2,1,\"a\",\"b\",\"c\")", "a1b100c")]
+    [TestCase("TEXTJOIN(Fe:Ma!A1,1,\"a\",\"b\",\"c\")", "a2b3c")]
+    [TestCase("TEXTJOIN(Ja:Ma!A1,1,1)", "1")]
+    [TestCase("TEXTJOIN(1,1,Ja:Ma!A1)", "11213")]
+    [TestCase("TEXTJOIN((Ja!A1:A2,Ja!B1:B3),TRUE,{\"a\";\"b\"})", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(1,Ja:Ma!A1,1)", XLError.CellReference)]
+    [TestCase("TEXTAFTER(1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("TEXTBEFORE(1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("TEXTSPLIT(1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("TEXTSPLIT(1,1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("CHOOSECOLS(1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("CHOOSECOLS(1,1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("CHOOSEROWS(1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("CHOOSEROWS(1,1,Ja:Ma!A1)", XLError.CellReference)]
+    [TestCase("CHOOSECOLS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
+    [TestCase("CHOOSEROWS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
+    [Issue("460")]
+    public void Reference_to_sheets_gives_the_result_of_Excel(string formula, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var number = 0;
+        foreach (var name in new[] { "Ja", "Fe", "Ma" })
+        {
+            var sheet = wb.AddWorksheet(name);
+            sheet.Cell("A1").Value = ++number;
+            sheet.Cell("A2").Value = number * 100;
+        }
+
+        var ws = wb.AddWorksheet();
+        ws.Cell("C5").FormulaA1 = formula;
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("C5").Value);
+    }
+
+    [Test]
+    [Issue("460")]
+    public void Delimiters_of_a_range_repeat()
+    {
+        // The documentation of Microsoft for the function has this example.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A2").InsertData(new[]
+        {
+            new[] { "Tulsa", "OK", "74133", "US" },
+            new[] { "Seattle", "WA", "98109", "US" },
+            new[] { "Iselin", "NJ", "08830", "US" },
+        });
+        ws.Cell("A7").Value = "end";
+        ws.Cell("A8").InsertData(new[] { new[] { ",", ",", ",", ";" } });
+        Assert.AreEqual("Tulsa,OK,74133,US;Seattle,WA,98109,US;Iselin,NJ,08830,US;end", ws.Evaluate("TEXTJOIN(A8:D8,TRUE,A2:D7)"));
+    }
+
+    // The results are not recorded. The rule is the same as in the example of Microsoft.
+    [TestCase("TEXTJOIN({\",\",\";\"},TRUE,{\"a\",\"b\";\"c\",\"d\"})", "a,b;c,d")]
+    [TestCase("TEXTJOIN({\",\";\";\"},FALSE,\"a\",\"\",\"c\",\"d\")", "a,;c,d")]
+    [TestCase("TEXTJOIN({\",\";\";\"},TRUE,\"a\",\"\",\"c\",\"d\")", "a,c;d")]
+    [TestCase("TEXTJOIN(B1:B3,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczdxe")]
+    [TestCase("TEXTJOIN(B:B,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczde")]
+    [TestCase("TEXTJOIN(1:1048576,TRUE,\"a\",\"b\",\"c\")", "abxc")]
+    [TestCase("TEXTJOIN(A2,TRUE,\"a\",\"b\")", "ab")]
+    [TestCase("TEXTJOIN(,TRUE,\"a\",\"b\")", "ab")]
+    [TestCase("TEXTJOIN(SEQUENCE(2),TRUE,\"a\",\"b\",\"c\")", "a1b2c")]
+    [TestCase("TEXTJOIN(\"\",FALSE,1:1048576)", "xz")]
+    [TestCase("TEXTJOIN({\",\",#N/A},TRUE,\"a\",\"b\")", XLError.NoValueAvailable)]
+    [TestCase("TEXTJOIN(LAMBDA(x,x),TRUE,\"a\",\"b\")", XLError.IncompatibleValue)]
+    [Issue("460")]
+    public void Delimiters_repeat(string formula, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B1").Value = "x";
+        ws.Cell("B3").Value = "z";
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Evaluate(formula));
+    }
+
+    // The sources of the repository DnaCalc/DnaCalc have these recorded results of Excel. F1 has 32,767 characters.
+    [TestCase("TEXTJOIN(1/0,\"x\",\"a\")", XLError.DivisionByZero)]
+    [TestCase("TEXTJOIN(\",\",\"x\",1/0)", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(A5,A8,\"a\")", XLError.NoValueAvailable)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\"\",TRUE,F1,A5)", XLError.DivisionByZero)]
+    [TestCase("CONCAT(A8,1/0)", XLError.DivisionByZero)]
+    [TestCase("CONCAT(F1,\"b\",NA())", XLError.NoValueAvailable)]
+    [TestCase("CONCAT(F1,\"b\",A8)", XLError.Calculation)]
+    // The results are not recorded.
+    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,A8,1/0)", XLError.DivisionByZero)]
+    [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2,F1))", 32767)]
+    [TestCase("LEN(CONCAT(F1,A2,\"\"))", 32767)]
+    [Issue("460")]
+    public void Error_value_comes_before_the_error_of_a_cell(string formula, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A5").Value = XLError.DivisionByZero;
+        ws.Cell("A8").Value = XLError.NoValueAvailable;
+        ws.Cell("F1").Value = new string('a', XLHelper.CellTextLimit);
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Evaluate(formula));
+    }
+}

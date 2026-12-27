@@ -417,6 +417,9 @@ The functions read their arguments as Excel does:
   ``DEC2OCT``, ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``,
   ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and
   ``XIRR``.
+* The delimiter of ``TEXTJOIN`` can be a range or an array. The function uses the delimiters one after the other, and then
+  it starts again with the first one. For example, ``TEXTJOIN({",",";"},TRUE,"a","b","c","d")`` is ``a,b;c,d``.
+* ``CONCAT`` and ``TEXTJOIN`` give ``#CALC!`` if the result has more than 32,767 characters.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``. An error in an earlier argument comes first. For example, ``MROUND(#REF!,)`` is ``#REF!``.
 * ``GCD``, ``IMPRODUCT``, ``IMSUM``, ``LCM`` and ``MULTINOMIAL`` ignore an argument without a value after the first one. For

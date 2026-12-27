@@ -80,7 +80,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("TEXT", 2, 2, WithErrorOrder(Adapt(_Text), 0), FunctionFlags.Scalar); // Formats a number and converts it to text
             ce.RegisterFunction("TEXTAFTER", 2, 6, TextAfter, DelimiterFlags, AllowRange.Only, 1); // Returns the text after a delimiter
             ce.RegisterFunction("TEXTBEFORE", 2, 6, TextBefore, DelimiterFlags, AllowRange.Only, 1); // Returns the text before a delimiter
-            ce.RegisterFunction("TEXTJOIN", 3, 255, WithErrorOrder(WithDefaults(Adapt(TextJoin), 1, true), 1), FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0, 1); // Joins text via delimiter
+            ce.RegisterFunction("TEXTJOIN", 3, 255, WithDefaults(TextJoin, 1, true), DelimiterFlags, AllowRange.Except, 1); // Joins texts with a delimiter or a list of delimiters
             ce.RegisterFunction("TEXTSPLIT", 2, 6, TextSplit, DelimiterFlags | FunctionFlags.ReturnsArray, AllowRange.Only, 1, 2); // Splits a text into rows and columns at delimiters
             ce.RegisterFunction("TRIM", 1, 1, Adapt(Trim), FunctionFlags.Scalar); // Removes spaces from text
             ce.RegisterFunction("UNICHAR", 1, 1, Adapt(Unichar), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the character of a Unicode code point
@@ -91,7 +91,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("VALUETOTEXT", 1, 2, ValueToText, FunctionFlags.Scalar | FunctionFlags.Future); // Returns a value as a text
 
             ce.RefuseSheetRanges(XLError.IncompatibleValue, "T");
-            ce.RefuseSheetRanges(XLError.CellReference, "ARRAYTOTEXT");
+            ce.RefuseSheetRanges(XLError.CellReference, "ARRAYTOTEXT", "TEXTAFTER", "TEXTBEFORE", "TEXTSPLIT");
         }
 
         /// <summary>
@@ -387,6 +387,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Concat(CalcContext ctx, Span<AnyValue> args)
         {
+            // An error value comes before the error of a cell and before the error of a long text.
+            if (TryPickErrorValue(args, out var error))
+                return error;
+
             var sb = new StringBuilder();
             foreach (var arg in args)
             {
@@ -396,12 +400,12 @@ namespace ClosedXML.Excel.CalcEngine
                 foreach (var scalar in ctx.GetNonBlankValues(arg))
                 {
                     ctx.ThrowIfCancelled();
-                    if (!scalar.ToText(ctx.Culture).TryPickT0(out var text, out var error))
+                    if (!scalar.ToText(ctx.Culture).TryPickT0(out var text, out error))
                         return error;
 
                     sb.Append(text);
-                    if (sb.Length > 32767)
-                        return XLError.IncompatibleValue;
+                    if (sb.Length > XLHelper.CellTextLimit)
+                        return XLError.Calculation;
                 }
             }
 
@@ -1020,44 +1024,64 @@ namespace ClosedXML.Excel.CalcEngine
             return number is 0 or 1;
         }
 
-        private static ScalarValue TextJoin(CalcContext ctx, string delimiter, bool ignoreEmpty, List<AnyValue> texts)
+        /// <summary>
+        /// Join the texts. An error value has the order: the delimiter, the switch for empty texts, the texts. The errors of cells
+        /// come after them.
+        /// </summary>
+        private static AnyValue TextJoin(CalcContext ctx, Span<AnyValue> args)
         {
-            var first = true;
-            var sb = new StringBuilder();
-            foreach (var textValue in texts)
+            if (args[0].TryPickError(out var error))
+                return error;
+
+            if (!SignatureAdapter.CoerceToLogical(args[1], ctx).TryPickT0(out var ignoresEmpty, out error) || TryPickErrorValue(args[2..], out error) || !JoinDelimiters.TryCreate(ctx, args[0], out var delimiters, out error))
+                return error;
+
+            var result = new StringBuilder();
+            var count = 0L;
+            foreach (var arg in args[2..])
             {
-                if (textValue.IsUnion)
+                if (arg.IsUnion)
                     return XLError.IncompatibleValue;
 
-                // Optimization for large areas, e.g. column ranges
-                var textElements = ignoreEmpty
-                    ? ctx.GetNonBlankValues(textValue)
-                    : ctx.GetAllValues(textValue);
-                foreach (var scalar in textElements)
+                // A single blank value is an empty text. A blank cell of a range is not necessary if it adds no text.
+                var isSingle = arg.TryPickReference(out var reference, out _) ? reference.IsSingleCell() : arg.IsBlank;
+                var skipsBlank = !isSingle && (ignoresEmpty || delimiters.AreEmpty);
+                foreach (var value in skipsBlank ? ctx.GetNonBlankValues(arg) : ctx.GetAllValues(arg))
                 {
                     ctx.ThrowIfCancelled();
-                    if (!scalar.ToText(ctx.Culture).TryPickT0(out var text, out var error))
+
+                    // Excel checks the size before it reads the text, and also for a text that it ignores.
+                    var delimiter = count == 0 ? string.Empty : delimiters[count - 1];
+                    if (result.Length + delimiter.Length > XLHelper.CellTextLimit)
+                        return XLError.Calculation;
+
+                    if (!value.ToText(ctx.Culture).TryPickT0(out var text, out error))
                         return error;
 
-                    if (ignoreEmpty && text.Length == 0)
+                    if (result.Length + delimiter.Length + text.Length > XLHelper.CellTextLimit)
+                        return XLError.Calculation;
+
+                    if (ignoresEmpty && text.Length == 0)
                         continue;
 
-                    if (first)
-                    {
-                        sb.Append(text);
-                        first = false;
-                    }
-                    else
-                    {
-                        sb.Append(delimiter).Append(text);
-                    }
-
-                    if (sb.Length > XLHelper.CellTextLimit)
-                        return XLError.IncompatibleValue;
+                    result.Append(delimiter).Append(text);
+                    count++;
                 }
             }
 
-            return sb.ToString();
+            return result.ToString();
+        }
+
+        private static bool TryPickErrorValue(ReadOnlySpan<AnyValue> args, out XLError error)
+        {
+            foreach (var arg in args)
+            {
+                if (arg.TryPickError(out error))
+                    return true;
+            }
+
+            error = default;
+            return false;
         }
 
         private static ScalarValue Trim(CalcContext ctx, string text)
