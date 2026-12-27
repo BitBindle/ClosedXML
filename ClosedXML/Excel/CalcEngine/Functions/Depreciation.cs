@@ -48,9 +48,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var depreciation = Multiply(Multiply(cost, rate), month / 12);
             var value = RegisterMath.Subtract(cost, depreciation);
-            for (var i = 2; i <= Math.Min(lastPeriod, fullPeriods) && depreciation != 0 && double.IsFinite(value); i++)
+            for (var i = 2; i <= Math.Min(lastPeriod, fullPeriods) && double.IsFinite(value); i++)
             {
                 depreciation = Multiply(value, rate);
+                if (depreciation == 0)
+                    break;
+
                 value = RegisterMath.Subtract(value, depreciation);
             }
 
