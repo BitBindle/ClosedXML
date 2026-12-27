@@ -156,7 +156,7 @@ namespace ClosedXML.Excel
 
         private static string MoveFormula(string formula, Point origin, Point destination)
         {
-            // A user can write the formula with an equals sign. The parser does not accept it.
+            // A user can write the formula with an equal sign. The parser does not accept it.
             var text = formula.Trim();
             var formulaStart = text.StartsWith('=') ? 1 : 0;
             if (text.Length == formulaStart)

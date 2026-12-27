@@ -238,7 +238,7 @@ internal sealed class XLAreaShift
 
         // A rule can have many parts. Compare the references, because a change of the formula for each part is slow.
         var (rowBreaks, columnBreaks) = GetBreaks(references);
-        var groups = new List<(ReferenceArea?[] References, Point FirstCell, List<(int AreaIndex, Area Part)> Parts)>();
+        var groups = new List<(ReferenceArea?[] References, bool KeepsReferences, Point FirstCell, List<(int AreaIndex, Area Part)> Parts)>();
         foreach (var (areaIndex, part) in GetParts(rule.Areas))
             AddPart(areaIndex, part);
 
@@ -259,7 +259,7 @@ internal sealed class XLAreaShift
             foreach (var cells in GetPieces(part, rowBreaks, columnBreaks))
             {
                 // The shift can remove all cells of a piece. The piece stays with the cells beside it, so their area stays complete.
-                if (GetShiftedReferences(references, cells) is not { } shiftedReferences)
+                if (GetShiftedReferences(references, cells, out var keepsReferences) is not { } shiftedReferences)
                 {
                     if (previousGroup >= 0)
                         groups[previousGroup].Parts.Add((areaIndex, cells));
@@ -275,7 +275,12 @@ internal sealed class XLAreaShift
                 if (group == -1)
                 {
                     group = groups.Count;
-                    groups.Add((shiftedReferences, cells.FirstPoint, []));
+                    groups.Add((shiftedReferences, keepsReferences, cells.FirstPoint, []));
+                }
+                else if (keepsReferences && !groups[group].KeepsReferences)
+                {
+                    // The insert moves a reference of the first cell out of the sheet, but the formula of these cells stays complete.
+                    groups[group] = (shiftedReferences, true, cells.FirstPoint, groups[group].Parts);
                 }
 
                 groups[group].Parts.Add((areaIndex, piece));
@@ -452,8 +457,12 @@ internal sealed class XLAreaShift
     /// is null when a delete removes the cells of the reference.
     /// </summary>
     /// <remarks>The cells of the formula are the same ones as in <see cref="TryShift"/>.</remarks>
-    private ReferenceArea?[]? GetShiftedReferences(List<RelativeReference> references, Area part)
+    /// <param name="references">The references of the formulas.</param>
+    /// <param name="part">The part of the rule.</param>
+    /// <param name="keepsReferences">Does the insert keep all references in the sheet?</param>
+    private ReferenceArea?[]? GetShiftedReferences(List<RelativeReference> references, Area part, out bool keepsReferences)
     {
+        keepsReferences = true;
         var origin = part.FirstPoint;
         if (_shiftPoint(origin) is not { } shiftedOrigin)
             return null;
@@ -467,7 +476,10 @@ internal sealed class XLAreaShift
 
             // An insert can move a reference out of the sheet. This is no reason for a different formula.
             if (reference is null && InsertedArea is not null)
+            {
                 (reference, formulaCell) = (oldReference, origin);
+                keepsReferences = false;
+            }
 
             // The reference of the same cell for the first cell of the sheet. Two rows can have it on different sides of the edge.
             shiftedReferences[i] = reference?.MoveRelative(XLHelper.MinRowNumber - formulaCell.Row, XLHelper.MinColumnNumber - formulaCell.Column);

@@ -19,6 +19,7 @@ namespace ClosedXML.Tests.Excel.Coordinates;
 public class AreaFormulaTests
 {
     [TestCaseSource(nameof(GetShiftCases))]
+    [Issue("221")]
     public void Formula_keeps_its_meaning_after_a_change_of_the_cells(string areas, string formula, Action<IXLWorksheet> change, string expectedRules)
     {
         using var wb = new XLWorkbook();
@@ -159,6 +160,10 @@ public class AreaFormulaTests
         // A reference to the last row or the last column can leave the sheet. This is no reason for a new rule.
         yield return new("B1:B10 A1:A10", "A1>5", ws => ws.Column(5).InsertColumnsBefore(1), "B1:B10 A1:A10 A1>5");
         yield return new("A2:A10 A1:A1", "A1>5", ws => ws.Row(5).InsertRowsAbove(1), "A2:A5 A7:A11 A1:A1 A1>5 | A6:A6 A4>5");
+
+        yield return new("A1:A10", "A1048576>5", ws => ws.Row(5).InsertRowsAbove(1), "A1:A5 A7:A11 A1048576>5 | A6:A6 A4>5");
+        yield return new("A1:A1048576", "A1=A1048576", ws => ws.Row(5).InsertRowsAbove(1), "A1:A5 A7:A1048576 A1=A1048576 | A6:A6 A6=A4");
+        yield return new("A1:C1", "XFD1>5", ws => ws.Column(2).InsertColumnsBefore(1), "D1:D1 A1:B1 C1>5 | C1:C1 A1>5");
 
         yield return new("A2:A10", "$A2>5", ws => ws.Range("A5:A5").InsertRowsAbove(1), "A2:A11 $A2>5");
 
