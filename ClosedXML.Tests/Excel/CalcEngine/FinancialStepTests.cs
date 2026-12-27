@@ -110,7 +110,7 @@ public class FinancialStepTests
         Assert.AreEqual(expected, (double)Evaluate(function, arguments));
     }
 
-[TestCase("NPER", XLError.NumberInvalid, -0.1, -2.2250738585072014E-308, 0.5, 0, 2)]
+    [TestCase("NPER", XLError.NumberInvalid, -0.1, -2.2250738585072014E-308, 0.5, 0, 2)]
     [TestCase("NPER", XLError.NumberInvalid, 0.5, 2.2250738585072014E-308, -5.562684646268003E-308, 1, 0)]
     [TestCase("ODDLPRICE", XLError.NumberInvalid, 2956505, 2958434, 2956424, 0.086, 0.0625, 100, 2, 1)]
     [TestCase("ODDLPRICE", XLError.NumberInvalid, 2956505, 2958434, 2956424, 0.086, 0.0625, 100, 2, 0)]
