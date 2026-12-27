@@ -120,8 +120,14 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Fv(double rate, double numberOfPayments, double pmt, double presentValue, double type)
         {
-            return Annuity.GetFutureValue(rate, numberOfPayments, pmt, presentValue, type != 0).ToAnyValue();
+            return Annuity.GetFutureValue(rate, numberOfPayments, pmt, presentValue, IsStartOfPeriod(type)).ToAnyValue();
         }
+
+        /// <summary>
+        /// Is a payment at the start of its period? <c>FV</c>, <c>NPER</c>, <c>PV</c> and <c>RATE</c> read the type as a logical
+        /// value. The other functions accept each number except 0.
+        /// </summary>
+        private static bool IsStartOfPeriod(double type) => !XLMath.IsZeroAsLogical(type);
 
         private static ScalarValue FvSchedule(CalcContext ctx, double principal, AnyValue schedule)
         {
@@ -171,8 +177,6 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TallyNumbers.Default.Tally(ctx, new[] { values }, new Statistical.ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
 
-            // Without an income, the full amount of the payments is lost and Excel returns -100%. Its documentation has the
-            // error #DIV/0! for this case.
             var cashFlows = state.Values;
             if (cashFlows.Count < 2)
                 return XLError.DivisionByZero;
@@ -207,6 +211,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (!double.IsFinite(futureIncome))
                 return XLError.NumberInvalid;
 
+            // Without an income, the full amount of the payments is lost and Excel returns -100%. Its documentation has the
+            // error #DIV/0! for this case.
             var ratio = Divide(-Divide(futureIncome, reinvestGrowth), presentPayments);
             var lastPeriod = cashFlows.Count - 1;
             if (ratio < 0 && lastPeriod % 2 == 0)
@@ -257,7 +263,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Nper(double rate, double pmt, double presentValue, double futureValue, double type)
         {
-            if (rate == 0.0)
+            if (XLMath.IsZeroAsLogical(rate))
             {
                 if (XLMath.ToZeroIfSubnormal(pmt) == 0)
                     return XLError.DivisionByZero;
@@ -273,7 +279,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (periodGrowth <= 0)
                 return XLError.NumberInvalid;
 
-            if (type != 0.0)
+            if (IsStartOfPeriod(type))
                 pmt = Multiply(pmt, periodGrowth);
 
             // (1 + rate)^nper = (pmt - fv * rate) / (pv * rate + pmt)
@@ -326,13 +332,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Pv(double rate, double numberOfPayments, double pmt, double futureValue, double type)
         {
-            return Annuity.GetPresentValue(rate, numberOfPayments, pmt, futureValue, type != 0).ToAnyValue();
+            return Annuity.GetPresentValue(rate, numberOfPayments, pmt, futureValue, IsStartOfPeriod(type)).ToAnyValue();
         }
 
         private static AnyValue Rate(CalcContext ctx, double numberOfPayments, double pmt, double presentValue, double futureValue, double type, double guess)
         {
             return guess > -1
-                ? Annuity.FindRate(ctx, numberOfPayments, pmt, presentValue, futureValue, type != 0, guess).ToAnyValue()
+                ? Annuity.FindRate(ctx, numberOfPayments, pmt, presentValue, futureValue, IsStartOfPeriod(type), guess).ToAnyValue()
                 : XLError.IncompatibleValue;
         }
 
