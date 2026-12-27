@@ -28,6 +28,9 @@ public class FunctionLimitTests
 
     [TestCase("XIRR({-100,80},{1,366},1)")] // A guess of 1 or more has no interval below 0
     [TestCase("XIRR({-100,80},{1,366},1E300)")]
+    [TestCase("XIRR({-100,-109,10},{45000,45073,45365},1.5)")] // The fifth root of a negative number is a number
+    [TestCase("XIRR({-100,50},{45000,45730},1.5)")] // The square of a negative number is positive
+    [TestCase("XIRR({-100,240,1},{1,366,292001},0.75)")] // The growth of the last amount is too large
     [TestCase("XIRR({-100,110},{1,366},-0.2)")] // A negative guess has no interval above 0
     [TestCase("XIRR({-1,1E307},{1,2})")] // The interval grows only 100 times
     [TestCase("XIRR({-1,1.0000001,1E300,-1E300},{1,10000,10000,10000},-0.99999999999)")] // The value is not a number
