@@ -60,7 +60,7 @@ public class CircularMathTests
     }
 
     [Test]
-    public void Small_angle_has_the_nearest_number()
+    public void Small_angle_has_the_result_of_the_usual_pi()
     {
         // The two values of pi are different only after the first quarter of a circle.
         for (var angle = -0.78; angle <= 0.78; angle += 0.0103)
