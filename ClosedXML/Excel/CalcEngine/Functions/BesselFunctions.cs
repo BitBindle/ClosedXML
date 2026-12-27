@@ -171,7 +171,7 @@ internal static class BesselFunctions
             [40076544269, 745249964.8, 7189466.438, 47447.26470, 226.1030244, 1]);
 
         // The logarithm exists for each positive number, also for a subnormal one.
-        return rational + TwoOverPi * (J0(x) * Math.Log(x));
+        return rational + TwoOverPi * (J0(x) * ElementaryMath.Log(x));
     }
 
     private static Number Y1(double x)
@@ -193,7 +193,7 @@ internal static class BesselFunctions
             [-0.4900604943E+13, 0.1275274390E+13, -0.5153438139E+11, 0.7349264551E+9, -0.4237922726E+7, 0.8511937935E+4],
             [0.2499580570E+14, 0.4244419664E+12, 0.3733650367E+10, 0.2245904002E+8, 0.1020426050E+6, 0.3549632885E+3, 1],
             x);
-        return rational + TwoOverPi * (J1(x) * Math.Log(x) - 1 / number);
+        return rational + TwoOverPi * (J1(x) * ElementaryMath.Log(x) - 1 / number);
     }
 
     private static Number I0(Number x)
@@ -228,7 +228,7 @@ internal static class BesselFunctions
                 [1.25331414, -0.07832358, 0.02189568, -0.01062446, 0.00587872, -0.00251540, 0.00053208]);
         }
 
-        Number logarithm = Math.Log((x / 2).Value);
+        Number logarithm = ElementaryMath.Log((x / 2).Value);
         return GetPolynomial(x * x / 4, [-0.57721566, 0.42278420, 0.23069756, 0.03488590, 0.00262698, 0.00010750, 0.00000740]) -
                logarithm * I0(x);
     }
@@ -241,7 +241,7 @@ internal static class BesselFunctions
                 [1.25331414, 0.23498619, -0.03655620, 0.01504268, -0.00780353, 0.00325614, -0.00068245]);
         }
 
-        Number logarithm = Math.Log((x / 2).Value);
+        Number logarithm = ElementaryMath.Log((x / 2).Value);
         return logarithm * I1(x) +
                1 / x * GetPolynomial(x * x / 4, [1, 0.15443144, -0.67278579, -0.18156897, -0.01919402, -0.00110404, -0.00004686]);
     }

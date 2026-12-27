@@ -285,6 +285,11 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   ``#NUM!`` for a number near zero, for example ``BESSELJ(1E-200,3)``. ``BESSELK`` gives ``0`` for a number above 705.4.
 * ``SIN``, ``COS``, ``TAN``, ``COT``, ``SEC`` and ``CSC``. Excel for Windows has pi with 64 bits, so the error grows with the
   angle. For example, ``SIN(1E8)`` is ``0.9316390271103062``, and ``0.931639027109726`` in Excel for Mac.
+* The logarithms, the inverse circular functions and the hyperbolic functions. For example, ``LOG(1000,10)`` is
+  ``2.9999999999999996`` and ``ASINH(1E-20)`` is ``0``. ``ASINH`` and ``ACOSH`` give ``#NUM!`` if the square of the number is
+  too large. ``ATAN2`` gives ``#NUM!`` if the quotient of the coordinates is too large.
+* ``COMBIN``, ``COMBINA``, ``PERMUT``, ``PERMUTATIONA``, ``FACTDOUBLE`` and ``MULTINOMIAL``. For example,
+  ``MULTINOMIAL(2,3)`` is ``9.999999999999998``. ``MULTINOMIAL`` gives ``#NUM!`` if the sum of the numbers is more than 170.
 * The binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions. For example,
   ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
 * The error functions, ``CHISQ.TEST``, ``GAMMALN`` and ``FISHER``. The variance and the standard deviation. ``LINEST``,

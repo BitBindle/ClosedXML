@@ -5,94 +5,31 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 {
     internal static class XLMath
     {
-        public static double Asinh(double x)
-        {
-            // The sum loses the digits of a negative number and of a number near zero.
-            var size = Math.Abs(x);
-            const double maxSeries = 1e-4;
-
-            // The square of a larger number is too large for a double.
-            const double maxSquare = 1e150;
-            var result = size switch
-            {
-                < maxSeries => size - size * size * size / 6,
-                <= maxSquare => Math.Log(size + Math.Sqrt(size * size + 1.0)),
-                _ => Math.Log(size) + Math.Log(2)
-            };
-            return Math.CopySign(result, x);
-        }
-
-        public static double ACosh(double x)
-        {
-            return (Math.Log(x + Math.Sqrt((x * x) - 1.0)));
-        }
-
         /// <summary>
-        /// <see cref="ATanh"/> uses a series for a number that is nearer to zero than this value. The logarithm loses the
-        /// digits of a small number. The results of Excel show the change at about this value.
+        /// The number of combinations with the steps of Excel: the product of <c>(n-k+i-1)/i</c> for <c>i</c> from 2 to
+        /// <c>k</c>, and then the product with <c>n</c>.
         /// </summary>
-        internal const double MaxSeriesATanh = 1.0285e-4;
-
-        public static double ATanh(double x)
-        {
-            if (Math.Abs(x) < MaxSeriesATanh)
-                return x + x * x * x / 3;
-
-            return (Math.Log((1.0 + x) / (1.0 - x)) / 2.0);
-        }
-
-        public static double Csch(double x)
-        {
-            return (1.0 / Math.Sinh(x));
-        }
-
-        internal static OneOf<double, XLError> CombinChecked(CalcContext ctx, double number, double numberChosen)
-        {
-            if (number < 0 || numberChosen < 0)
-                return XLError.NumberInvalid;
-
-            var n = Math.Floor(number);
-            var k = Math.Floor(numberChosen);
-
-            // Parameter doesn't fit into int. That's how many multiplications Excel allows.
-            if (n >= int.MaxValue || k >= int.MaxValue)
-                return XLError.NumberInvalid;
-
-            if (n < k)
-                return XLError.NumberInvalid;
-
-            var combinations = Combin(ctx, n, k);
-            if (double.IsInfinity(combinations) || double.IsNaN(combinations))
-                return XLError.NumberInvalid;
-
-            return combinations;
-        }
-
+        /// <param name="ctx">The context of the calculation.</param>
+        /// <param name="n">The whole number of the items.</param>
+        /// <param name="k">The whole number of the chosen items. It is not larger than <paramref name="n"/>.</param>
+        /// <returns>The number of combinations. It is infinite if it is too large.</returns>
         internal static double Combin(CalcContext ctx, double n, double k)
         {
-            // The shorter product has the same result, and it never gets larger than the result. The longer one can
-            // overflow, e.g. for C(1000000,999999).
+            // The shorter product has the same result, and its factors are not less than 1.
             k = Math.Min(k, n - k);
-            if (k == 0) return 1;
+            if (k == 0)
+                return 1;
 
-            // Don't use recursion, malicious input could exhaust stack.
-            // Don't calculate directly from factorials, could overflow.
-            double result = 1;
-            for (var i = 1; i <= k; i++, n--)
+            var result = 1d;
+            for (var i = 2d; i <= k; i++)
             {
                 ctx.ThrowIfCancelled();
-
-                // The product with n can be too large, although the quotient is not, e.g. for C(1029,514). Only then
-                // divide first, because the division can have a remainder.
-                var product = result * n;
-                result = double.IsInfinity(product) ? result / i * n : product / i;
-
-                // The result only grows, so stop when it is infinite.
+                result = RegisterMath.Multiply(result, RegisterMath.Divide(n - k + i - 1, i));
                 if (double.IsInfinity(result))
                     return result;
             }
 
-            return result;
+            return RegisterMath.Multiply(result, n);
         }
 
         internal static double Factorial(double n)
@@ -354,70 +291,76 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <c>(-8)^(1/3)</c>.
         /// </summary>
         /// <remarks>
-        /// The result has the rounding errors of Excel, e.g. <c>8^(1/3)</c> is <c>1.9999999999999998</c>. Recorded results of Excel
-        /// for Mac agree with these steps to the last digit. Excel for Windows has a different last digit for some powers.
+        /// The result has the rounding errors of Excel for Windows, e.g. <c>8^(1/3)</c> is <c>1.9999999999999998</c>. See
+        /// <see cref="RegisterMath"/>.
         /// </remarks>
-        internal static OneOf<double, XLError> Pow(double value, double power) => Pow(value, power, usesRegister: false);
-
-        /// <inheritdoc cref="Pow(double, double)"/>
-        /// <param name="value">The base.</param>
-        /// <param name="power">The exponent.</param>
-        /// <param name="usesRegister">Round each step two times, as Excel for Windows does. See <see cref="RegisterMath"/>.</param>
-        internal static OneOf<double, XLError> Pow(double value, double power, bool usesRegister)
+        internal static OneOf<double, XLError> Pow(double value, double power)
         {
             if (value == 0 && power <= 0)
                 return power == 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
 
-            // The positive powers of 10 have no rounding error. Excel uses the exponent as a signed number of 32 bits, so
-            // POWER(10,4294967068) is 1E-228.
+            // Excel uses the exponent of 10 as a signed number of 32 bits, so POWER(10,4294967068) is 1E-228.
             var size = Math.Abs(power);
             var positivePower = value == 10 && size == Math.Truncate(size) && size < uint.MaxValue
-                ? ToZeroIfSubnormal(Math.Pow(value, unchecked((int)(uint)size)))
-                : PowPositive(value, size, usesRegister);
+                ? PowOfTen(unchecked((int)(uint)size))
+                : PowPositive(value, size);
             if (power > 0)
                 return ToFinite(positivePower);
 
-            return positivePower == 0 ? XLError.DivisionByZero : ToFinite(ToZeroIfSubnormal(usesRegister ? RegisterMath.Divide(1, positivePower) : 1 / positivePower));
+            return positivePower == 0 ? XLError.DivisionByZero : ToFinite(ToZeroIfSubnormal(RegisterMath.Divide(1, positivePower)));
 
-            static OneOf<double, XLError> ToFinite(double number) => double.IsFinite(number) ? number : XLError.NumberInvalid;
+            // The sum changes a negative zero to zero.
+            static OneOf<double, XLError> ToFinite(double number) => double.IsFinite(number) ? number + 0.0 : XLError.NumberInvalid;
+        }
+
+        /// <summary>
+        /// Get a power of 10 without the errors of a product.
+        /// </summary>
+        internal static double PowOfTen(int exponent)
+        {
+            // Excel rounds the power to 64 bits and then to 53 bits. Only this result is not the nearest number.
+            return exponent == 126 ? 1.0000000000000001E126 : ToZeroIfSubnormal(Math.Pow(10, exponent));
         }
 
         /// <returns>The power, or <c>NaN</c> if there is no real result.</returns>
-        private static double PowPositive(double value, double power, bool usesRegister)
+        private static double PowPositive(double value, double power)
         {
             // A larger whole number has the steps of a fraction. A negative number then has no real result.
             if (power == Math.Truncate(power) && power < uint.MaxValue)
-                return PowBySquares(value, (uint)power, usesRegister);
+                return PowBySquares(value, (uint)power);
 
             if (value < 0)
             {
                 // The reciprocal has the 15 digits of a number in a formula, e.g. it is 3 for 0.333333333333333.
                 var root = RoundToDigits(1 / power, "G15");
-                return root % 2 == 1 ? -PowPositive(-value, power, usesRegister) : double.NaN;
+                return root % 2 == 1 ? -PowPositive(-value, power) : double.NaN;
             }
 
-            // Excel does not change a very small result of the logarithm to zero.
-            if (power == 0.5)
-                return usesRegister ? RegisterMath.Sqrt(value) : Math.Sqrt(value);
+            if (value == 0)
+                return 0;
 
-            return Math.Exp(Multiply(power, Math.Log(value), usesRegister));
+            if (power == 0.5)
+                return RegisterMath.Sqrt(value);
+
+            // Excel does not change a very small result of the logarithm to zero. An exponent that is too large gives an infinite
+            // power, also for a value below 1.
+            var exponent = RegisterMath.Multiply(power, ElementaryMath.Log(value));
+            return double.IsInfinity(exponent) ? double.PositiveInfinity : RegisterMath.Exp(exponent);
         }
 
-        private static double PowBySquares(double value, uint power, bool usesRegister)
+        internal static double PowBySquares(double value, uint power)
         {
             var result = 1.0;
-            for (var square = value; ; square = ToZeroIfSubnormal(Multiply(square, square, usesRegister)))
+            for (var square = value; ; square = ToZeroIfSubnormal(RegisterMath.Multiply(square, square)))
             {
                 if ((power & 1) == 1)
-                    result = ToZeroIfSubnormal(Multiply(result, square, usesRegister));
+                    result = ToZeroIfSubnormal(RegisterMath.Multiply(result, square));
 
                 power >>= 1;
                 if (power == 0)
                     return result;
             }
         }
-
-        private static double Multiply(double x, double y, bool usesRegister) => usesRegister ? RegisterMath.Multiply(x, y) : x * y;
 
         /// <summary>
         /// Remove the fraction of an argument that is a whole number, e.g. a count. Excel uses the next whole number if the

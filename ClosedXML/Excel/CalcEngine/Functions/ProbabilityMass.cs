@@ -35,14 +35,14 @@ internal static class ProbabilityMass
             return n == 0 ? 1 : RegisterMath.Exp(RegisterMath.Multiply(n, RegisterMath.LogOnePlus(-p)));
 
         if (x == n)
-            return RegisterMath.Exp(RegisterMath.Multiply(n, Math.Log(p)));
+            return RegisterMath.Exp(RegisterMath.Multiply(n, ElementaryMath.Log(p)));
 
         if (x < 0 || x > n || XLMath.IsZeroAsLogical(p))
             return 0;
 
         var remaining = n - x;
         var exponent = GetBinomialExponent(x, n, remaining, p, q);
-        return GetExponential(exponent, [-Math.Log(n) / 2, Math.Log(x) / 2, Math.Log(remaining) / 2, LogSqrt2Pi]);
+        return GetExponential(exponent, [-ElementaryMath.Log(n) / 2, ElementaryMath.Log(x) / 2, ElementaryMath.Log(remaining) / 2, LogSqrt2Pi]);
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ internal static class ProbabilityMass
         const double maxSmall = 1.1;
         if (x <= maxSmall || mean <= maxSmall)
         {
-            var power = RegisterMath.Multiply(x, Math.Log(mean));
+            var power = RegisterMath.Multiply(x, ElementaryMath.Log(mean));
             var difference = RegisterMath.Subtract(power, mean, out var error1);
             difference = RegisterMath.Subtract(difference, SpecialFunctions.LogGamma(RegisterMath.Add(x, 1)), out var error2);
             var product = RegisterMath.Multiply(RegisterMath.Exp(difference), RegisterMath.Exp(error1));
@@ -89,13 +89,13 @@ internal static class ProbabilityMass
         if (a == 1)
         {
             var power = RegisterMath.Multiply(RegisterMath.Subtract(b, 1), RegisterMath.LogOnePlus(-x));
-            return GetExponential(power, [-Math.Log(b)]);
+            return GetExponential(power, [-ElementaryMath.Log(b)]);
         }
 
         if (b == 1)
         {
-            var power = RegisterMath.Multiply(RegisterMath.Subtract(a, 1), Math.Log(x));
-            return GetExponential(power, [-Math.Log(a)]);
+            var power = RegisterMath.Multiply(RegisterMath.Subtract(a, 1), ElementaryMath.Log(x));
+            return GetExponential(power, [-ElementaryMath.Log(a)]);
         }
 
         // It is the binomial probability of a-1 successes in a+b-2 trials, times a+b-1.
@@ -113,8 +113,8 @@ internal static class ProbabilityMass
         return GetExponential(
             exponent,
             [
-                -Math.Log(trials) / 2, Math.Log(successes) / 2, Math.Log(remaining) / 2, LogSqrt2Pi,
-                -Math.Log(RegisterMath.Subtract(sum, 1))
+                -ElementaryMath.Log(trials) / 2, ElementaryMath.Log(successes) / 2, ElementaryMath.Log(remaining) / 2, LogSqrt2Pi,
+                -ElementaryMath.Log(RegisterMath.Subtract(sum, 1))
             ]);
     }
 
@@ -210,7 +210,7 @@ internal static class ProbabilityMass
         if (!double.IsNormal(mean) || !double.IsNormal(quotient))
             return double.NaN;
 
-        var result = RegisterMath.Add(RegisterMath.Multiply(x, Math.Log(quotient)), RegisterMath.Subtract(mean, x));
+        var result = RegisterMath.Add(RegisterMath.Multiply(x, ElementaryMath.Log(quotient)), RegisterMath.Subtract(mean, x));
         return double.IsFinite(result) ? result : double.NaN;
     }
 

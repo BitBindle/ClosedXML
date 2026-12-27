@@ -8,15 +8,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// <remarks>
 /// Excel for Windows removes the quarters of a circle from the angle with a value of pi that has only 64 bits. The error grows with the
 /// angle, and the functions of <see cref="Math"/> do not have it. For example, the 12th digit of <c>SIN(1E8)</c>
-/// is different. The other steps of Excel have 64 bits. They change the last digit of about one result in 1000, and this class
-/// does not have them. Excel for Mac has the functions of <see cref="Math"/>.
+/// is different. Excel for Mac has the functions of <see cref="Math"/>.
+/// <para>
+/// Excel calculates the sine and the cosine from the tangent of the rest of the angle. Each step has 64 bits. Only the result has
+/// the 53 bits of a <see cref="double"/>.
+/// </para>
 /// </remarks>
 internal static class CircularMath
 {
     /// <summary>
-    /// Excel does not calculate the cosine of a smaller angle. The result is 1, also if the nearest number is less than 1.
+    /// Excel does not calculate the cosine of a smaller angle. The result is 1, also if the nearest number is less than 1. The
+    /// sine of such an angle is the angle.
     /// </summary>
-    private const double MinAngleOfCosine = 1d / (1 << 26);
+    private const double MinAngle = 1d / (1 << 26);
 
     internal static double Sin(double angle) => SinCos(angle).Sin;
 
@@ -24,30 +28,27 @@ internal static class CircularMath
 
     internal static double Tan(double angle)
     {
-        var (sin, cos) = GetParts(angle);
-        return Divide(sin, cos);
+        var (tangent, quarter) = GetTangent(Math.Abs(angle));
+        if ((quarter & 1) != 0)
+            tangent = -(1 / tangent);
+
+        var result = RegisterMath.Round(tangent);
+        return angle < 0 ? -result : result;
     }
 
     internal static (double Sin, double Cos) SinCos(double angle)
     {
-        if (Math.Abs(angle) < MinAngleOfCosine)
+        if (Math.Abs(angle) < MinAngle)
             return (angle, 1);
 
-        var (sin, cos) = GetParts(angle);
-        return (sin.High, cos.High);
-    }
+        var (tangent, quarter) = GetTangent(Math.Abs(angle));
+        var square = (tangent * tangent).To64Bits();
+        var divisor = (1 + square).To64Bits();
+        var sin = RegisterMath.Round((square / divisor).To64Bits().Sqrt());
+        var cos = RegisterMath.Round((1 / divisor).To64Bits().Sqrt());
+        if (tangent.High < 0)
+            sin = -sin;
 
-    private static (Pair Sin, Pair Cos) GetParts(double angle)
-    {
-        // A number that is not finite has no quarter.
-        if (!double.IsFinite(angle))
-            return (new Pair(double.NaN, 0), new Pair(double.NaN, 0));
-
-        var size = Math.Abs(angle);
-        var quarter = (long)Math.Round(size * (2 / Math.PI));
-        var rest = RemoveQuarters(size, quarter);
-        var sin = GetSine(rest);
-        var cos = GetCosine(rest);
         (sin, cos) = (quarter & 3) switch
         {
             0 => (sin, cos),
@@ -59,9 +60,23 @@ internal static class CircularMath
     }
 
     /// <summary>
+    /// Remove the quarters of a circle from an angle, and get the tangent of the rest.
+    /// </summary>
+    private static (NumberPair Tangent, long Quarter) GetTangent(double size)
+    {
+        // A number that is not finite has no quarter.
+        if (!double.IsFinite(size))
+            return (double.NaN, 0);
+
+        var quarter = (long)Math.Round(size * (2 / Math.PI));
+        var rest = RemoveQuarters(size, quarter);
+        return ((GetSine(rest) / GetCosine(rest)).To64Bits(), quarter);
+    }
+
+    /// <summary>
     /// Subtract the quarters of a circle. The result is from about -pi/4 to pi/4.
     /// </summary>
-    private static Pair RemoveQuarters(double size, long quarter)
+    private static NumberPair RemoveQuarters(double size, long quarter)
     {
         // The parts of pi/2 with 64 bits. Each part has at most 26 bits, so its product with a quarter is exact.
         const ulong halfPi = 0xC90FDAA22168C235;
@@ -71,33 +86,34 @@ internal static class CircularMath
         const double lowPart = (halfPi & ((1 << 12) - 1)) * unit;
 
         // The first difference is exact, because the two numbers are nearly equal.
-        var rest = Pair.Sum(size - quarter * highPart, -quarter * middlePart);
-        var sum = Pair.Sum(rest.High, -quarter * lowPart);
-        return Pair.Sum(sum.High, sum.Low + rest.Low);
+        var rest = NumberPair.Sum(size - quarter * highPart, -quarter * middlePart);
+        var sum = NumberPair.Sum(rest.High, -quarter * lowPart);
+        return NumberPair.Sum(sum.High, sum.Low + rest.Low);
     }
 
     /// <summary>
-    /// The Taylor series <c>x - x^3/6 + x^5/120 - ...</c>.
+    /// The Taylor series <c>x - x^3/6 + x^5/120 - ...</c> for an angle from about -pi/4 to pi/4.
     /// </summary>
-    private static Pair GetSine(Pair x)
+    internal static NumberPair GetSine(NumberPair x)
     {
-        const double sixth = 1d / 6;
-
-        // The number 1/6 minus the nearest double.
-        const double errorOfSixth = 9.25185853854297E-18;
+        // The numbers 1/6 and 1/120.
+        var sixth = new NumberPair(0.16666666666666666, 9.25185853854297E-18);
+        var next = new NumberPair(0.008333333333333333, 1.1564823173178714E-19);
         var square = x * x;
-        var factor = Pair.Sum(-sixth, GetTail(square.High, 5) / 6);
-        var tail = x * (square * new Pair(factor.High, factor.Low - errorOfSixth));
-        return x + tail;
+        var factor = next * NumberPair.Sum(1, -GetTail(square.High, 7));
+        return x - x * (square * (sixth - square * factor));
     }
 
     /// <summary>
-    /// The Taylor series <c>1 - x^2/2 + x^4/24 - ...</c>.
+    /// The Taylor series <c>1 - x^2/2 + x^4/24 - ...</c> for an angle from about -pi/4 to pi/4.
     /// </summary>
-    private static Pair GetCosine(Pair x)
+    internal static NumberPair GetCosine(NumberPair x)
     {
+        // The number 1/24.
+        var next = new NumberPair(0.041666666666666664, 2.3129646346357427E-18);
         var square = x * x;
-        return new Pair(1, 0) + square * Pair.Sum(-0.5, GetTail(square.High, 4) / 2);
+        var factor = next * NumberPair.Sum(1, -GetTail(square.High, 6));
+        return 1 - square * (0.5 - square * factor);
     }
 
     /// <summary>
@@ -111,45 +127,5 @@ internal static class CircularMath
             tail = square * (1 - tail) / (i * (i - 1));
 
         return tail;
-    }
-
-    private static double Divide(Pair x, Pair y)
-    {
-        var quotient = x.High / y.High;
-        var error = Math.FusedMultiplyAdd(-quotient, y.High, x.High) + x.Low - quotient * y.Low;
-        return quotient + error / y.High;
-    }
-
-    /// <summary>
-    /// A number with about 106 bits. It is the sum of two numbers.
-    /// </summary>
-    /// <param name="High">The nearest <see cref="double"/>.</param>
-    /// <param name="Low">The other bits.</param>
-    private readonly record struct Pair(double High, double Low)
-    {
-        /// <summary>
-        /// The exact sum of two numbers.
-        /// </summary>
-        internal static Pair Sum(double x, double y)
-        {
-            var sum = x + y;
-            var part = sum - x;
-            return new Pair(sum, x - (sum - part) + (y - part));
-        }
-
-        public static Pair operator -(Pair x) => new(-x.High, -x.Low);
-
-        public static Pair operator +(Pair x, Pair y)
-        {
-            var sum = Sum(x.High, y.High);
-            return Sum(sum.High, sum.Low + (x.Low + y.Low));
-        }
-
-        public static Pair operator *(Pair x, Pair y)
-        {
-            var product = x.High * y.High;
-            var error = Math.FusedMultiplyAdd(x.High, y.High, -product);
-            return Sum(product, error + (x.High * y.Low + x.Low * y.High));
-        }
     }
 }
