@@ -53,9 +53,11 @@ public class FunctionLimitTests
 
     [Test]
     [Issue("335")]
-    public void XIrr_ignores_amounts_of_zero_at_the_start()
+    public void XIrr_is_almost_zero_for_a_first_amount_of_zero()
     {
-        Assert.AreEqual(0.1, Evaluate("XIRR({0,-100,110},{1,10,375})"), 1e-8);
+        // Excel divides the interval from 0 to the guess, because no net value has a sign opposite to the first amount.
+        Assert.AreEqual(3.725290298461914E-09, Evaluate("XIRR({0,-1,3},{44000,44731,45462},1)"), 1E-22);
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("XIRR({0,1,-1},{44000,44001,44002},-0.5)"));
     }
 
     [TestCase("XNPV(0.1,A1:A3,B1:B3)")]
