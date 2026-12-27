@@ -169,6 +169,16 @@ public class DepreciationFunctionTests
         }
     }
 
+    // US 30/360 does not have 1900-02-29, so 1900-02-28 is the end of the month.
+    [TestCase("AMORDEGRC(360000,59,91,0,0,0.1,0)", 7750)]
+    [TestCase("AMORLINC(100000,59,2958465,100,0,1E-07,0)", 80.99836111111111)]
+    [TestCase("AMORLINC(2,59,2958465,0.5,0,1E-300)", 1.6199672222222223E-296)]
+    [Issue("381")]
+    public void French_depreciation_starts_at_the_end_of_February_1900(string formula, double expected)
+    {
+        Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(expected).Within(1).Ulps);
+    }
+
     [Test]
     public void AmorLinc_depreciates_until_the_salvage_value()
     {
