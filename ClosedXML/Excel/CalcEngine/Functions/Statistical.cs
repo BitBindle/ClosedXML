@@ -1291,13 +1291,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue StDev(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count <= 1)
-                return XLError.DivisionByZero;
-
-            return Math.Sqrt(squareDiff.Sum / (squareDiff.Count - 1));
+            return GetVariance(ctx, args, tally, isSample: true).TryPickT0(out var variance, out var error) ? RegisterMath.Sqrt(variance) : error;
         }
 
         private static AnyValue StDevA(CalcContext ctx, Span<AnyValue> args)
@@ -1312,13 +1306,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue StDevP(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count < 1)
-                return XLError.DivisionByZero;
-
-            return Math.Sqrt(squareDiff.Sum / squareDiff.Count);
+            return GetVariance(ctx, args, tally, isSample: false).TryPickT0(out var variance, out var error) ? RegisterMath.Sqrt(variance) : error;
         }
 
         private static AnyValue StDevPA(CalcContext ctx, Span<AnyValue> args)
@@ -1459,13 +1447,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue Var(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count <= 1)
-                return XLError.DivisionByZero;
-
-            return squareDiff.Sum / (squareDiff.Count - 1);
+            return GetVariance(ctx, args, tally, isSample: true).TryPickT0(out var variance, out var error) ? variance : error;
         }
 
         private static AnyValue VarA(CalcContext ctx, Span<AnyValue> args)
@@ -1480,13 +1462,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue VarP(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count < 1)
-                return XLError.DivisionByZero;
-
-            return squareDiff.Sum / squareDiff.Count;
+            return GetVariance(ctx, args, tally, isSample: false).TryPickT0(out var variance, out var error) ? variance : error;
         }
 
         private static AnyValue VarPA(CalcContext ctx, Span<AnyValue> args)
@@ -1595,11 +1571,62 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Get the variance of a sample or of a population.
+        /// </summary>
+        private static OneOf<double, XLError> GetVariance(CalcContext ctx, Span<AnyValue> args, ITally tally, bool isSample)
+        {
+            if (!GetNumbers(ctx, args, tally).TryPickT0(out var numbers, out var error))
+                return error;
+
+            var count = numbers.Count;
+            if (count == 0)
+                return XLError.DivisionByZero;
+
+            // Excel first calculates the variance from the sum of the numbers and the sum of their squares.
+            var (sum, squareSum) = (0d, 0d);
+            foreach (var number in numbers)
+            {
+                sum = RegisterMath.Add(sum, number);
+                squareSum = RegisterMath.Add(squareSum, XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(number, number)));
+            }
+
+            var squareOfSum = RegisterMath.Multiply(sum, sum);
+            var correction = RegisterMath.Divide(squareOfSum, count);
+            var numerator = isSample
+                ? RegisterMath.Subtract(squareSum, correction)
+                : RegisterMath.Subtract(RegisterMath.Multiply(count, squareSum), squareOfSum);
+            if (!double.IsFinite(numerator))
+                return XLError.NumberInvalid;
+
+            if (isSample && count == 1)
+                return XLError.DivisionByZero;
+
+            var divisor = isSample ? count - 1d : count;
+            var variance = RegisterMath.Divide(numerator, isSample ? divisor : divisor * count);
+            var mean = RegisterMath.Divide(sum, count);
+
+            // The difference has lost many digits, so Excel uses the squares of the deviations from the mean.
+            const double maxRatio = 0.99;
+            const double minVarianceRatio = 1000;
+            if (RegisterMath.Divide(correction, squareSum) > maxRatio || RegisterMath.Multiply(variance, minVarianceRatio) <= Math.Abs(mean))
+            {
+                var squareDiff = 0d;
+                foreach (var number in numbers)
+                {
+                    var difference = RegisterMath.Subtract(number, mean);
+                    squareDiff = RegisterMath.Add(squareDiff, XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(difference, difference)));
+                }
+
+                variance = RegisterMath.Divide(squareDiff, divisor);
+            }
+
+            return XLMath.ToZeroIfSubnormal(variance);
+        }
+
+        /// <summary>
         /// Calculate <c>SUM((x_i - mean_x)^2)</c> and number of samples. This method uses two-pass algorithm.
         /// There are several one-pass algorithms, but they are not numerically stable. In this case, accuracy
-        /// takes precedence (plus VAR/STDEV are not a very frequently used function). Excel might have used
-        /// those one-pass formulas in the past (see <em>Statistical flaws in Excel</em>), but doesn't seem to
-        /// be using them anymore.
+        /// takes precedence.
         /// </summary>
         private static OneOf<SquareDiff, XLError> GetSquareDiffSum(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
@@ -1630,7 +1657,7 @@ namespace ClosedXML.Excel.CalcEngine
             return GetNumbers(ctx, args, TallyNumbers.Default);
         }
 
-        internal static OneOf<List<double>, XLError> GetNumbers(CalcContext ctx, Span<AnyValue> args, TallyNumbers tally)
+        internal static OneOf<List<double>, XLError> GetNumbers(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
             if (!tally.Tally(ctx, args, new ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
