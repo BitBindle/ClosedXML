@@ -564,7 +564,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (x is <= -1 or >= 1)
                 return XLError.NumberInvalid;
 
-            return 0.5 * Math.Log((1 + x) / (1 - x));
+            // Excel stores the sum and the difference before the division, so a very small number gives 0.
+            return 0.5 * Math.Log(RegisterMath.Divide(RegisterMath.Add(1, x), RegisterMath.Subtract(1, x)));
         }
 
         private static ScalarValue FisherInv(CalcContext ctx, double y)
