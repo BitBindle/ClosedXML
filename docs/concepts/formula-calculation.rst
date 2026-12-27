@@ -277,7 +277,8 @@ overload with records to find the formula cells that use such an operation:
   functions. The letters can have an accent, e.g. ``ǽ`` and ``aé``.
 * ``UNIQUE``, ``GROUPBY`` and ``PIVOTBY`` of a text with one of the characters in the last three points.
 * ``TEXT``, ``FIXED``, ``DOLLAR`` and ``USDOLLAR`` of a number.
-* ``TEXT`` of a text, if the format has a letter, e.g. ``[Red]@``.
+* ``TEXT`` of a text, if the format has a letter, a separator, a space or an
+  apostrophe, e.g. ``[Red]@``.
 * ``NUMBERVALUE`` without the third argument, if the text has no letter, e.g.
   ``,,``.
 * ``ARRAYTOTEXT`` of an array with more than one item.

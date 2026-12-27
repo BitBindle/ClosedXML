@@ -216,7 +216,7 @@ internal sealed class LocalFormatCode
                 hasTime |= letter is 'h' or 's' or Minute;
                 if (letter is Month or Minute)
                     AddPart(letter, length);
-                else if (letter == 'm' && previousLetter != 'h' && IsMinuteNext(section[(i + length)..]))
+                else if (letter == 'm' && (previousLetter == Minute || (previousLetter != 'h' && IsMinuteNext(section[(i + length)..]))))
                     AddPart(Month, length);
                 else
                     _result.Append(letter, length);
@@ -291,8 +291,8 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Is the minute the first part of a date in the rest of a section? For the library, an <c>m</c> before a second is the minute.
-    /// It does not see the minute between them.
+    /// Is the minute the first part of a date in the rest of a section? For the library, an <c>m</c> before a second or after an
+    /// hour is the minute. It does not see the minute between them.
     /// </summary>
     private bool IsMinuteNext(ReadOnlySpan<char> rest)
     {
