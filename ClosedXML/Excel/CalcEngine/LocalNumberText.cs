@@ -35,7 +35,7 @@ internal static partial class LocalNumberText
     /// <summary>
     /// Replace the characters that Excel reads as an ASCII character. In each language, these are the digits of other scripts, the
     /// full-width letters of <c>AM</c> and <c>PM</c>, and full-width spaces at the end. The East Asian languages also have the
-    /// other full-width characters.
+    /// other full-width characters. The recorded results of Excel have a space at the end only after a time.
     /// </summary>
     /// <returns>The changed text, or <paramref name="text"/> without a copy if it has no such character.</returns>
     internal static string ToAscii(string text, CultureInfo culture)
@@ -155,10 +155,10 @@ internal static partial class LocalNumberText
     [GeneratedRegex(@"^ *([0-9]{1,2})月([0-9]{1,2})日 *$", RegexOptions.CultureInvariant)]
     private static partial Regex MonthAndDayRegex();
 
-    [GeneratedRegex(@"^ *([01]?[0-9]|2[0-3])時 *([0-9]{1,2})分 *(?:([0-9]{1,2})秒)? *$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^ *([01]?[0-9]|2[0-3])時 *([0-5]?[0-9])分 *(?:([0-5]?[0-9])秒)? *$", RegexOptions.CultureInvariant)]
     private static partial Regex JapaneseTimeRegex();
 
-    [GeneratedRegex(@"^ *([01]?[0-9]|2[0-3])시 +([0-9]{1,2})분(?: +([0-9]{1,2})초)? *$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^ *([01]?[0-9]|2[0-3])시 +([0-5]?[0-9])분(?: +([0-5]?[0-9])초)? *$", RegexOptions.CultureInvariant)]
     private static partial Regex KoreanTimeRegex();
 
     [GeneratedRegex(@"^ *(?:明治|大正|昭和|平成|令和)(?<year>0?[1-9]|[1-9][0-9])年(?<month>[0-9]{1,2})月(?<day>[0-9]{1,2})日 *$", RegexOptions.CultureInvariant)]

@@ -178,8 +178,8 @@ internal static class DateTextParser
         if (!first.IsShort || !second.IsMonthName || (fields.Length == 3 && fields[2].IsMonthName))
             return false;
 
-        // Excel accepts "1 Jan, 2020" only if the month is not before the day.
-        if (second.Separator == ',' && (order == FieldOrder.MonthDayYear || isEastAsian))
+        // Excel accepts "1 Jan, 2020" only if the month is not before the day. The other languages with the year first accept it.
+        if (second.Separator == ',' && (order == FieldOrder.MonthDayYear || (isEastAsian && order == FieldOrder.YearMonthDay)))
             return false;
 
         var year = fields.Length == 3 ? GetYear(fields[2]) : GetClockYear(timeProvider);

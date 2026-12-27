@@ -390,7 +390,7 @@ The functions read their arguments as Excel does:
   number is the month or the day. If this is not a date, the numbers are a month and a year, e.g. ``"3/2020"*1`` in the
   culture ``en-US``. A culture with the year first needs the year first here too, e.g. ``"2020/3"*1``.
 * The name of a month needs its first three letters. It can be with a day, with a year or with both, e.g. ``"1jan5"*1``,
-  ``"jan 2020"*1`` and ``"1 sept, 2020"*1``. A number after the name is the day if the culture does not have the day first
+  ``"jan 2020"*1`` and ``"1 sept 2020"*1``. A number after the name is the day if the culture does not have the day first
   and the month has this day. Otherwise, it is the year. So ``"Mar 15"*1`` is 15 March of the current year in the culture
   ``en-US``, and 1 March 2015 in ``en-GB``.
 * A date without a year is in the current year. A year with two digits is between 1930 and 2029.
@@ -405,7 +405,8 @@ The functions read their arguments as Excel does:
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
 * The whole number of a fraction can have group separators, e.g. ``"1,000 1/2"*1``. A point can be after ``PM``, if the point is a
   separator of the culture, e.g. ``"6 PM."*1``.
-* If a culture has the month before the day, a comma can't be directly after the month. So ``"2 Jan, 2026"*1`` is ``#VALUE!``.
+* In some cultures, a comma can't be directly after the month. So ``"2 Jan, 2026"*1`` is ``#VALUE!`` in a culture with the month
+  first, and in a Chinese, Japanese or Korean culture with the year first.
 * Chinese, Japanese, Korean and Thai cultures accept the English names of the months, e.g. ``"15 March 2024"*1``.
 * Japanese and traditional Chinese cultures accept a time with ``時``, ``分`` and ``秒``. Korean cultures accept ``시``, ``분`` and
   ``초``. Japanese cultures also accept a date with an era, e.g. ``"令和6年4月1日"*1`` and ``"R6.4.1"*1``.

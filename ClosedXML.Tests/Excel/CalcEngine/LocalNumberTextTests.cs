@@ -106,6 +106,7 @@ public class LocalNumberTextTests
     [TestCase("zh-Hant-HK", "12時00分", 0.5)]
     [TestCase("zh-CN", "12時00分", null)]
     [TestCase("ja-JP", "24時00分", null)]
+    [TestCase("ja-JP", "8時70分", null)]
     [TestCase("ko-KR", "1시 30분", 0.0625)]
     [TestCase("ko-KR", "1시 30분 15초", 5415 / 86400d)]
     [TestCase("ko-KR", "1시30분", null)]
@@ -167,6 +168,23 @@ public class LocalNumberTextTests
         AssertValue(text, "ja-JP", expected);
         AssertValue(text, "en-US", null);
         AssertValue(text, "zh-CN", null);
+    }
+
+    [TestCase("VALUE(\"　1/2/2026\")")]
+    [TestCase("VALUE(\"　13:30\")")]
+    [TestCase("DATEVALUE(\"　2024-03-15　\")")]
+    [SetCulture("en-US")]
+    public void Function_does_not_read_a_date_after_a_full_width_space(string formula)
+    {
+        Assert.AreEqual((XLCellValue)XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void East_asian_culture_with_the_day_first_accepts_a_comma_after_the_month()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("zh-HK").Clone();
+        culture.DateTimeFormat.ShortDatePattern = "d/M/yyyy";
+        AssertValue("2 Jan, 2026", culture, 46024);
     }
 
     [Test]
