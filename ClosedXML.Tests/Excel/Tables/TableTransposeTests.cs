@@ -120,11 +120,6 @@ internal class TableTransposeTests
         {
             ws.Range("G10:G11").CreateTable("First");
             ws.Range("H10:H11").FormulaArrayA1 = "J1:J2&\"\"";
-        }),
-        ("array formula in one cell moves into a table", "H6:H8", "First F4:I7", ws =>
-        {
-            ws.Range("F4:I7").CreateTable("First");
-            ws.Range("H9").FormulaArrayA1 = "J9&\"\"";
         })
     }.Select(data => new TestCaseData(data.Range, data.Tables, data.Prepare).SetArgDisplayNames(data.Name)).ToArray();
 

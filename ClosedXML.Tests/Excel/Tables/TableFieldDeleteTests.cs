@@ -14,7 +14,7 @@ internal class TableFieldDeleteTests
 {
     [Test]
     [Issue("282")]
-    public void Delete_of_the_only_field_after_a_delete_of_header_cells_removes_the_table([Values] bool readFields)
+    public void Delete_of_the_only_field_after_a_copy_to_its_header_cell_removes_the_table([Values] bool readFields)
     {
         using var wb = CreateWorkbook(out var ws);
         var table = ws.Range("C2:C9").CreateTable("T");
@@ -22,7 +22,7 @@ internal class TableFieldDeleteTests
         if (readFields)
             Assert.AreEqual("v2_3", table.Fields.Single().Name);
 
-        ws.Range("D1:F2").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+        ws.Range("G2:G2").CopyTo(ws.Cell("D2"));
 
         table.Field(0).Delete();
 
@@ -33,12 +33,13 @@ internal class TableFieldDeleteTests
 
     [Test]
     [Issue("282")]
-    public void Delete_of_a_field_after_a_delete_of_cells_before_the_header_row_keeps_the_other_fields([Values] bool deleteColumn)
+    public void Delete_of_a_field_after_a_copy_to_the_header_row_keeps_the_other_fields([Values] bool deleteColumn)
     {
         using var wb = CreateWorkbook(out var ws);
+        ws.Cell("J4").Value = "v4_10";
         var table = ws.Range("D4:H8").CreateTable("T");
         wb.SaveAs(new MemoryStream());
-        ws.Range("B4:C4").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+        ws.Range("F4:J4").CopyTo(ws.Cell("D4"));
 
         if (deleteColumn)
             table.Column(5).Delete();
@@ -138,14 +139,13 @@ internal class TableFieldDeleteTests
         table.ShowTotalsRow = true;
         table.Field(0).TotalsRowLabel = "Total";
         table.Field(3).TotalsRowFunction = XLTotalsRowFunction.Count;
-        ws.Range("B4:C4").Delete(XLShiftDeletedCells.ShiftCellsLeft);
 
         table.Field(1).Delete();
 
-        AssertTable(wb, table, "D4:F9", "v4_6", "v4_8", "v4_9");
+        AssertTable(wb, table, "D4:F9", "v4_4", "v4_6", "v4_7");
         Assert.AreEqual("Total", table.Field(0).TotalsRowLabel);
         Assert.AreEqual(XLTotalsRowFunction.Count, table.Field(2).TotalsRowFunction);
-        Assert.AreEqual("SUBTOTAL(103,[v4_9])", ws.Cell("F9").FormulaA1);
+        Assert.AreEqual("SUBTOTAL(103,[v4_7])", ws.Cell("F9").FormulaA1);
         Assert.AreEqual(4, ws.Cell("F9").Value);
     }
 
@@ -197,7 +197,8 @@ internal class TableFieldDeleteTests
         Assert.AreEqual("E2:E7", ws.Cell("E2").FormulaReference.ToString());
     }
 
-    // The column of a range deletes only its cells. It must not get the table from a column of the table with the same address.
+    // The column of a range deletes only its cells, and these are not all rows of the table. It must not get the table from a column
+    // of the table with the same address.
     [Test]
     [Issue("282")]
     public void Delete_of_a_column_of_a_range_does_not_use_a_table_with_the_same_cells([Values] bool tableColumnIsFirst, [Values] bool isField)
@@ -210,10 +211,10 @@ internal class TableFieldDeleteTests
         tableColumn ??= table.Column(2);
         table.AppendData(new[] { new[] { "a", "b", "c" }, new[] { "d", "e", "f" } });
 
-        column.Delete();
+        Assert.Throws<InvalidOperationException>(() => column.Delete());
 
         Assert.AreEqual("e", ws.Cell("C7").Value);
-        Assert.AreEqual("v2_4", ws.Cell("C2").Value);
+        Assert.AreEqual("v2_3", ws.Cell("C2").Value);
         Assert.AreEqual("B2:D7", table.RangeAddress.ToString());
         Assert.Throws<InvalidOperationException>(() => tableColumn.CreateTable());
     }

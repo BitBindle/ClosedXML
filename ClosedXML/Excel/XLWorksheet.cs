@@ -2117,8 +2117,6 @@ namespace ClosedXML.Excel
             // A delete can remove the last condition of a filter.
             var filteredRows = _isFilterChange || !isDelete ? [] : GetFilteredRows();
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
-            var shift = new XLCellShift(this, area, !isDelete, IsRowShift: false);
-            var changedTables = GetTablesWithChangedCells(shift);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2138,9 +2136,6 @@ namespace ClosedXML.Excel
 
             foreach (var table in Tables)
                 table.RenameRemovedFields();
-
-            foreach (var table in changedTables)
-                table.ReadFieldsAfterChange(shift.MovedArea);
 
             ShowRowsOutsideOfFilters(filteredRows, null);
         }
@@ -2603,7 +2598,7 @@ namespace ClosedXML.Excel
             var newArea = new Area(headerRow.FirstPoint, new Point(headerRow.BottomRow + 1, headerRow.RightColumn));
             ArrayFormulaShiftCheck.ThrowIfInsertSplits(this, rows: true, newArea.BottomRow, 1, newArea.LeftColumn, newArea.RightColumn);
             var insert = new XLCellShift(this, newArea.SliceFromBottom(1), IsInsert: true, IsRowShift: true);
-            TableOverlapCheck.ThrowIfTablesOverlap(this, [insert], newArea: newArea);
+            TableOverlapCheck.ThrowIfShiftBreaksTables(this, [insert], newArea: newArea);
         }
 
         internal static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)
