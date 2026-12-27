@@ -33,7 +33,6 @@ public class ArithmeticStepTests
     [TestCase("PRODUCT(9253,0.0040043)", 37.051787899999994)]
     [TestCase("AVERAGE(0.00929484101,56.9624373,0.000132739)", 18.99062162667)]
     [TestCase("AVERAGE(612.90519,3.63553,0.0000000004556)", 205.5135733334852)]
-    [TestCase("AVERAGEA(612.90519,3.63553,0.0000000004556)", 205.5135733334852)]
     [TestCase("SUMSQ(7782.3,1427)", 62600522.29000001)]
     [TestCase("SUMSQ(3.8535,0.0071734787)", 14.84951370879666)]
     [TestCase("SUMSQ(0.0025426,96.2)", 9254.440006464814)]
@@ -49,6 +48,7 @@ public class ArithmeticStepTests
     /// <summary>
     /// The expected values are the exact results, rounded to 64 bits and then to 53 bits after each operation.
     /// </summary>
+    [TestCase("AVERAGEA(612.90519,3.63553,0.0000000004556)", 205.5135733334852)]
     [TestCase("SUMPRODUCT(0.00995,8786.7)", 87.42766500000002)]
     [TestCase("SUMPRODUCT({660,0.0000820954603})", 660.0000820954604)]
     [TestCase("SUMX2MY2(9291.4733,9137.13)", 2844331.4477128983)]
@@ -101,6 +101,46 @@ public class ArithmeticStepTests
     public void SeriesSum_ignores_the_root_of_a_negative_number(string formula, double expected)
     {
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    /// <summary>
+    /// Recorded results of Excel for Windows in the repository DnaCalc/dnacalc.
+    /// </summary>
+    [TestCase(-0.1, -1.7969313486231571E+308)]
+    [TestCase(-0.1, double.MinValue)]
+    [TestCase(-0.2, double.MinValue)]
+    public void SeriesSum_has_no_result_for_an_infinite_exponent(double initial, double step)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 1.9999999999999996, initial, step });
+        ws.Cell("B1").InsertData(new[] { -100, 360, 5E+101, double.MaxValue, 9007199254740992, 1 });
+        Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate("SERIESSUM(A1,A2,A3,B1:B6)"));
+    }
+
+    [Test]
+    public void SeriesSum_skips_a_blank_coefficient()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B1").Value = 5;
+        ws.Cell("B3").Value = 7;
+        Assert.AreEqual(19, ws.Evaluate("SERIESSUM(2,0,1,B1:B3)"));
+
+        // Not recorded
+        Assert.AreEqual(0, ws.Evaluate("SERIESSUM(2,0,1,C1:C3)"));
+        Assert.AreEqual(0, ws.Evaluate("SERIESSUM(2,0,1,C1)"));
+    }
+
+    [Test]
+    public void Divisor_with_less_than_53_bits_is_zero()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 1E-300, 1E-310, 2.2250738585072014E-308 });
+        Assert.AreEqual(XLError.DivisionByZero, ws.Evaluate("A1/A2"));
+        Assert.AreEqual(XLError.DivisionByZero, ws.Evaluate("A2/A2"));
+        Assert.AreEqual(1, ws.Evaluate("A3/A3"));
     }
 
     [TestCase("CONFIDENCE(1E-16,1,5)")]
