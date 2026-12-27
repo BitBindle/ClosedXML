@@ -99,6 +99,15 @@ internal static class RegisterMath
     }
 
     /// <summary>
+    /// The value of <c>exp(x-term1-term2)</c>. Two factors have the digits that the subtractions lose.
+    /// </summary>
+    internal static double ExpOfDifference(double x, double term1, double term2)
+    {
+        var difference = Subtract(Subtract(x, term1, out var error1), term2, out var error2);
+        return Multiply(Multiply(Exp(difference), Exp(error1)), Exp(error2));
+    }
+
+    /// <summary>
     /// The natural logarithm of <c>1+x</c>. Excel uses the series of the inverse hyperbolic tangent for a small number.
     /// </summary>
     internal static double LogOnePlus(double x)

@@ -61,10 +61,7 @@ internal static class ProbabilityMass
         if (x <= maxSmall || mean <= maxSmall)
         {
             var power = RegisterMath.Multiply(x, ElementaryMath.Log(mean));
-            var difference = RegisterMath.Subtract(power, mean, out var error1);
-            difference = RegisterMath.Subtract(difference, SpecialFunctions.LogGamma(RegisterMath.Add(x, 1)), out var error2);
-            var product = RegisterMath.Multiply(RegisterMath.Exp(difference), RegisterMath.Exp(error1));
-            return ToResult(RegisterMath.Multiply(product, RegisterMath.Exp(error2)));
+            return ToResult(RegisterMath.ExpOfDifference(power, mean, SpecialFunctions.LogGamma(RegisterMath.Add(x, 1))));
         }
 
         var scale = RegisterMath.Multiply(2 * Math.PI, x);
@@ -82,7 +79,7 @@ internal static class ProbabilityMass
     }
 
     /// <summary>
-    /// The density of the beta distribution for shapes that are 1 or more.
+    /// The density of the beta distribution.
     /// </summary>
     internal static double GetBetaDensity(double x, double a, double b)
     {
@@ -96,6 +93,13 @@ internal static class ProbabilityMass
         {
             var power = RegisterMath.Multiply(RegisterMath.Subtract(a, 1), ElementaryMath.Log(x));
             return GetExponential(power, [-ElementaryMath.Log(a)]);
+        }
+
+        if (a < 1 || b < 1)
+        {
+            var power = RegisterMath.Multiply(RegisterMath.Subtract(a, 1), ElementaryMath.Log(x));
+            var complementPower = RegisterMath.Multiply(RegisterMath.Subtract(b, 1), RegisterMath.LogOnePlus(-x));
+            return GetExponential(power, [-complementPower, IncompleteBeta.GetLogBeta(a, b)]);
         }
 
         // It is the binomial probability of a-1 successes in a+b-2 trials, times a+b-1.

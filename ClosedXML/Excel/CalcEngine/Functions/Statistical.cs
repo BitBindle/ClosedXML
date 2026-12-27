@@ -302,8 +302,8 @@ namespace ClosedXML.Excel.CalcEngine
                     return -RegisterMath.ExpMinusOne(RegisterMath.Multiply(n, ElementaryMath.Log(q)));
 
                 return x == n - 1
-                    ? WholeShapeBeta.GetTails(1, n, q, RegisterMath.Subtract(1, q)).Upper
-                    : XLMath.ToZeroIfSubnormal(WholeShapeBeta.GetTails(x + 1, n - x, p, q).Lower);
+                    ? IncompleteBeta.GetTails(1, n, q, RegisterMath.Subtract(1, q)).Upper
+                    : XLMath.ToZeroIfSubnormal(IncompleteBeta.GetTails(x + 1, n - x, p, q).Lower);
             }
         }
 
@@ -344,7 +344,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (x == n)
                 return 1;
 
-            return x == 0 ? ProbabilityMass.GetBinomial(0, n, p, q) : WholeShapeBeta.GetTails(x + 1, n - x, p, q).Upper;
+            return x == 0 ? ProbabilityMass.GetBinomial(0, n, p, q) : IncompleteBeta.GetTails(x + 1, n - x, p, q).Upper;
         }
 
         /// <summary>

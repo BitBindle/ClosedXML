@@ -532,7 +532,7 @@ internal static class Distributions
         if (cumulative)
         {
             var complement = RegisterMath.Subtract(1, successProbability);
-            return ToResult(WholeShapeBeta.GetTails(successes, secondShape, successProbability, complement).Lower);
+            return ToResult(IncompleteBeta.GetTails(successes, secondShape, successProbability, complement).Lower);
         }
 
         var trials = RegisterMath.Add(successes, failures);
