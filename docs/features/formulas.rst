@@ -651,6 +651,9 @@ The text of a formula
 ``FORMULATEXT`` gives the formula of a cell as Excel shows it. The text has no prefix of a file, e.g. ``=SORT(A1:A9)``
 for ``_xlfn._xlws.SORT(A1:A9)``. An array formula is in braces, e.g. ``{=A1:A3*2}``.
 
+The text has the separators of the current culture, e.g. ``=SUM(1,5;{1,5\2;3\4})`` in the culture ``de-DE``. The names of the
+functions are in English. ``ARRAYTOTEXT`` and ``VALUETOTEXT`` use the same separators.
+
 * A change of the formula, a new name of a sheet and an insert of cells mark ``FORMULATEXT`` as dirty, although the
   value of the cell can be the same. A protection of the sheet does not.
 * The result is ``#N/A`` for a cell without a formula, for a formula with more than 8,192 characters and for a hidden

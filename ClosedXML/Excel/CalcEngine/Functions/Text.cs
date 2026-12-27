@@ -137,8 +137,8 @@ namespace ClosedXML.Excel.CalcEngine
                 CalculationRecorder.Current?.Locale();
             }
 
-            // The strict format is an array in a formula, e.g. {1,"a";2,"b"}. A list has the separator of the language.
-            var separator = isStrict ? "," : ctx.Culture.NumberFormat.NumberDecimalSeparator == "," ? "; " : ", ";
+            // The strict format is an array in a formula, e.g. {1,"a";2,"b"}. A list has the separator of the arguments.
+            var separator = isStrict ? LocalFormulaText.GetColumnSeparator(ctx.Culture).ToString() : LocalFormulaText.GetListSeparator(ctx.Culture) + " ";
             var rowSeparator = isStrict ? ";" : separator;
             var result = new StringBuilder(isStrict ? "{" : string.Empty);
             for (var row = 0; row < array.Height; ++row)
@@ -171,6 +171,9 @@ namespace ClosedXML.Excel.CalcEngine
                 value.TryPickError(out error))
                 return error;
 
+            if (value.IsNumber)
+                CalculationRecorder.Current?.Locale();
+
             var text = ToText(ctx, value, isStrict);
             return text.Length <= XLHelper.CellTextLimit ? text : XLError.IncompatibleValue;
         }
@@ -191,7 +194,7 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Get the text of a value. The strict format is the text in a formula, so it does not depend on the language.
+        /// Get the text of a value. The strict format is the text in a formula, so a text has quotes.
         /// </summary>
         private static string ToText(CalcContext ctx, ScalarValue value, bool isStrict)
         {
@@ -202,7 +205,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return $"\"{text.Replace("\"", "\"\"")}\"";
 
             // Only an error has no text.
-            _ = value.ToText(isStrict ? CultureInfo.InvariantCulture : ctx.Culture).TryPickT0(out var result, out _);
+            _ = value.ToText(ctx.Culture).TryPickT0(out var result, out _);
             return result!;
         }
 
@@ -735,7 +738,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             var wildcard = new Wildcard(findText);
             ReadOnlySpan<char> text = withinText.AsSpan().Slice(startIndex);
-            var firstIdx = wildcard.Search(text);
+            var firstIdx = wildcard.Search(text, ctx.Culture);
             if (firstIdx < 0)
                 return XLError.IncompatibleValue;
 

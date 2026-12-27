@@ -31,6 +31,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var timeSeparator = ci.DateTimeFormat.TimeSeparator;
             var decimalSeparator = ci.NumberFormat.NumberDecimalSeparator;
+
+            // A point is the separator of a date before it is the decimal separator, e.g. in Switzerland. So it can't be in a time.
+            var hasFraction = decimalSeparator != "." || !DateTimeParser.HasPointInDate(ci);
             result = default;
             var i = 0;
             SkipWhitespace(ref i, s);
@@ -60,7 +63,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return hoursOrMinutes < 24 || minutesOrSeconds < 60;
             }
 
-            if (InputMatches(ref i, s, decimalSeparator))
+            if (hasFraction && InputMatches(ref i, s, decimalSeparator))
             {
                 SkipWhitespace(ref i, s);
                 var ms = ReadFractionInMs(ref i, s); // '10:20.' is allowed without digits
@@ -99,7 +102,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return true;
             }
 
-            if (!InputMatches(ref i, s,
+            if (!hasFraction || !InputMatches(ref i, s,
                     decimalSeparator)) // The only allowed character is a decimal separator for '1:0:0.'
                 return false;
 

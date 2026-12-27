@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace ClosedXML.Excel.CalcEngine;
 
@@ -26,8 +27,9 @@ internal readonly struct Wildcard
     /// Search for the wildcard anywhere in the text.
     /// </summary>
     /// <param name="input">Text used to search for a pattern.</param>
+    /// <param name="culture">The culture of the upper case. In Turkish and Azerbaijani, <c>i</c> and <c>I</c> are different letters.</param>
     /// <returns>zero-based index of a first character in a text that matches to a pattern or -1, if match wasn't found.</returns>
-    public int Search(ReadOnlySpan<char> input)
+    public int Search(ReadOnlySpan<char> input, CultureInfo? culture = null)
     {
         var pattern = _pattern.AsSpan();
         if (_pattern.Length > 255)
@@ -36,9 +38,11 @@ internal readonly struct Wildcard
         if (_unpairedTilda)
             pattern = pattern[..^1];
 
+        // The other cultures of .NET change ı to I, but Excel does not find it.
+        var textInfo = (culture?.TwoLetterISOLanguageName is "tr" or "az" ? culture : CultureInfo.InvariantCulture).TextInfo;
         for (var i = 0; i <= input.Length; i++)
         {
-            var (isMatch, _) = MatchFromStart(pattern, input[i..], matchWholeInput: false);
+            var (isMatch, _) = MatchFromStart(pattern, input[i..], textInfo, matchWholeInput: false);
             if (isMatch)
                 return i;
         }
@@ -62,7 +66,7 @@ internal readonly struct Wildcard
         if (_unpairedTilda)
             pattern = pattern[..^1];
 
-        var (isMatch, inputEndIndex) = MatchFromStart(pattern, input, matchWholeInput: true);
+        var (isMatch, inputEndIndex) = MatchFromStart(pattern, input, CultureInfo.InvariantCulture.TextInfo, matchWholeInput: true);
         return isMatch && inputEndIndex == input.Length;
     }
 
@@ -71,9 +75,10 @@ internal readonly struct Wildcard
     /// </summary>
     /// <param name="pattern">The pattern.</param>
     /// <param name="input">The text to match.</param>
+    /// <param name="textInfo">The rules for the upper case.</param>
     /// <param name="matchWholeInput">If <c>true</c>, a <c>*</c> takes more characters until the match ends at the end of
     ///   the input. If <c>false</c>, a match can end before the end of the input.</param>
-    private static (bool IsMatch, int InputEndIndex) MatchFromStart(ReadOnlySpan<char> pattern, ReadOnlySpan<char> input, bool matchWholeInput)
+    private static (bool IsMatch, int InputEndIndex) MatchFromStart(ReadOnlySpan<char> pattern, ReadOnlySpan<char> input, TextInfo textInfo, bool matchWholeInput)
     {
         var inputIndex = 0;
         var patternIndex = 0;
@@ -102,7 +107,7 @@ internal readonly struct Wildcard
                 if (pattern[patternIndex] == '~' && patternIndex + 1 < pattern.Length)
                     patternIndex++;
 
-                if (char.ToUpperInvariant(pattern[patternIndex]) == char.ToUpperInvariant(input[inputIndex]))
+                if (textInfo.ToUpper(pattern[patternIndex]) == textInfo.ToUpper(input[inputIndex]))
                 {
                     inputIndex++;
                     patternIndex++;

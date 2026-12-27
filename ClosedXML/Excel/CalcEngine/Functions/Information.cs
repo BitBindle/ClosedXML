@@ -237,7 +237,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             return MapFormulas(ctx, args[0], XLError.NoValueAvailable, GetText);
 
-            static ScalarValue GetText(XLWorksheet sheet, Point point, XLCellFormula formula)
+            ScalarValue GetText(XLWorksheet sheet, Point point, XLCellFormula formula)
             {
                 // A protected sheet does not show the formula of a cell with the protection "Hidden".
                 if (sheet.Protection.IsProtected && sheet.GetStyleValue(point).Protection.Hidden)
@@ -245,7 +245,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 // Excel has no longer formulas.
                 const int maxLength = 8192;
-                var text = formula.GetDisplayText(sheet, point);
+                CalculationRecorder.Current?.Locale();
+                var text = LocalFormulaText.FromFileText(formula.GetDisplayText(sheet, point), ctx.Culture);
                 return text.Length <= maxLength ? text : XLError.NoValueAvailable;
             }
         }
