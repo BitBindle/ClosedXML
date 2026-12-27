@@ -38,6 +38,22 @@ internal static class NormalDistribution
     }
 
     /// <summary>
+    /// Get the value for a probability of the normal distribution.
+    /// </summary>
+    /// <returns><see cref="double.NaN"/>, if Excel has the error <see cref="XLError.NumberInvalid"/>.</returns>
+    internal static double GetQuantile(double probability, double mean, double standardDeviation)
+    {
+        if (probability >= 1 || !IsPositive(probability) || !IsPositive(standardDeviation))
+            return double.NaN;
+
+        var difference = RegisterMath.Multiply(standardDeviation, Inverse(probability));
+        var value = RegisterMath.Add(mean, XLMath.ToZeroIfSubnormal(difference));
+        return double.IsFinite(value) ? value : double.NaN;
+
+        static bool IsPositive(double number) => number > 0 && !XLMath.IsZeroAsLogical(number);
+    }
+
+    /// <summary>
     /// The value for which <see cref="Cumulative"/> gives the <paramref name="probability"/>.
     /// </summary>
     /// <param name="probability">A probability between 0 and 1, both exclusive.</param>

@@ -8,54 +8,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 internal static class SpecialFunctions
 {
     /// <summary>
-    /// The smallest number that has the full number of digits.
-    /// </summary>
-    internal const double MinNormal = 2.2250738585072014E-308;
-
-    /// <summary>
-    /// The value of <c>e^x-1</c>. It is also exact for a value that is so small that <c>e^x-1</c> loses digits.
-    /// </summary>
-    internal static double ExpMinusOne(double x)
-    {
-        // The quotient removes the rounding error of the power.
-        var power = Math.Exp(x);
-        if (power == 1)
-            return x;
-
-        return Math.Abs(x) > 1 ? power - 1 : (power - 1) * x / ElementaryMath.Log(power);
-    }
-
-    /// <summary>
-    /// The gamma function. The result is not a finite number at 0, at negative whole numbers and for a large value.
-    /// </summary>
-    internal static double Gamma(double x)
-    {
-        if (x <= 0 && Math.Truncate(x) == x)
-            return double.NaN;
-
-        if (x < 0.5)
-        {
-            // The reflection formula. The sine of the difference to the nearest whole number is exact.
-            var nearest = Math.Round(x);
-            var sine = CircularMath.Sin(Math.PI * (x - nearest));
-            return Math.PI / ((nearest % 2 == 0 ? sine : -sine) * Gamma(1 - x));
-        }
-
-        // The function is infinite above 171.62.
-        if (x > 172)
-            return double.PositiveInfinity;
-
-        var product = 1d;
-        while (x >= 2)
-        {
-            x -= 1;
-            product *= x;
-        }
-
-        return x == 1 ? product : product * Math.Exp(LogGamma(x));
-    }
-
-    /// <summary>
     /// The natural logarithm of the gamma function. Excel calculates it with a rational function for each of three intervals.
     /// </summary>
     /// <param name="x">A number greater than 0.</param>

@@ -266,17 +266,17 @@ internal static class Distributions
 
     private static ScalarValue ExponentialDist(CalcContext ctx, double x, double lambda, bool cumulative)
     {
-        if (x < 0 || lambda <= 0)
+        if (x < 0 || lambda <= 0 || XLMath.IsZeroAsLogical(lambda))
             return XLError.NumberInvalid;
 
         // Excel has an error for an exponent that is too large for a double, not the limit of the function.
-        var exponent = -lambda * x;
-        if (double.IsInfinity(exponent))
+        var product = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(lambda, x));
+        if (double.IsInfinity(product))
             return XLError.NumberInvalid;
 
-        return cumulative
-            ? -SpecialFunctions.ExpMinusOne(exponent)
-            : XLMath.ToZeroIfSubnormal(lambda * Math.Exp(exponent));
+        return ToResult(ToNumber(cumulative
+            ? -RegisterMath.ExpMinusOne(-product)
+            : RegisterMath.Multiply(lambda, RegisterMath.Exp(-product))));
     }
 
     private static ScalarValue FUpperTail(CalcContext ctx, double x, double degreesOfFreedom1, double degreesOfFreedom2)
@@ -405,7 +405,7 @@ internal static class Distributions
 
     private static ScalarValue Gamma(CalcContext ctx, double x)
     {
-        return SpecialFunctions.Gamma(x);
+        return ToResult(GammaFunction.GetValue(x));
     }
 
     private static AnyValue GammaDist(CalcContext ctx, double x, double alpha, double beta, bool cumulative)
@@ -599,10 +599,8 @@ internal static class Distributions
 
     private static ScalarValue LogNormalInv(CalcContext ctx, double probability, double mean, double standardDeviation)
     {
-        if (probability is <= 0 or >= 1 || standardDeviation <= 0)
-            return XLError.NumberInvalid;
-
-        return Math.Exp(mean + standardDeviation * NormalDistribution.Inverse(probability));
+        var logarithm = NormalDistribution.GetQuantile(probability, mean, standardDeviation);
+        return double.IsFinite(logarithm) ? RegisterMath.Exp(logarithm) : XLError.NumberInvalid;
     }
 
     private static ScalarValue LogNormalCumulative(CalcContext ctx, double x, double mean, double standardDeviation)
@@ -617,13 +615,24 @@ internal static class Distributions
 
     private static ScalarValue GetLogNormalDist(double x, double mean, double standardDeviation, bool cumulative)
     {
-        if (x <= 0 || standardDeviation <= 0)
+        if (standardDeviation <= 0 || XLMath.IsZeroAsLogical(standardDeviation) || x <= 0 || XLMath.IsZeroAsLogical(x))
             return XLError.NumberInvalid;
 
-        var z = (ElementaryMath.Log(x) - mean) / standardDeviation;
-        return cumulative
-            ? NormalDistribution.Cumulative(z)
-            : NormalDistribution.Density(z) / x / standardDeviation;
+        var logarithm = ElementaryMath.Log(x);
+        if (cumulative)
+            return Statistical.GetNormalDist(logarithm, mean, standardDeviation, true);
+
+        // Excel uses zero for a square that is out of the range of a double.
+        ReadOnlySpan<double> terms = [ElementaryMath.Log(standardDeviation), ProbabilityMass.LogSqrt2Pi, logarithm];
+        var variance = RegisterMath.Multiply(standardDeviation, standardDeviation);
+        var divisor = double.IsNormal(2 * variance) ? 2 * XLMath.ToZeroIfSubnormal(variance) : 0;
+        if (divisor == 0)
+            return double.IsFinite(ProbabilityMass.GetExponential(0, terms)) ? XLError.DivisionByZero : XLError.NumberInvalid;
+
+        var difference = RegisterMath.Subtract(logarithm, mean);
+        var square = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(difference, difference));
+        var exponent = RegisterMath.Divide(square, divisor);
+        return ToResult(double.IsFinite(exponent) ? ToNumber(ProbabilityMass.GetExponential(-exponent, terms)) : double.NaN);
     }
 
     private static ScalarValue NegativeBinomialMass(CalcContext ctx, double failures, double successes, double successProbability)
@@ -843,47 +852,79 @@ internal static class Distributions
 
     private static AnyValue Weibull(CalcContext ctx, double x, double alpha, double beta, bool cumulative)
     {
-        if (x < 0 || alpha <= 0 || beta <= 0)
+        if (x < 0 || alpha <= 0 || beta <= 0 || XLMath.IsZeroAsLogical(alpha) || XLMath.IsZeroAsLogical(beta))
             return XLError.NumberInvalid;
 
-        // The density for the shape 1 is 1/beta at the bound, but Excel returns 0.
+        return (cumulative ? GetWeibullTail(x, alpha, beta) : GetWeibullDensity(x, alpha, beta)).ToAnyValue();
+    }
+
+    private static ScalarValue GetWeibullTail(double x, double alpha, double beta)
+    {
+        // Excel uses zero for a divisor without all digits.
+        if (double.IsSubnormal(beta))
+            return XLError.DivisionByZero;
+
         if (x == 0)
-            return cumulative || alpha == 1 ? 0 : GetDensityAtBound(alpha, 1 / beta);
-
-        // If the quotient is out of the range of a double, its logarithm still has digits.
-        var z = x / beta;
-        var isInRange = z >= SpecialFunctions.MinNormal && double.IsFinite(z);
-        var logarithm = alpha * (ElementaryMath.Log(x) - ElementaryMath.Log(beta));
-        var power = isInRange ? Math.Pow(z, alpha) : Math.Exp(logarithm);
-        // Excel has an error for a power that is too large for a double, not the limit of the function.
-        if (double.IsPositiveInfinity(power))
-            return XLError.NumberInvalid;
-
-        if (cumulative)
-            return -SpecialFunctions.ExpMinusOne(-power);
-
-        // The other factors can be infinite.
-        var exponential = Math.Exp(-power);
-        if (exponential == 0)
             return 0;
 
-        return XLMath.ToZeroIfSubnormal(isInRange
-            ? alpha / beta * Math.Pow(z, alpha - 1) * exponential
-            : alpha * Math.Exp(logarithm - ElementaryMath.Log(x)) * exponential);
+        if (!TryGetPowerOfRatio(x, alpha, beta, out var power))
+            return XLError.NumberInvalid;
+
+        // Excel does not change the sign of a very small number.
+        return -RegisterMath.ExpMinusOne(XLMath.IsZeroAsLogical(power) ? power : -power);
+    }
+
+    private static ScalarValue GetWeibullDensity(double x, double alpha, double beta)
+    {
+        var betaExponent = RegisterMath.Multiply(alpha, ElementaryMath.Log(beta));
+        var betaPower = double.IsFinite(betaExponent) ? RegisterMath.Exp(betaExponent) : double.NaN;
+        if (!double.IsFinite(betaPower))
+            return XLError.NumberInvalid;
+
+        if (double.IsSubnormal(beta))
+            return XLError.DivisionByZero;
+
+        betaPower = XLMath.ToZeroIfSubnormal(betaPower);
+        var factor = RegisterMath.Divide(alpha, betaPower);
+        if (x == 0)
+        {
+            // Excel has the density 0 at the bound for all shapes.
+            if (betaPower == 0)
+                return XLError.DivisionByZero;
+
+            return double.IsFinite(factor) ? 0 : XLError.NumberInvalid;
+        }
+
+        var exponent = RegisterMath.Multiply(RegisterMath.Subtract(alpha, 1), ElementaryMath.Log(x));
+        if (betaPower == 0)
+        {
+            // A power that is too large for a number has priority over the division by 0.
+            var ratio = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, beta));
+            var ratioExponent = RegisterMath.Multiply(alpha, ElementaryMath.Log(ratio));
+            return IsOverflow(ratioExponent) || IsOverflow(exponent) ? XLError.NumberInvalid : XLError.DivisionByZero;
+        }
+
+        if (!TryGetPowerOfRatio(x, alpha, beta, out var power))
+            return XLError.NumberInvalid;
+
+        var product = RegisterMath.Multiply(XLMath.ToZeroIfSubnormal(factor), RegisterMath.Exp(exponent));
+        return ToResult(ToNumber(RegisterMath.Multiply(product, RegisterMath.Exp(-power))));
+
+        static bool IsOverflow(double exponent)
+        {
+            return double.IsFinite(exponent) && double.IsInfinity(RegisterMath.Exp(exponent));
+        }
     }
 
     /// <summary>
-    /// The density of a gamma or beta distribution at a bound.
+    /// Get the power <c>(x/beta)^alpha</c>.
     /// </summary>
-    /// <param name="shape">The shape for this bound.</param>
-    /// <param name="density">The density for the shape 1.</param>
-    private static double GetDensityAtBound(double shape, double density)
+    /// <returns>Is the power a number of Excel?</returns>
+    private static bool TryGetPowerOfRatio(double x, double alpha, double beta, out double power)
     {
-        return shape switch
-        {
-            < 1 => double.PositiveInfinity,
-            1 => density,
-            _ => 0
-        };
+        var ratio = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, beta));
+        var exponent = RegisterMath.Multiply(alpha, ElementaryMath.Log(ratio));
+        power = RegisterMath.Exp(exponent);
+        return double.IsFinite(power) && (ratio == 0 || double.IsFinite(exponent));
     }
 }

@@ -939,7 +939,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue NormDist(CalcContext ctx, double x, double mean, double standardDeviation, bool cumulative)
         {
-            if (standardDeviation <= 0)
+            return GetNormalDist(x, mean, standardDeviation, cumulative).ToAnyValue();
+        }
+
+        internal static ScalarValue GetNormalDist(double x, double mean, double standardDeviation, bool cumulative)
+        {
+            if (standardDeviation <= 0 || XLMath.IsZeroAsLogical(standardDeviation))
                 return XLError.NumberInvalid;
 
             // Excel uses zero for a divisor without all digits.
@@ -960,10 +965,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue NormInv(CalcContext ctx, double probability, double mean, double standardDeviation)
         {
-            if (probability is <= 0 or >= 1 || standardDeviation <= 0)
-                return XLError.NumberInvalid;
-
-            return mean + standardDeviation * NormalDistribution.Inverse(probability);
+            return Distributions.ToResult(NormalDistribution.GetQuantile(probability, mean, standardDeviation));
         }
 
         private static ScalarValue NormSDist(CalcContext ctx, double z)
