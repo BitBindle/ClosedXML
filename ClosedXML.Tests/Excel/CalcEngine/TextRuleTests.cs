@@ -773,10 +773,10 @@ public class TextRuleTests
     [TestCase(1.25, "[$-407]0 m", "#VALUE!")]
     [TestCase(1.25, "hh:mm.0", "06:00.0")]
     [TestCase(0.004, "Y.0000", "#VALUE!")]
-    [TestCase(0.004, "ss.000", "45.600")]
     [TestCase(45000.5, "B1yyyy-mm-dd", "2023-03-15")]
     [TestCase(45000.5, "B2yyyy-mm-dd", "1444-08-23")]
-    // This result is not recorded.
+    // These results are not recorded.
+    [TestCase(0.004, "ss.000", "45.600")]
     [TestCase(0.75, "0 AM/PM", "0 PM")]
     [Issue("359")]
     public void Format_of_a_date_has_no_digit(double number, string format, string expected)

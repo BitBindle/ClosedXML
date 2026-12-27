@@ -512,8 +512,8 @@ The number format of ``TEXT`` has these rules:
   The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German and Japanese.
   In Turkish, Excel reads the letters of ``General`` one by one.
 * The function does not write the fill character after ``*``.
-* These formats give ``#VALUE!``: an unknown name in brackets, more than 127 decimal places, a slash without digits or a part
-  of a date, and a fraction with a decimal point.
+* An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
+* A slash without digits or a part of a date and a fraction with a decimal point also give ``#VALUE!``.
 * The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
 * A digit beside a part of a date is also ``#VALUE!``, e.g. ``0 mmm``. The fraction of a second is valid with at most three
