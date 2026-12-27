@@ -20,12 +20,15 @@ ClosedXML uses these parts of DnaCalc:
   distributions.
 - The steps and the coefficients of the functions `CHISQ.TEST`, `ERF`, `ERFC` and `GAMMALN`.
 - The steps and the coefficients of the beta, F and Student's t-distributions.
+- The steps and the coefficients of the function `GAMMA`, and of the exponential, lognormal and Weibull distributions.
 - The steps and the coefficients of the Bessel functions, e.g. `BESSELJ`, and the angle reduction of `SIN` and `COS`.
 - The steps of the logarithms, the inverse circular functions, the hyperbolic functions and `POWER`. They are in
   `ElementaryMath.cs`, `MathTrig.cs` and `XLMath.cs`.
 - The steps of the functions that count combinations, e.g. `COMBIN`, `PERMUT` and `MULTINOMIAL`. They are in `MathTrig.cs`,
   `Statistical.cs` and `XLMath.cs`.
 - The steps of the variance and of the standard deviation. They are in `Statistical.cs`.
+- The steps of `MOD`, `RANDBETWEEN` and the matrix functions `MDETERM`, `MINVERSE` and `MMULT`. They are in `MathTrig.cs`
+  and `MatrixFactorization.cs`.
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - The steps of the functions of samples, e.g. `GEOMEAN`, `TRIMMEAN`, `CORREL`, `KURT`, `T.TEST` and `Z.TEST`. They are in
   `Statistical.cs`.
@@ -50,12 +53,14 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
 - `Financial.cs`
+- `GammaFunction.cs`
 - `IncompleteBeta.cs`
 - `IncompleteBetaInverse.cs`
 - `IncompleteGamma.cs`
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
 - `LeastSquares.cs`
+- `MatrixFactorization.cs`
 - `NormalDistribution.cs`
 - `PivotTableData.cs`
 - `ProbabilityMass.cs`

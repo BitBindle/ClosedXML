@@ -201,7 +201,8 @@ public class FunctionLimitTests
     [TestCase("WEIBULL.DIST(1E200,2,1,FALSE)", XLError.NumberInvalid)]
     [TestCase("NEGBINOM.DIST(3,2,1,FALSE)", XLError.NumberInvalid)]
     [TestCase("NEGBINOM.DIST(3,2,1,TRUE)", XLError.NumberInvalid)]
-    [TestCase("NORMDIST(0,0,EXP(-714),FALSE)", XLError.DivisionByZero)] // The divisor is 0 for Excel
+    [TestCase("NORMDIST(0,0,EXP(-709),FALSE)", XLError.DivisionByZero)] // The divisor is 0 for Excel
+    [TestCase("NORMDIST(0,0,EXP(-714),FALSE)", XLError.NumberInvalid)] // The standard deviation is 0 for Excel
     [TestCase("NEGBINOMDIST(3,2,0)", XLError.NumberInvalid)]
     [TestCase("T.DIST(2,0.9,FALSE)", XLError.DivisionByZero)]
     [TestCase("T.DIST(2,0.9,TRUE)", XLError.NumberInvalid)]

@@ -231,6 +231,8 @@ public class StatisticalDistributionTests
     [TestCase("WEIBULL.DIST(502681,0.5,1,FALSE)", 0)]
     [TestCase("EXPON.DIST(745,1,FALSE)", 0)]
     [TestCase("WEIBULL(0,2,4,FALSE)", 0)]
+    [TestCase("WEIBULL.DIST(0,0.5,1,FALSE)", 0)]
+    [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,TRUE)", 0)] // The quotient is 0
     [TestCase("WEIBULL(0,2,4,TRUE)", 0)]
     [TestCase("WEIBULL(1E100,3,1,FALSE)", 0)]
     [TestCase("BINOM.DIST.RANGE(0,0.5,0)", 1)]
@@ -248,7 +250,6 @@ public class StatisticalDistributionTests
     [TestCase("CHISQ.DIST(0,1,FALSE)")]
     [TestCase("F.DIST(0,1,5,FALSE)")]
     [TestCase("GAMMA.DIST(0,0.5,1,FALSE)")]
-    [TestCase("WEIBULL.DIST(0,0.5,1,FALSE)")]
     // The value is infinite.
     [TestCase("CHIINV(0,3)")]
     [TestCase("CHISQ.INV(1,3)")]
@@ -511,10 +512,6 @@ public class StatisticalDistributionTests
     }
 
     // A quotient or a square in the calculation is out of the range of a double. The expected values have 16 digits.
-    [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,TRUE)", 0.6347464650133335)]
-    [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,FALSE)", 3.678700469954830e-306)]
-    [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,TRUE)", 0.3284099508721993)]
-    [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,FALSE)", 2.673648142301530e196)]
     [TestCase("GAUSS(1E-170)", 3.989422804014327e-171)]
     public void Range_of_double_does_not_change_result(string formula, double expected)
     {
@@ -549,6 +546,8 @@ public class StatisticalDistributionTests
 
     [TestCase("BETA.DIST(0.999,EXP(-737),EXP(-737),TRUE)")]
     [TestCase("BETA.DIST(0,1,3,FALSE)")]
+    [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,TRUE)")]
+    [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,FALSE)")]
     [TestCase("BETA.INV(1E-300,0.001,1)")]
     [TestCase("T.DIST(1E200,3,FALSE)")]
     [TestCase("T.DIST(1E200,3,TRUE)")]
