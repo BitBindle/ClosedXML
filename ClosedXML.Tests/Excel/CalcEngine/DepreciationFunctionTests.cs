@@ -318,11 +318,16 @@ public class DepreciationFunctionTests
     [TestCase("AMORDEGRC(2400,39679,39813,300,1E9,1E-12,1)", 0)]
     [TestCase("AMORDEGRC(2400,39679,39813,300,1E300,3E-308,1)", 0)]
     [TestCase("AMORDEGRC(10000,40000,40180,500,1E20,1E-30,0)", 0)]
+    [TestCase("AMORDEGRC(2400,39679,39813,300,1E22,1E-24,1)", 0)]
+    [TestCase("AMORLINC(2400,39679,39813,300,1E300,3E-308,1)", 7.2E-305)]
     [TestCase("AMORDEGRC(1E15,40000,40000,0,1E9,1E-10,0)", 194700)] // 1E15*2.5E-10*EXP(-0.25)
     [CancelAfter(30_000)]
-    public void Depreciation_of_many_periods_has_no_long_loop(string formula, double expected)
+    public void Depreciation_of_many_periods_has_no_long_loop(string formula, double expected, CancellationToken token)
     {
-        Assert.AreEqual(expected, Evaluate(formula), 1e-9 * Math.Abs(expected));
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = token });
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = formula;
+        Assert.AreEqual(expected, cell.Value.GetNumber(), 1e-9 * Math.Abs(expected));
     }
 
     [TestCase("AMORDEGRC")]
