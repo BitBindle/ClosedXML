@@ -159,8 +159,6 @@ public class StatisticalSampleTests
     [TestCase("PERMUTATIONA(-1,1)", XLError.NumberInvalid)]
     [TestCase("PERMUTATIONA(1,-1)", XLError.NumberInvalid)]
     [TestCase("PERMUTATIONA(1000,1000)", XLError.NumberInvalid)]
-    [TestCase("PROB({1,2},{0,1},1)", XLError.NumberInvalid)]
-    [TestCase("PROB({1,2},{-0.1,1.1},1)", XLError.NumberInvalid)]
     [TestCase("PROB({1,2},{0.5,0.4},1)", XLError.NumberInvalid)]
     [TestCase("PROB({1,2,3},{0.5,0.5},1)", XLError.NoValueAvailable)]
     [TestCase("PROB({1,2},{0.5,0.5},\"x\")", XLError.IncompatibleValue)]

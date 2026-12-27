@@ -456,11 +456,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValues.IsError)
                 return lookupValues;
 
+            // An empty argument is not a blank cell.
+            if (lookupValues.IsBlank)
+                return XLError.IncompatibleValue;
+
             if (resultValues is { IsError: true })
                 return resultValues.Value;
 
-            // An empty argument is not a blank cell.
-            if (lookupValues.IsBlank || resultValues is { IsBlank: true })
+            if (resultValues is { IsBlank: true })
                 return XLError.IncompatibleValue;
 
             // Only the lookup value is converted to 0, not the values in the array.
