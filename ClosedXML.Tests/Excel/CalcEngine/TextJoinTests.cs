@@ -1,3 +1,4 @@
+using System.Threading;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -77,18 +78,35 @@ public class TextJoinTests
         Assert.AreEqual("a,;b", ws.Cell("B1").Value);
     }
 
-    [Test]
+    [TestCase("TEXTJOIN(Large!1:1048576,TRUE,\"a\",\"b\",\"c\")", "abxc")]
+    [TestCase("TEXTJOIN(TRANSPOSE(Few!A1:XFD1048576),TRUE,\"a\",\"b\",\"c\")", "abc")]
+    [TestCase("TEXTJOIN(TRANSPOSE(Few!B1:XFD1048576),TRUE,\"a\",\"b\",\"c\",\"d\")", "axbycd")]
     [CancelAfter(20_000)]
     [Issue("460")]
-    public void Delimiters_of_a_sheet_do_not_need_the_blank_cells()
+    public void Delimiters_of_a_sheet_do_not_need_the_blank_cells(string formula, string expected, CancellationToken testTimeout)
     {
-        using var wb = new XLWorkbook();
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = testTimeout });
         var ws = wb.AddWorksheet();
         var sheet = wb.AddWorksheet("Large");
         sheet.Cell("B1").Value = "x";
         sheet.Cell("A1048576").Value = "y";
         sheet.Cell("XFD1").Value = "z";
-        Assert.AreEqual("abxc", ws.Evaluate("TEXTJOIN(Large!1:1048576,TRUE,\"a\",\"b\",\"c\")"));
+        var few = wb.AddWorksheet("Few");
+        few.Cell("B1").Value = "x";
+        few.Cell("B2").Value = "y";
+        ws.Cell("A1").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(expected, ws.Cell("A1").Value);
+    }
+
+    [TestCase(32768, 32767)]
+    [TestCase(32769, XLError.Calculation)]
+    [Issue("460")]
+    public void Delimiters_can_fill_the_result(int textCount, object expected)
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.SetDynamicFormulaA1($"LEN(TEXTJOIN(REPT(\"x\",SEQUENCE(40000)^0),FALSE,REPT(\"x\",SEQUENCE({textCount})*0)))");
+        Assert.AreEqual(XLCellValue.FromObject(expected), cell.Value);
     }
 
     [Test]

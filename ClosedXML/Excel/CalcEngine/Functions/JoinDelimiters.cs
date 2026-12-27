@@ -9,7 +9,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 internal sealed class JoinDelimiters
 {
     /// <summary>
-    /// The delimiters of a list that are not empty by their position. It is null if there is no such delimiter.
+    /// The delimiters of a list that are not empty by their position. It is null if there is no such delimiter. A long list has only
+    /// the delimiters that a result can have.
     /// </summary>
     private Dictionary<long, string>? _texts;
 
@@ -93,10 +94,11 @@ internal sealed class JoinDelimiters
 
     private bool TryAdd(CalcContext ctx, Array array, out XLError error)
     {
-        for (var row = 0; row < array.Height; ++row)
+        // The array can be a view of a full sheet. The items after the used size are blank, and a blank item is an empty text.
+        for (var row = 0; row < array.UsedHeight; ++row)
         {
             ctx.ThrowIfCancelled();
-            for (var column = 0; column < array.Width; ++column)
+            for (var column = 0; column < array.UsedWidth; ++column)
             {
                 if (!TryAdd(ctx, array[row, column], (long)row * array.Width + column, out error))
                     return false;
@@ -113,7 +115,9 @@ internal sealed class JoinDelimiters
         if (!value.ToText(ctx.Culture).TryPickT0(out var text, out error))
             return false;
 
-        if (text.Length > 0)
+        // Each of these texts adds at least one character, so the result is too long before it needs a text after them.
+        const int maxTexts = XLHelper.CellTextLimit + 1;
+        if (text.Length > 0 && (_texts is null || _texts.Count < maxTexts))
             (_texts ??= []).Add(_count + position, text);
 
         return true;
