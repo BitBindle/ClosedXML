@@ -29,6 +29,8 @@ public class StatisticalStepTests
     [TestCase("KURT", 0.6023973598384167, -2.7209563060654345, 2.252523273287968, -2.5753710534023564, -1.4678178649683091, 7.238683483002856)]
     [TestCase("KURT", -2.065892392018263, 5.278464596763667, -0.8537406366683251, -0.7338605522575739, -0.3056063855025343, 4.1666810081901, 2.199881090041953)]
     [TestCase("MEDIAN", 2.355892710164348E-308, 2.463865820109915E-308, 2.355892710164348E-308)]
+    [TestCase("MEDIAN", 2.2250738585072014E-308, 2.2250738585072014E-308, 4.4501477170144028E-308)]
+    [TestCase("MEDIAN", 0.5000000000000001, 1.1099523569070038E-16, 1.0000000000000002)]
     [TestCase("MEDIAN", 4.667681707073524E-308, 5.051066485761781E-308, 4.667681707073524E-308)]
     [TestCase("MEDIAN", 4.4082924100948987E-308, 4.4082924100948987E-308, 4.585914481285606E-308)]
     [TestCase("MEDIAN", 4.1072522158844046E-308, 4.3436991621181436E-308, 4.1072522158844046E-308)]
@@ -97,9 +99,38 @@ public class StatisticalStepTests
     {
         // The difference is 2^-1023. A cell cannot have this number.
         Assert.AreEqual(1.291822508659917E-154, (double)XLWorkbook.EvaluateExpr("GEOMEAN(1.5*2^-1022-2^-1022,1)"));
+        Assert.AreEqual(1.379957819440557E-308, (double)XLWorkbook.EvaluateExpr("GEOMEAN(1.5*2^-1022-2^-1022,1.75*2^-1022-2^-1022)"));
     }
 
+    [TestCase("GEOMEAN(IF(SEQUENCE(1501)=1,1,0.5))", 1.287961920723572)]
+    [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=77,1,0.5))", 0)]
+    [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=76,1,0.5))", 1)]
+    [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=38,1,0.25))", 0.5)]
+    public void Geometric_mean_of_many_numbers_has_the_error_of_Excel(string formula, double expected)
+    {
+        // Excel has 11 bits for the exponent of the product. A smaller exponent gives a different number.
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void Geometric_mean_accepts_a_product_that_is_too_large()
+    {
+        // The last digit of Excel is different.
+        var result = (double)XLWorkbook.EvaluateExpr("GEOMEAN(IF(SEQUENCE(1025)=1,1,2))");
+        Assert.That(result, Is.EqualTo(1.9986479748954993).Within(1).Ulps);
+    }
+
+    // Excel returns the error of the last number with an error.
+    [TestCase("HARMEAN(0,1.5*2^-1022-2^-1022)", XLError.DivisionByZero)]
+    [TestCase("HARMEAN(-1,2,1.5*2^-1022-2^-1022,3)", XLError.DivisionByZero)]
+    [TestCase("HARMEAN(1.5*2^-1022-2^-1022,0)", XLError.NumberInvalid)]
+    [TestCase("HARMEAN(1.5*2^-1022-2^-1022,2,-1,3)", XLError.NumberInvalid)]
+    [TestCase("HARMEAN(1.5*2^-1022-2^-1022,2^-1022,2^-1022,2^-1022,2^-1022)", XLError.NumberInvalid)]
     [TestCase("HARMEAN(1.5*2^-1022-2^-1022)", XLError.DivisionByZero)]
+    [TestCase("FORECAST(1,\"hello\",2)", XLError.DivisionByZero)]
+    [TestCase("T.TEST({-6E153,6E153},{6E153,-6E153},2,1)", XLError.NumberInvalid)]
+    [TestCase("T.TEST({\"a\"},{1E308,-1E308},2,2)", XLError.DivisionByZero)]
+    [TestCase("T.TEST({1E308,-1E308},{\"a\"},2,3)", XLError.DivisionByZero)]
     [TestCase("STANDARDIZE(1,0,1.5*2^-1022-2^-1022)", XLError.DivisionByZero)]
     [TestCase("T.TEST({-9.727E+76,9.727E+76},{-9.727E+76,9.727E+76},2,3)", XLError.DivisionByZero)]
     [TestCase("T.TEST({-9.727E+76,9.727E+76},{9.727E+76,-8.727E+76},2,3)", XLError.NumberInvalid)]

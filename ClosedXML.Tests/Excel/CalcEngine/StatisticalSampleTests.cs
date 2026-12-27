@@ -194,8 +194,8 @@ public class StatisticalSampleTests
     [TestCase("Z.TEST({1,2},\"x\")", XLError.IncompatibleValue)]
     [TestCase("Z.TEST({1,2},1,\"x\")", XLError.IncompatibleValue)]
     [TestCase("Z.TEST({1,#N/A},1)", XLError.NoValueAvailable)]
-    // The variance is infinite.
-    [TestCase("KURT({0,0,1E200,1E200,0.5})", XLError.DivisionByZero)] // Excel uses 0 for a square that is too large
+    // Excel uses 0 for a square that is too large.
+    [TestCase("KURT({0,0,1E200,1E200,0.5})", XLError.DivisionByZero)]
     [TestCase("SKEW({0,0,1E200,0.5})", XLError.DivisionByZero)]
     [TestCase("SKEW.P({0,0,1E200,0.5})", XLError.DivisionByZero)]
     [TestCase("SKEW({1.3E154,-1.3E154,5E153,-5E153})", XLError.NumberInvalid)]
