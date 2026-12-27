@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.CalcEngine;
+using ClosedXML.Extensions;
 using ClosedXML.Graphics;
 
 namespace ClosedXML.Excel;
@@ -112,7 +113,11 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
             ? _sheets.Where(x => XLHelper.SheetComparer.Equals(x.Worksheet.Name, prefix.Sheet)).ToList()
             : prefix.GetWorksheets(_workbook)?.Select(x => _sheets[x.Position - 1]).ToList();
         if (sheets is null || sheets.Count == 0)
-            throw new NotImplementedException($"The file does not have the sheet of the different workbook for the reference {node.Address}.");
+        {
+            // The formula of a defined name has the address for the cell A1.
+            var address = node.IsA1 ? node.Address : node.ReferenceArea.ToA1(new Point(1, 1)).GetDisplayStringA1();
+            throw new NotImplementedException($"The file does not have the sheet of the different workbook for the reference {address}.");
+        }
 
         var areas = new List<XLRangeAddress>(sheets.Count);
         foreach (var sheet in sheets)

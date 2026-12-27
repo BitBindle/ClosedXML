@@ -355,12 +355,14 @@ The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an addit
   ``VLOOKUP(2,A1:B9,{1,3},FALSE)``.
 
 The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
-has no such cell, the result is ``#REF!``.
+has no such cell or the cell has no number, the result is ``#REF!``.
 
 A range in an argument of one value is still the cell in the same row or column.
 
 ``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
 Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.
+The same applies to a range with an operator, e.g. ``A1:A3*1``, in ``FVSCHEDULE``, ``Z.TEST``, ``ZTEST``, ``TEXTBEFORE``,
+``TEXTAFTER`` and ``TEXTSPLIT``.
 
 A reference without ``$`` in the formula of a defined name is relative to the cell ``A1``. In a cell formula, it moves with
 the cell and continues at the other side of the sheet. For example, a name with the formula ``Sheet1!$A1`` is ``Sheet1!A4``
@@ -540,9 +542,11 @@ The number format of ``TEXT`` has these rules:
 * The decimal separator and the group separator are also those of the culture. With ``1234.5`` in ``A1`` and the culture
   ``de-DE``, ``TEXT(A1,"#.##0,00")`` gives ``1.234,50``, and ``TEXT(A1,"#,##0.00")`` gives ``1234,5000``.
 * If the culture has a space as the group separator, e.g. ``fr-FR``, a space after a digit has the function of the comma in
-  English. A space after the last digit divides the number by 1,000. With ``1234567`` in ``A1``, ``TEXT(A1,"# ##0 €")`` gives
-  ``1 235€``. For the full number, write the space in quotes, e.g. ``# ##0" €"``. A no-break space (U+00A0) is a text. A fraction with this space, e.g. ``# ?/?``, is
-  ``#VALUE!``.
+  English. A space after the last digit divides the number by 1,000. With ``1234567`` in ``A1``, ``TEXT(A1,"# ##0 k")`` gives
+  ``1 235k``. For the full number, write the space in quotes, e.g. ``# ##0" kg"``. A no-break space (U+00A0) is a text. A
+  fraction with this space, e.g. ``# ?/?``, is ``#VALUE!``. These rules are recorded in an Excel with the region South Africa.
+* A space before the currency symbol of the culture is a text, e.g. ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in the culture
+  ``fr-FR``.
 * For the same result in each culture, set the culture of the calculation, e.g.
   ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
 * The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.

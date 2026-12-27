@@ -114,7 +114,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// The index of a parameter that reads a range with implicit intersection, also in an array formula, e.g. the match
-        /// type of <c>MATCH</c>. A range without an intersection is <c>#REF!</c>.
+        /// type of <c>MATCH</c>. A range without an intersection and a cell without a number are <c>#REF!</c>.
         /// </summary>
         public int? IntersectedRangeParameter { get; set; }
 
@@ -449,15 +449,22 @@ namespace ClosedXML.Excel.CalcEngine
                     item = item.ImplicitIntersection(ctx);
             }
 
-            if (!(IntersectedRangeParameter < args.Length) || !ctx.HasFormulaAddress)
+            if (!(IntersectedRangeParameter < args.Length))
                 return;
 
             ref var arg = ref args[IntersectedRangeParameter.Value];
-            if (!arg.TryPickReference(out var reference, out _) || reference.IsSingleCell())
+            if (!arg.TryPickReference(out var reference, out _))
                 return;
 
-            arg = arg.ImplicitIntersection(ctx);
-            if (arg.IsError)
+            if (!reference.IsSingleCell())
+            {
+                if (!ctx.HasFormulaAddress)
+                    return;
+
+                arg = arg.ImplicitIntersection(ctx);
+            }
+
+            if (arg.TryPickSingleOrMultiValue(out var value, out _, ctx) && !value.ToNumber(ctx).TryPickT0(out _, out _))
                 arg = XLError.CellReference;
         }
 

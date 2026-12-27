@@ -152,6 +152,8 @@ public class RegionResultTests
     [TestCase("=\u0E17\u0E35\u0E48.5+u\u0308.5+1.5", "=\u0E17\u0E35\u0E48.5+u\u0308.5+1,5")]
     [TestCase("=Plan\u20131.5*2.5", "=Plan\u20131.5*2,5")]
     [TestCase("=\u58F2\u4E0A\u30FB1.5!A1+1.5", "=\u58F2\u4E0A\u30FB1.5!A1+1,5")]
+    [TestCase("=\u00A77.1*2.5", "=\u00A77.1*2,5")]
+    [TestCase("=\u00BC.5+\u00B0C.5+_a.5+\\a.5+1.5", "=\u00BC.5+\u00B0C.5+_a.5+\\a.5+1,5")]
     [TestCase("=\U00020000.5+a\U00020000.5", "=\U00020000.5+a\U00020000.5")]
     [Issue("453")]
     public void Names_and_texts_in_a_formula_do_not_change(string formula, string expected)
@@ -190,6 +192,18 @@ public class RegionResultTests
         {
             CultureInfo.CurrentCulture = current;
         }
+    }
+
+    [Test]
+    [Issue("453")]
+    public void Conversion_of_a_text_refuses_a_point_in_a_time_if_a_date_can_have_points()
+    {
+        var culture = CultureInfo.GetCultureInfo("de-CH");
+        XLCellValue time = new TimeSpan(12, 12, 14, 50, 453);
+        Assert.AreEqual("300:14:50.453", time.ToString(culture));
+        Assert.IsFalse(((XLCellValue)time.ToString(culture)).TryConvert(out TimeSpan _, culture));
+        Assert.IsTrue(((XLCellValue)"300:14:50").TryConvert(out TimeSpan converted, culture));
+        Assert.AreEqual(new TimeSpan(12, 12, 14, 50), converted);
     }
 
     // The recorded results of Excel for Mac are from libraz/formulon. A date in these cultures can have points.
