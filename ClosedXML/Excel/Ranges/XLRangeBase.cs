@@ -1177,7 +1177,7 @@ namespace ClosedXML.Excel
             if (formatFromLeft && insertedRange.LeftColumn > XLHelper.MinColumnNumber)
                 ShiftedCellFormats.CopyFromLeft(Worksheet, insertedRange, areColumnsMoved);
             else if (formatFromLeft && !areColumnsMoved)
-                ShiftedCellFormats.SetSheetFormat(Worksheet, insertedRange);
+                ShiftedCellFormats.SetDefaultFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }
@@ -1303,7 +1303,7 @@ namespace ClosedXML.Excel
             if (formatFromAbove && insertedRange.TopRow > XLHelper.MinRowNumber)
                 ShiftedCellFormats.CopyFromAbove(Worksheet, insertedRange, areRowsMoved);
             else if (formatFromAbove && !areRowsMoved)
-                ShiftedCellFormats.SetSheetFormat(Worksheet, insertedRange);
+                ShiftedCellFormats.SetDefaultFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }
