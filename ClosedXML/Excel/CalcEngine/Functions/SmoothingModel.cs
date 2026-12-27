@@ -3,10 +3,13 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// Exponential smoothing with an additive error, an additive trend and an additive season (AAA). A series without a season has
-/// one phase, and its seasonal value is always 0 (AAN).
+/// Exponential smoothing with an additive error, an additive trend and an additive season (AAA). A series without a season (AAN)
+/// has two phases, and their values are only rounding errors.
 /// </summary>
 /// <remarks>
+/// Excel rounds only some operations two times, see <see cref="RegisterMath"/>. The other operations use the operators of C#. The
+/// recorded results of Excel decide this for each operation, so the last digits change with a different choice.
+///
 /// Excel does not search the smoothing parameters in a continuous interval. It uses the best triple of a fixed list. The lists,
 /// the initial state, the test of the last trend and the order of the operations are from the project DnaCalc, see
 /// <c>THIRD-PARTY-NOTICES.md</c>.
