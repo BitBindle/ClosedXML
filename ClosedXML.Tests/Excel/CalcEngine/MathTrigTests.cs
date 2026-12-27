@@ -2097,7 +2097,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             ws.Cell("B3").Value = 5;
             Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("SERIESSUM(1,1,1,B2:B3)"));
 
-            // Blank is interpreted as 0
+            // Blank is skipped
             ws.Cell("C1").Value = Blank.Value;
             ws.Cell("C2").Value = 2;
             Assert.AreEqual(2, ws.Evaluate("SERIESSUM(1,1,1,C1:C2)"));
