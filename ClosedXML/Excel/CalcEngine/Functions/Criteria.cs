@@ -87,6 +87,7 @@ internal class Criteria
             var criteriaText = criteria.GetText();
             var (prefix, comparison) = GetComparison(criteriaText);
             var operandText = criteriaText[prefix.Length..];
+            var hasForeignEuro = HasForeignEuro(operandText, culture);
             if (CalculationRecorder.Current is { } recorder)
             {
                 // Only a database function accepts a longer text, and the result of Excel can be different.
@@ -95,9 +96,13 @@ internal class Criteria
 
                 if (LocaleNames.Contains(operandText.Trim()))
                     recorder.Locale();
+
+                // The number can be equal in a culture that writes the euro on this side.
+                if (hasForeignEuro)
+                    recorder.LocaleIfDigit(operandText);
             }
 
-            var operand = HasForeignEuro(operandText, culture) ? operandText : ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
+            var operand = hasForeignEuro ? operandText : ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
             return new Criteria(comparison, operand, culture, timeProvider, use1904DateSystem);
         }
 

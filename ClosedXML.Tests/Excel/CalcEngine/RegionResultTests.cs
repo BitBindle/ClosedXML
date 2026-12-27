@@ -22,6 +22,42 @@ public class RegionResultTests
     [TestCase("en-US", "SEARCH(\"\u0131\",\"XI\")", "#VALUE!")]
     [TestCase("en-US", "VALUE(\"22:30:15,5\")", "#VALUE!")]
     [TestCase("en-US", "VALUE(\"22:30:15.5\")", "0.9376793981481482")]
+    [TestCase("en-GB", "ARRAYTOTEXT({1.5,2.5;3,4},1)", "{1.5,2.5;3,4}")]
+    [TestCase("en-GB", "VALUETOTEXT(1.5,1)", "1.5")]
+    [TestCase("en-GB", "COUNTIF(A3:A4,\"\u20AC5\")", "0")]
+    [TestCase("en-GB", "ARRAYTOTEXT({1.5,2;3,4})", "1.5, 2, 3, 4")]
+    [TestCase("en-GB", "ARRAYTOTEXT({\"a\"\"b\",TRUE;3,4},1)", "{\"a\"\"b\",TRUE;3,4}")]
+    [TestCase("en-GB", "VALUETOTEXT(\"a\",1)", "\"a\"")]
+    [TestCase("en-GB", "FORMULATEXT(A1)", "=SUM(1.5,{1.5,2;3,4})")]
+    [TestCase("en-GB", "FORMULATEXT(A2)", "=TEXT(1.5,\"0.00\")")]
+    [TestCase("en-GB", "SEARCH(\"i\",\"XI\")", "2")]
+    [TestCase("en-GB", "SEARCH(\"\u0131\",\"XI\")", "#VALUE!")]
+    [TestCase("en-GB", "VALUE(\"22:30:15,5\")", "#VALUE!")]
+    [TestCase("en-GB", "VALUE(\"22:30:15.5\")", "0.9376793981481482")]
+    [TestCase("en-IN", "ARRAYTOTEXT({1.5,2.5;3,4},1)", "{1.5,2.5;3,4}")]
+    [TestCase("en-IN", "VALUETOTEXT(1.5,1)", "1.5")]
+    [TestCase("en-IN", "COUNTIF(A3:A4,\"\u20AC5\")", "0")]
+    [TestCase("en-IN", "ARRAYTOTEXT({1.5,2;3,4})", "1.5, 2, 3, 4")]
+    [TestCase("en-IN", "ARRAYTOTEXT({\"a\"\"b\",TRUE;3,4},1)", "{\"a\"\"b\",TRUE;3,4}")]
+    [TestCase("en-IN", "VALUETOTEXT(\"a\",1)", "\"a\"")]
+    [TestCase("en-IN", "FORMULATEXT(A1)", "=SUM(1.5,{1.5,2;3,4})")]
+    [TestCase("en-IN", "FORMULATEXT(A2)", "=TEXT(1.5,\"0.00\")")]
+    [TestCase("en-IN", "SEARCH(\"i\",\"XI\")", "2")]
+    [TestCase("en-IN", "SEARCH(\"\u0131\",\"XI\")", "#VALUE!")]
+    [TestCase("en-IN", "VALUE(\"22:30:15,5\")", "#VALUE!")]
+    [TestCase("en-IN", "VALUE(\"22:30:15.5\")", "0.9376793981481482")]
+    [TestCase("en-ZA", "ARRAYTOTEXT({1.5,2.5;3,4},1)", "{1.5,2.5;3,4}")]
+    [TestCase("en-ZA", "VALUETOTEXT(1.5,1)", "1.5")]
+    [TestCase("en-ZA", "COUNTIF(A3:A4,\"\u20AC5\")", "0")]
+    [TestCase("en-ZA", "ARRAYTOTEXT({1.5,2;3,4})", "1.5, 2, 3, 4")]
+    [TestCase("en-ZA", "ARRAYTOTEXT({\"a\"\"b\",TRUE;3,4},1)", "{\"a\"\"b\",TRUE;3,4}")]
+    [TestCase("en-ZA", "VALUETOTEXT(\"a\",1)", "\"a\"")]
+    [TestCase("en-ZA", "FORMULATEXT(A1)", "=SUM(1.5,{1.5,2;3,4})")]
+    [TestCase("en-ZA", "FORMULATEXT(A2)", "=TEXT(1.5,\"0.00\")")]
+    [TestCase("en-ZA", "SEARCH(\"i\",\"XI\")", "2")]
+    [TestCase("en-ZA", "SEARCH(\"\u0131\",\"XI\")", "#VALUE!")]
+    [TestCase("en-ZA", "VALUE(\"22:30:15,5\")", "#VALUE!")]
+    [TestCase("en-ZA", "VALUE(\"22:30:15.5\")", "0.9376793981481482")]
     [TestCase("ja-JP", "ARRAYTOTEXT({1.5,2.5;3,4},1)", "{1.5,2.5;3,4}")]
     [TestCase("ja-JP", "VALUETOTEXT(1.5,1)", "1.5")]
     [TestCase("ja-JP", "COUNTIF(A3:A4,\"\u20AC5\")", "0")]
@@ -114,6 +150,8 @@ public class RegionResultTests
     [TestCase("=\"a,1.5", "=\"a,1.5")]
     [TestCase("=T[a,1.5", "=T[a,1.5")]
     [TestCase("=\u0E17\u0E35\u0E48.5+u\u0308.5+1.5", "=\u0E17\u0E35\u0E48.5+u\u0308.5+1,5")]
+    [TestCase("=Plan\u20131.5*2.5", "=Plan\u20131.5*2,5")]
+    [TestCase("=\u58F2\u4E0A\u30FB1.5!A1+1.5", "=\u58F2\u4E0A\u30FB1.5!A1+1,5")]
     [TestCase("=\U00020000.5+a\U00020000.5", "=\U00020000.5+a\U00020000.5")]
     [Issue("453")]
     public void Names_and_texts_in_a_formula_do_not_change(string formula, string expected)
@@ -126,6 +164,11 @@ public class RegionResultTests
     [TestCase("fr-FR", "COUNTIF(A1:A2,\">4 \u20AC\")", "1")]
     [TestCase("nl-NL", "COUNTIF(A1:A2,\"\u20AC 5\")", "1")]
     [TestCase("nl-NL", "COUNTIF(A1:A2,\"5 \u20AC\")", "0")]
+    [TestCase("nl-NL", "COUNTIF(A1:A2,\">-\u20AC 5\")", "1")]
+    [TestCase("nl-NL", "COUNTIF(A1:A2,\">(\u20AC 5)\")", "1")]
+    [TestCase("de-DE", "COUNTIF(A1:A2,\">-\u20AC 5\")", "0")]
+    [TestCase("nl-NL", "DCOUNT(C1:C2,1,D1:D2)", "1")]
+    [TestCase("de-DE", "DCOUNT(C1:C2,1,D1:D2)", "0")]
     [TestCase("en-US", "COUNTIF(A1:A2,\"5 \u20AC\")", "0")]
     [TestCase("az", "SEARCH(\"i\",\"XI\")", "#VALUE!")]
     [Issue("453")]
@@ -138,6 +181,9 @@ public class RegionResultTests
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
             ws.Cell("A1").Value = 5;
+            ws.Range("C1:D1").Value = "Price";
+            ws.Cell("C2").Value = 5;
+            ws.Cell("D2").Value = "\u20AC 5";
             Assert.AreEqual(expected, ws.Evaluate(formula).ToString(CultureInfo.InvariantCulture));
         }
         finally

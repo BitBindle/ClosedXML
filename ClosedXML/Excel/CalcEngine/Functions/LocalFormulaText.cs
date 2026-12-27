@@ -110,7 +110,7 @@ internal static class LocalFormulaText
         static bool IsNameCharacter(char c)
         {
             // Some scripts write a vowel or an accent with a mark after the letter.
-            return char.IsLetterOrDigit(c) || char.IsSurrogate(c) || c is '_' or '.' or '\\' or '$' or '?' ||
+            return c == '$' || SheetNameText.IsNameCharacter(c, isFirst: false) || char.IsLetterOrDigit(c) ||
                    char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
         }
     }

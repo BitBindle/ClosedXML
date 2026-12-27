@@ -43,6 +43,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"DEC1\"+0", Locale)]
         [TestCase("IFERROR(DATEVALUE(\"JAN\"),0)")]
         [TestCase("COUNTIF(B1:B3,\">1\")", Locale)]
+        [TestCase("COUNTIF(B1:B3,\"\u20AC5\")", Locale)]
         // A number or a logical value to a text.
         [TestCase("\"a\"&1", Locale)]
         [TestCase("\"a\"&TRUE", Locale)]
