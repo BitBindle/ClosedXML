@@ -483,7 +483,8 @@ The functions read their arguments as Excel does:
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
 * A criterion reads the euro only if the culture writes it on this side. So ``COUNTIF(A1:A9,"€5")`` does not count the number
-  5 in the cultures ``en-US`` and ``de-DE``.
+  5 in the cultures ``en-US`` and ``de-DE``. Excel has this result for ``"€5"``. Its results for other criteria are not
+  recorded.
 * If a date of the culture can have points, a time can't have a point, e.g. ``"22:30:15.5"`` in the cultures ``de-CH`` and
   ``ko-KR``. Beside a date, the point and the digits after the seconds have no effect.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
@@ -536,8 +537,9 @@ The number format of ``TEXT`` has these rules:
   ``de-DE``, ``TEXT(A1,"#.##0,00")`` gives ``1.234,50``, and ``TEXT(A1,"#,##0.00")`` gives ``1234,5000``.
 * If the culture has a space as the group separator, e.g. ``fr-FR``, a space after a digit has the function of the comma in
   English. A space after the last digit divides the number by 1,000. With ``1234567`` in ``A1``, ``TEXT(A1,"# ##0 k")`` gives
-  ``1 235k``. For the full number, write the space in quotes, e.g. ``# ##0" kg"``. A no-break space (U+00A0) is a text. A
-  fraction with this space, e.g. ``# ?/?``, is ``#VALUE!``. These rules are recorded in an Excel with the region South Africa.
+  ``1 235k``. For the full number, write the space in quotes, e.g. ``# ##0" kg"``. These rules are recorded in an Excel with
+  the region South Africa.
+* In such a culture, a fraction with a space, e.g. ``# ?/?``, is ``#VALUE!``. A no-break space (U+00A0) is a text.
 * A space before the currency symbol of the culture is a text, e.g. ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in the culture
   ``fr-FR``.
 * For the same result in each culture, set the culture of the calculation, e.g.

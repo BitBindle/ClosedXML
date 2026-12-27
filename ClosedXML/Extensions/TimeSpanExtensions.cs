@@ -17,8 +17,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <remarks>
         /// Excel can convert time span string back to a number, but only if it doesn't has days in the string, only hours.
-        /// <see cref="TimeSpanParser"/> reads the text. If a date of the culture can have points, e.g. in <c>de-CH</c>, Excel and
-        /// the parser refuse a text with milliseconds.
+        /// <see cref="TimeSpanParser"/> reads the text. If the decimal separator is a point and a date of the culture can have
+        /// points, e.g. in <c>de-CH</c>, Excel and the parser refuse a text with milliseconds.
         /// </remarks>
         public static String ToExcelString(this TimeSpan ts, CultureInfo culture)
         {
@@ -39,7 +39,7 @@ namespace ClosedXML.Excel
                 .AppendFormat("{0:D2}", ts.Seconds);
             if (ms != 0)
             {
-                sb.Append(culture.NumberFormat.CurrencyDecimalSeparator);
+                sb.Append(culture.NumberFormat.NumberDecimalSeparator);
                 if (ms % 100 == 0)
                     sb.AppendFormat("{0:0}", ms / 100);
                 else if (ms % 10 == 0)
