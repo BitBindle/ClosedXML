@@ -186,7 +186,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get a reciprocal. It is 0 for a number that is infinite or nearly infinite.
         /// </summary>
-        private static double GetReciprocal(double number) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(1, number));
+        private static double GetReciprocal(double number) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(1, number)) + 0.0;
 
         private static ScalarValue Abs(double number)
         {
@@ -863,7 +863,7 @@ namespace ClosedXML.Excel.CalcEngine
             var lower = Math.Floor(quotient);
             var count = 0.5 - (quotient - lower) <= maxDifference ? lower + 1 : lower;
 
-            // The sum changes a negative zero to zero. The product is not a number if the quotient is infinite.
+            // The sum changes a negative zero to zero. The product is infinite if the quotient is infinite.
             return ToFinite(RegisterMath.Multiply(count, multiple) + 0.0);
         }
 

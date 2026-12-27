@@ -493,6 +493,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rate < 0 || yield < 0)
                 return XLError.NumberInvalid;
 
+            // The growth is at least 1, because the yield and the days are not negative.
             var payment = RegisterMath.Add(100, GetInterest(term.Total));
             var growth = RegisterMath.Add(1, ToZeroIfNotNormal(RegisterMath.Multiply(RegisterMath.Divide(term.Remaining, term.YearLength), yield)));
             return RegisterMath.Subtract(RegisterMath.Divide(payment, growth), GetInterest(term.Accrued));
@@ -588,7 +589,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, settlement, out DateParts settlementDate) || !TryGetDate(ctx, maturity, out DateParts maturityDate))
                 return XLError.IncompatibleValue;
 
-            if (!(maturityDate > settlementDate) || settlementDate.Year == DateTime.MaxValue.Year || maturityDate.SerialDate > settlementDate.GetAnniversary(1).SerialDate)
+            if (!(maturityDate > settlementDate) || settlementDate.Year == MaxYear || maturityDate.SerialDate > settlementDate.GetAnniversary(1).SerialDate)
                 return XLError.NumberInvalid;
 
             return maturityDate.SerialDate - settlementDate.SerialDate;
