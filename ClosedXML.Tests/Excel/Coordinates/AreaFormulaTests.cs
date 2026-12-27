@@ -114,6 +114,10 @@ public class AreaFormulaTests
         yield return new("A6:A17", "A6>AVERAGE(A1:A5)", ws => ws.Row(6).InsertRowsAbove(1), "A7:A7 A7>AVERAGE(A1:A5) | A8:A11 A8>AVERAGE(A2:A7) | A12:A18 A12>AVERAGE(A7:A11)");
         yield return new("A6:A30", "A6>AVERAGE(A1:A5)", ws => ws.Row(15).InsertRowsAbove(1), "A6:A31 A6>AVERAGE(A1:A5)");
 
+        // The delete removes the cells that most cells of the rule use.
+        yield return new("G1:G6", "G1>F1", ws => ws.Range("E3:F10").Delete(XLShiftDeletedCells.ShiftCellsLeft), "G1:G2 G1>F1 | E3:E6 E3>#REF!");
+        yield return new("A7:F7", "A7>A6", ws => ws.Range("C5:H6").Delete(XLShiftDeletedCells.ShiftCellsUp), "A7:B7 A7>A6 | C5:F5 C5>#REF!");
+
         // Each new rule has cells with the same references.
         yield return new("A3:A12", "A3>A2+A1", ws => ws.Row(9).Delete(), "A3:A9 A11:A11 A3>A2+A1 | A10:A10 A10>A9+#REF!");
         yield return new("A6:A17", "A6>AVERAGE(A1:A5)", ws => ws.Row(10).InsertRowsAbove(1), "A6:A11 A16:A18 A6>AVERAGE(A1:A5) | A12:A15 A12>AVERAGE(A6:A11)");
@@ -123,6 +127,10 @@ public class AreaFormulaTests
         yield return new("A2:A10", "A2>A1", ws => ws.Row(2).InsertRowsAbove(1), "A3:A3 A3>A1 | A4:A11 A4>A3");
         yield return new("A2:A10", "A2>A1", ws => ws.Row(2).Delete(), "A2:A2 A2>#REF! | A3:A9 A3>A2");
         yield return new("A1:B2 D1:E4", "$H1>5", ws => ws.Range("A1:B1").Delete(XLShiftDeletedCells.ShiftCellsUp), "A1:B1 $H2>5 | D1:E4 $H1>5");
+
+        // The first cell of the second rule keeps a different reference. The formula comes from the cells that do not move.
+        yield return new("A4:E13", "B4>A3", ws => ws.Range("B4:D4").InsertRowsAbove(1), "A4:A13 B5>A3 | E4:E13 B5:D14 F4>E3");
+        yield return new("D1:M5", "D2>C1", ws => ws.Range("D2:D4").InsertColumnsBefore(1), "D1:M1 E2>C1 | D5:M5 E2:N4 D6>C5");
 
         // The delete removes the first cell of the rule. The formula comes from a cell that has the formula of most cells.
         yield return new("C9:F14", "J8>$K11", ws => ws.Range("C4:D9").Delete(XLShiftDeletedCells.ShiftCellsLeft), "C9:D9 C10:F14 J8>$K11");
@@ -438,7 +446,7 @@ public class AreaFormulaTests
     [TestCase("C1:C10 A1:A10", "D1>5", "C1:C10 A1:A10 D1>5")]
     [TestCase("C1:C5 C6:C10 A1:A10", "D1>5", "C1:C10 A1:A10 D1>5")]
     [TestCase("A3:A4 A1:A2", "B3>5", "A1:A4 B1>5")]
-    // For the cell A1, the reference is outside of the sheet. The file must keep the formula.
+    // For the cell A1, the reference is at the other side of the sheet. The file must keep the formula.
     [TestCase("C1:C10 A1:A10", "A1>5", "C1:C10 A1:A10 A1>5")]
     [TestCase("B1:B10 A1:A10", "A1>5", "B1:B10 A1:A10 A1>5")]
     // An area contains the first cell of the rule.
@@ -505,7 +513,7 @@ public class AreaFormulaTests
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
 
-        // For the cell A1, the reference is outside of the sheet, so the areas can't become A1:B10.
+        // For the cell A1, the reference is at the other side of the sheet, so the areas can't become A1:B10.
         AddConditionalFormat(ws, "B1:B10 A1:A10", "A1>5");
         AddConditionalFormat(ws, "B1:B10 A1:A10", "A1>5");
         using var ms = new MemoryStream();

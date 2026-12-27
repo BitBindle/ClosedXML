@@ -224,7 +224,8 @@ internal sealed class XLAreaShift
             // The formula of the first row can use the row above it. If the shift moves only one of the two rows, only the
             // formula of that row is different. This is no reason for a split if at least the same number of cells has the
             // formula of a different part. For one row, the next row shows if the other rows would have this formula.
-            var pieces = GetPieces(GetLongPart(part), rowBreaks, columnBreaks)
+            var longPart = GetLongPart(part);
+            var pieces = GetPieces(longPart, rowBreaks, columnBreaks)
                 .Select(piece => (Area: piece, References: GetShiftedReferences(references, piece)))
                 .ToList();
             var mainGroup = pieces
@@ -235,6 +236,11 @@ internal sealed class XLAreaShift
                 .DefaultIfEmpty((Index: -1, CellCount: 0))
                 .MaxBy(group => group.CellCount);
             var freeCellCount = mainGroup.CellCount;
+
+            // The next row is not in the rule. So the rule must already have the same number of cells with this formula.
+            if (longPart != part && mainGroup.Index >= 0)
+                freeCellCount = Math.Min(freeCellCount, groups[mainGroup.Index].Parts.Sum(static x => x.Part.CellCount));
+
             var referencesInMainGroup = new List<ReferenceArea?[]>();
 
             Area? removedPiece = null;
@@ -474,8 +480,8 @@ internal sealed class XLAreaShift
     /// </summary>
     /// <param name="ruleSheet">The sheet of the rule.</param>
     /// <param name="rule">The rule to change.</param>
-    /// <param name="firstCell">The cell whose formula the rule uses if the shift removes the first cell of the rule. Without this
-    /// cell, the rule uses the first cell that stays.</param>
+    /// <param name="firstCell">The cell whose formula is correct for the rule. Without this cell, the rule uses its first cell that
+    /// stays.</param>
     /// <returns><c>false</c> when the rule has no cells after the shift.</returns>
     private bool TryShift(XLWorksheet ruleSheet, IXLAreaFormulas rule, Point? firstCell)
     {
@@ -495,47 +501,47 @@ internal sealed class XLAreaShift
         if (shiftedAreas.Count == 0)
             return false;
 
-        if (_shiftPoint(origin) is { } shiftedOrigin)
-        {
-            rule.ModifyFormulas(ruleSheet.Name, origin, _refMod);
+        // The shift of the references of a deleted cell gives a wrong result. So first move the formula to a cell that stays.
+        if (firstCell is null && _shiftPoint(origin) is null)
+            firstCell = _unshiftPoint(shiftedAreas[0].FirstPoint);
 
+        var formulaCell = firstCell ?? origin;
+        if (formulaCell != origin)
+            rule.MoveFormulas(origin, formulaCell);
+
+        rule.ModifyFormulas(ruleSheet.Name, formulaCell, _refMod);
+        if (_shiftPoint(formulaCell) is { } shiftedCell)
+        {
             // A split can put another area first. The area of the old first cell stays the first one.
-            shiftedAreas = shiftedAreas.WithFirstPoint(shiftedOrigin);
-
-            // An area of full columns keeps its first cell when an insert moves the cells of the column.
+            shiftedAreas = shiftedAreas.WithFirstPoint(shiftedCell);
             var firstPoint = shiftedAreas[0].FirstPoint;
-            if (firstPoint != shiftedOrigin)
+
+            // An area of full columns keeps its first cell when an insert moves the cells of the column. The formula of this new
+            // cell can have a reference that goes to the other side of the sheet. Then the area starts at the moved cells.
+            if (InsertedArea is { } insertedArea && insertedArea.Contains(firstPoint) && !CanMoveFormulas(rule, shiftedCell, firstPoint))
             {
-                rule.Areas = new XLAreaList(new Area(shiftedOrigin));
-                if (rule.CanMoveFormulas(firstPoint))
-                {
-                    rule.MoveFormulas(shiftedOrigin, firstPoint);
-                }
-                else
-                {
-                    // The formula of a new cell would use a cell outside of the sheet. Keep the formula of the moved cells.
-                    var movedArea = new Area(shiftedOrigin, shiftedAreas[0].LastPoint);
-                    shiftedAreas = new XLAreaList([movedArea, .. shiftedAreas.Skip(1)]);
-                }
+                var movedArea = _movesRows
+                    ? new Area(insertedArea.BottomRow + 1, firstPoint.Column, shiftedAreas[0].BottomRow, shiftedAreas[0].RightColumn)
+                    : new Area(firstPoint.Row, insertedArea.RightColumn + 1, shiftedAreas[0].BottomRow, shiftedAreas[0].RightColumn);
+                shiftedAreas = new XLAreaList([movedArea, .. shiftedAreas.Skip(1)]);
+                firstPoint = movedArea.FirstPoint;
             }
-        }
-        else
-        {
-            // The first cell goes away. Move the formula to a cell that stays, because the shift of the references
-            // of a deleted cell gives a wrong result.
-            var remainingPoint = firstCell ?? _unshiftPoint(shiftedAreas[0].FirstPoint) ?? origin;
-            rule.MoveFormulas(origin, remainingPoint);
-            rule.ModifyFormulas(ruleSheet.Name, remainingPoint, _refMod);
-            if (_shiftPoint(remainingPoint) is { } shiftedPoint)
-            {
-                // The area of this cell can start at a different cell after the shift.
-                shiftedAreas = shiftedAreas.WithFirstPoint(shiftedPoint);
-                rule.MoveFormulas(shiftedPoint, shiftedAreas[0].FirstPoint);
-            }
+
+            if (firstPoint != shiftedCell)
+                rule.MoveFormulas(shiftedCell, firstPoint);
         }
 
         rule.Areas = shiftedAreas;
         return true;
+    }
+
+    /// <summary>
+    /// Can the formula of a cell move to a different cell without a reference that goes to the other side of the sheet?
+    /// </summary>
+    private static bool CanMoveFormulas(IXLAreaFormulas rule, Point origin, Point destination)
+    {
+        rule.Areas = new XLAreaList(new Area(origin));
+        return rule.CanMoveFormulas(destination);
     }
 
     private static Area GetColumns(Area area)
