@@ -611,7 +611,7 @@ public class SecurityFunctionTests
 
     [TestCase("DURATION(91,2958465,0.05,1E300,4,0)")] // The growth of all periods is too large.
     [TestCase("DURATION(91,2958465,1E-300,5,4,0)")]
-    [TestCase("ODDLPRICE(2,2958465,1,0.05,0.05,100,4,1)")] // The last coupon date is after 9999.
+    [TestCase("ODDLPRICE(300,2958465,250,0.05,0.05,100,4,1)")] // The last coupon date is after 9999.
     [TestCase("ODDLYIELD(2958464,2958465,2958463,0.05,97,100,4,1)")]
     [TestCase("ODDFYIELD(2,2958465,1,2958373,0,100,-100,4,1)")] // No yield gives this price.
     [TestCase("PRICE(91,2958465,0.05,1E300,100,4,0)")] // The discount of the last payment is too large.
