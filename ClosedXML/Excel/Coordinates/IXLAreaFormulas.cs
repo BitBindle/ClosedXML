@@ -61,7 +61,7 @@ internal static class XLAreaFormulasExtensions
 
     /// <summary>
     /// Join adjacent areas. The first cell of the rule stays the first one if an area starts there. A move of the
-    /// formulas can lose a reference that is outside of the sheet for the new first cell. Then only equal areas join.
+    /// formulas can put a reference at the other side of the sheet. Then only equal areas join, so the user finds the formula again.
     /// </summary>
     /// <param name="rule">The rule with the formulas. It must have an area.</param>
     /// <param name="areas">The areas to join. The first area of the rule is the first one. An area can be in the list more than once.</param>
@@ -72,8 +72,8 @@ internal static class XLAreaFormulasExtensions
     }
 
     /// <summary>
-    /// Can the formulas move from the first cell of the rule to the destination and keep all references? A reference
-    /// can be outside of the sheet for the destination.
+    /// Can the formulas move from the first cell of the rule to the destination, so all references stay on their side of the
+    /// sheet? A reference that goes over the edge of the sheet continues at the other side.
     /// </summary>
     internal static bool CanMoveFormulas(this IXLAreaFormulas rule, Point destination)
     {

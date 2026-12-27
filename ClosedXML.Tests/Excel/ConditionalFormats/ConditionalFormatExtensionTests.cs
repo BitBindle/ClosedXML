@@ -13,8 +13,8 @@ using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 namespace ClosedXML.Tests.Excel.ConditionalFormats;
 
 /// <summary>
-/// Tests for the rules of the extension list. The load reads only the data bars of the list, and the save keeps the
-/// other rules.
+/// Tests for the rules of the extension list. A data bar without a priority belongs to a rule of the sheet, and the save
+/// keeps the other rules.
 /// </summary>
 [TestFixture]
 public class ConditionalFormatExtensionTests

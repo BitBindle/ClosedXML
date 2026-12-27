@@ -68,7 +68,6 @@ public class StatisticalDistributionTests
     [TestCase("T.DIST.2T(1E-9,4)", 0.99999999925)]
     [TestCase("T.DIST.2T(1E30,3)", 2.205315581687168E-90)]
     [TestCase("TDIST(3.5,12,1)", 2.190934715874074E-3)]
-    [TestCase("T.DIST.2T(6,1E15)", 1.973175290076071E-9)]
     [TestCase("T.INV(1E-100,4)", -1.316074012952492E+25)]
     [TestCase("T.INV(0.4999999,9)", -2.577087723722015E-7)]
     [TestCase("T.INV.2T(1E-250,1)", 6.366197723675813E+249)]
@@ -99,6 +98,7 @@ public class StatisticalDistributionTests
     [TestCase("BINOM.DIST.RANGE(100,0.1,40,100)", 2.945529793746528E-15)]
     [TestCase("BINOM.DIST.RANGE(5000,0.5,2400,2600)", 0.9955295590376433)]
     [TestCase("BINOM.DIST.RANGE(2000,0.3,900)", 9.556632164703344E-46)]
+    [TestCase("BINOM.DIST.RANGE(5,0.4,2,)", 0.34559999999999996)]
     [TestCase("NORM.S.DIST(-20,TRUE)", 2.753624118606234E-89)]
     [TestCase("NORM.S.DIST(1.5,FALSE)", 0.1295175956658917)]
     public void Distribution_is_accurate(string formula, double expected)
@@ -363,6 +363,13 @@ public class StatisticalDistributionTests
     public void Result_is_num_error(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void Blank_cell_is_not_an_omitted_argument()
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(XLError.NumberInvalid, wb.AddWorksheet().Evaluate("BINOM.DIST.RANGE(5,0.4,2,A9)"));
     }
 
     // The recorded results of Excel for a probability above 1

@@ -798,6 +798,7 @@ internal class WorksheetPartReader
                 dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.RestoreSpillOperator(formula2.InnerText) : null);
         }
 
+        ExtensionRules.Load(extensions, ws);
         foreach (var conditionalFormattingRule in extensions
                      .Descendants<X14.ConditionalFormattingRule>()
                      .Where(cf =>
