@@ -194,7 +194,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSUM(1,#N/A)", XLError.NoValueAvailable)]
     [TestCase("IMSUM(\"1.5E308\",\"1.5E308\")", XLError.NumberInvalid)]
     [TestCase("IMSUM(B1:B2)", XLError.IncompatibleValue)] // A cell with a logical value
-    [TestCase("IMPRODUCT(\"1E200\",\"1E200\")", XLError.NumberInvalid)]
+    [TestCase("IMPRODUCT(\"1E200\",\"1E200\")", XLError.IncompatibleValue)]
     [TestCase("IMPRODUCT((A1,A2))", XLError.IncompatibleValue)] // Excel does not accept a union
     [TestCase("IMSUM(1,(A1,A2))", XLError.IncompatibleValue)]
     [TestCase("IMLN(0)", XLError.NumberInvalid)]
@@ -407,6 +407,41 @@ public class ComplexNumberFunctionTests
         Assert.True(Evaluate(formula.Replace("134217728", "134217727").Replace("1e100", "1")).IsText);
     }
 
+    [TestCase("IMSIN(134217727)", "-0.955993328772671")]
+    [TestCase("IMCOS(134217727)", "-0.293388403557722")]
+    [TestCase("IMSIN(\"134217727.5\")", XLError.NumberInvalid)]
+    [TestCase("IMCOS(\"-134217727.5+i\")", XLError.NumberInvalid)]
+    [TestCase("IMPRODUCT(1E300,1E300)", XLError.IncompatibleValue)]
+    [TestCase("IMPRODUCT(1E300,1E300,\"x\")", XLError.IncompatibleValue)]
+    [TestCase("IMPRODUCT(1E300,\"x\",1E300)", XLError.NumberInvalid)]
+    [TestCase("IMPRODUCT(\"1e200+1e200i\",\"1e200-1e200i\")", XLError.IncompatibleValue)]
+    [TestCase("IMPRODUCT(1E-300,1E-10,1E300)", "0")]
+    [TestCase("IMPRODUCT(Z1,1E300,1E300)", "0")]
+    [TestCase("IMPRODUCT(-(2^-1023))", "0")] // The factor 1 changes a very small number to zero
+    [TestCase("IMSUM(9E307,9E307,#N/A)", XLError.NumberInvalid)]
+    [TestCase("IMSUM(9E307,\"9E307\")", XLError.IncompatibleValue)]
+    [TestCase("IMSUM(\"9E307\",9E307)", XLError.NumberInvalid)]
+    [TestCase("IMSUB(9E307,-9E307)", "0")]
+    [TestCase("IMSUB(\"9e307+5i\",\"-9e307+2i\")", "3i")]
+    [Issue("390")]
+    public void Limit_of_a_part_has_the_result_of_excel(string formula, object expected)
+    {
+        Assert.AreEqual(XLCellValue.FromObject(expected), Evaluate(formula));
+    }
+
+    // A number in a formula has only 15 digits, so the numbers are in cells.
+    [TestCase("IMSUB(A1,A2)", "9007199254741000", 9.000000000000002, -9007199254740996d)]
+    [TestCase("IMSUM(A1,A2)", "9007199254741000", 9.000000000000002, 9007199254740996d)]
+    [TestCase("IMPRODUCT(A1:A7)", "7.1767166915624E+28", 345.9999999999982, -50.00000000000003, 394.0000000000001, 98.00000023841858, -4503599627370495.5, 70.99999999999994, 335.9999999999998)]
+    [Issue("390")]
+    public void Each_step_has_two_roundings(string formula, string expected, params double[] numbers)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(numbers);
+        Assert.AreEqual(expected, ws.Evaluate(formula).GetText());
+    }
+
     // The recorded results of Excel in the repository DnaCalc/DnaCalc. The formula of Excel can have a large rounding error.
     [TestCase("IMARGUMENT(\"1e-300+1e9i\")", XLError.DivisionByZero)] // The quotient of the parts is too large
     [TestCase("IMARGUMENT(\"-1e-300-1e108i\")", XLError.DivisionByZero)]
@@ -423,6 +458,22 @@ public class ComplexNumberFunctionTests
     [TestCase("IMLN(\"1E+300i\")", "690.775527898214+1.5707963267949i")]
     [TestCase("IMPOWER(\"1e-160+1e-160i\",-1)", XLError.NumberInvalid)]
     [TestCase("IMPOWER(\"1E+300i\",-1)", "-1E-300i")]
+    [TestCase("IMPOWER(-1E155,1)", XLError.NumberInvalid)] // The square of a negative real number is too large
+    [TestCase("IMPOWER(\"-1E+155\",0.5)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"1E+155+1i\",-0.025)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"1E+155\",1)", "1E+155")] // A positive real number has no square
+    [TestCase("IMPOWER(\"1E-160\",1)", "1E-160")]
+    [TestCase("IMPOWER(\"-1E-154\",1)", "0")]
+    [TestCase("IMPOWER(\"-i\",3)", "-1.83772268236293E-16+i")]
+    [TestCase("IMPOWER(\"1E-160i\",1)", "6.1257422745431E-177+1E-160i")]
+    [TestCase("IMPOWER(-1.3E154,1)", "-1.3E+154+1.59269299138121E+138i")]
+    [TestCase("IMEXP(\"1e-5+2e5i\")", "0.997454021377453-0.0714526097350478i")]
+    [TestCase("IMPOWER(\"-1E-154\",-1)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"-1E-160\",0)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"-2.2250738585072014E-308\",1)", "0")]
+    [TestCase("IMPOWER(\"1E-155-1E-200i\",1)", "0")]
+    [TestCase("IMPOWER(\"-1E-151+1E-154i\",1)", "-9.99999500000375E-152+9.99999500000604E-155i")] // One square is zero
+    [TestCase("IMPOWER(\"-1E-151+1E-154i\",-1)", "-9.99999500000375E+150-9.99999500000604E+147i")]
     [TestCase("IMPOWER(-0.49,-1E+308)", "0")] // The angle is too large
     [TestCase("IMPOWER(-0.49,1E+308)", XLError.NumberInvalid)]
     [TestCase("IMPOWER(\"-1e-200+1e-200i\",-(2^1023))", "0")] // The distance from zero is also zero

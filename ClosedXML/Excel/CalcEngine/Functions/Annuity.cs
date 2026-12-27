@@ -290,11 +290,13 @@ internal static class Annuity
     private static bool TryGetBalanceQuotient(double rate, double periods, double presentValue, double futureValue, out double logGrowth, out double quotient)
     {
         logGrowth = rate > -1 ? RegisterMath.LogOnePlus(rate) : double.NaN;
-        var discount = RegisterMath.ExpMinusOne(-RegisterMath.Multiply(periods, logGrowth));
+        var exponent = -RegisterMath.Multiply(periods, logGrowth);
+        var discount = RegisterMath.ExpMinusOne(exponent);
         quotient = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(RegisterMath.Add(presentValue, futureValue), discount));
 
-        // Excel has an error for a divisor that is zero or infinite, also if the balance is zero.
-        return double.IsNormal(discount) && double.IsFinite(quotient);
+        // Excel has an error for a divisor that is zero or infinite, also if the balance is zero. The divisor is -1 for an
+        // exponent that is too large, but Excel has an error for it too.
+        return double.IsFinite(exponent) && double.IsNormal(discount) && double.IsFinite(quotient);
     }
 
     /// <summary>

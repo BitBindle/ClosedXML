@@ -93,6 +93,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## ExcelFinancialFunctions
+
+Source: https://github.com/fsprojects/ExcelFinancialFunctions, by Luca Bolognese, Copyright 2010-2013
+
+Parts of the bond functions of DnaCalc are a changed translation of this project. ClosedXML has these steps in the files
+`Securities.cs` and `SecurityPayments.cs`. They are a new implementation in C#, and each step has the rounding of Excel. The
+project has the Apache License, Version 2.0. The text is at the end of this file.
+
 ## SheetJS/bessel and ITK
 
 DnaCalc has the steps of the Bessel functions from two other projects:
@@ -106,7 +114,9 @@ ClosedXML changed these parts. They are a new implementation in C# in the file
 `ClosedXML/Excel/CalcEngine/Functions/BesselFunctions.cs`. Each step has the rounding of Excel, and two coefficients of the
 function J are different.
 
-The two projects have this license:
+The two projects have the Apache License, Version 2.0. The text is at the end of this file.
+
+## Apache License, Version 2.0
 
 ```text
                                  Apache License

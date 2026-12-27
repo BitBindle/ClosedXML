@@ -296,7 +296,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!(maturityDate > firstCouponDate) || !(firstCouponDate > settlementDate) || !(settlementDate > issueDate))
                 return XLError.NumberInvalid;
 
-            if (rate < 0 || !TryGetFrequency(frequency, out var couponsPerYear))
+            if (rate < 0 || redemption <= 0 || !TryGetFrequency(frequency, out var couponsPerYear))
                 return XLError.NumberInvalid;
 
             // The first coupon must have a date of the coupon schedule.
@@ -308,6 +308,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var schedule = new CouponSchedule(firstCouponDate, couponsPerYear);
             var settlementIndex = schedule.GetIndex(settlementDate);
             var settlementPeriodStart = schedule.GetDate(settlementIndex);
+            if (settlementPeriodStart.Year < MinYear)
+                return XLError.NumberInvalid;
+
             var settlementPeriodEnd = schedule.GetDate(settlementIndex + 1);
             var periodLength = dayCount.GetPeriodLength(settlementPeriodStart, settlementPeriodEnd, couponsPerYear);
             var coupon = Divide(Multiply(100, rate), couponsPerYear);
@@ -346,11 +349,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return XLError.NumberInvalid;
 
                 var length = dayCount.GetPeriodLength(start, end, couponsPerYear);
-                firstPeriods = RegisterMath.Add(firstPeriods, period > 1 ? 1 : Divide(dayCount.GetDays(issueDate, end), length));
-                if (settlementDate > start)
+
+                // The first period can end before the issue date, because its end can be an earlier day of the month.
+                firstPeriods = RegisterMath.Add(firstPeriods, period > 1 ? 1 : Divide(Math.Max(dayCount.GetDays(issueDate, end), 0), length));
+                var accruedStart = issueDate > start ? issueDate : start;
+                var accruedEnd = end > settlementDate ? settlementDate : end;
+                if (accruedEnd > accruedStart)
                 {
-                    var accruedStart = issueDate > start ? issueDate : start;
-                    var accruedEnd = end > settlementDate ? settlementDate : end;
                     accruedPeriods = RegisterMath.Add(accruedPeriods, Divide(dayCount.GetDays(accruedStart, accruedEnd), length));
                 }
 
