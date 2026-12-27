@@ -26,6 +26,27 @@ public class SmallestNumberTests
         Assert.AreEqual(expected, Calculate(formula, number, places));
     }
 
+    [TestCase("T.INV({0},{1})", 1.390671161567E-309, 1, XLError.DivisionByZero)]
+    [TestCase("T.INV({0},{1})", 1.390671161567E-309, 2, XLError.NumberInvalid)]
+    [TestCase("T.INV({0},{1})", 1.390671161567E-309, 100, XLError.NumberInvalid)]
+    [TestCase("T.INV({0},{1})", 5E-324, 1, XLError.DivisionByZero)]
+    [TestCase("T.INV({0},{1})", 5E-324, 5, XLError.NumberInvalid)]
+    [TestCase("TINV({0},{1})", 2.2250738585072014E-308, 1, XLError.DivisionByZero)]
+    [TestCase("TINV({0},{1})", 2.2250738585072014E-308, 3, XLError.NumberInvalid)]
+    [Issue("381")]
+    public void Inverse_of_the_t_distribution_has_an_error_for_the_smallest_probabilities(string formula, double probability, double degrees, XLError expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula, probability, degrees));
+    }
+
+    [TestCase("CHISQ.INV({0},2)", 2.225073858507201E-308)]
+    [TestCase("GAMMAINV({0},1,1E+100)", 5E-324)]
+    [Issue("381")]
+    public void Inverse_of_the_exponential_distribution_has_no_negative_zero(string formula, double probability)
+    {
+        Assert.IsFalse(double.IsNegative(Calculate(formula, probability).GetNumber()));
+    }
+
     [TestCase(2.2393780849826073E-306, 3.908452077995188E-308)]
     [TestCase(-1.0379416315201243E-306, 0)]
     [TestCase(0.011446889856804844, 0.00019978591711438678)]
@@ -35,6 +56,26 @@ public class SmallestNumberTests
     public void Radians_multiplies_by_one_factor(double angle, double expected)
     {
         Assert.AreEqual(expected, Calculate("RADIANS({0})", angle));
+    }
+
+    [TestCase(-1.5490426310545828E+306, -8.875360504526831E+307)]
+    [TestCase(-2.9588316586987226E+306, -1.6952856633312965E+308)]
+    [TestCase(-7445272.669172906, -426582701.2677088)]
+    [Issue("381")]
+    public void Degrees_multiplies_by_one_factor(double number, double expected)
+    {
+        Assert.AreEqual(expected, Calculate("DEGREES({0})", number));
+    }
+
+    [TestCase(1.1102230246251466E-16, 0)]
+    [TestCase(-1.1102230246251615E-16, -5.551115123125783E-17)]
+    [TestCase(1.110223024625268E-16, 0)]
+    [TestCase(1E-310, 0)]
+    [TestCase(0.5000000000000505, 0.5493061443341222)]
+    [Issue("381")]
+    public void Fisher_rounds_the_sum_and_the_difference(double number, double expected)
+    {
+        Assert.AreEqual(expected, Calculate("FISHER({0})", number));
     }
 
     [TestCase("+1E-309")]

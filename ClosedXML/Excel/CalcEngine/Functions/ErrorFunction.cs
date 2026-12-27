@@ -3,33 +3,35 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// The error function and its complement.
+/// The error function and its complement. Excel calculates them with a rational function for each of three intervals.
 /// </summary>
 internal static class ErrorFunction
 {
     /// <summary>
-    /// The limit between the series and the continued fraction.
+    /// The limit between the rational functions of the error function and of its complement.
     /// </summary>
-    private const double SeriesLimit = 0.5;
+    private const double CenterLimit = 0.5;
 
     /// <summary>
     /// The error function, the integral between 0 and <paramref name="x"/>.
     /// </summary>
     internal static double Erf(double x)
     {
-        if (Math.Abs(x) >= SeriesLimit)
-            return x > 0 ? 1 - UpperTail(x) : UpperTail(-x) - 1;
+        if (Math.Abs(x) > CenterLimit)
+            return Math.CopySign(RegisterMath.Subtract(1, UpperTail(Math.Abs(x))), x);
 
-        // The series exp(-x^2)*(1 + 2x^2/3 + (2x^2)^2/(3*5) + ...) has no negative terms, so it does not lose digits.
-        var sum = 1d;
-        var term = 1d;
-        for (var divisor = 3; term > sum * 1e-17; divisor += 2)
-        {
-            term *= 2 * x * x / divisor;
-            sum += term;
-        }
-
-        return 2 / Math.Sqrt(Math.PI) * x * Math.Exp(-x * x) * sum;
+        ReadOnlySpan<double> numerator =
+        [
+            1.1170334248975802, 0.14068131264228023, 0.04481917077177939, 0.0018052212007856519, 0.00019223877368396887
+        ];
+        ReadOnlySpan<double> denominator =
+        [
+            0.9899450977749467, 0.4546572664299418, 0.09227786828023543, 0.010463519793879432, 0.0006725141344930594,
+            1.9975156139294637E-05
+        ];
+        var square = RegisterMath.Multiply(x, x);
+        var product = RegisterMath.Multiply(x, RegisterMath.GetPolynomial(numerator, square));
+        return RegisterMath.Divide(XLMath.ToZeroIfSubnormal(product), RegisterMath.GetPolynomial(denominator, square));
     }
 
     /// <summary>
@@ -37,7 +39,9 @@ internal static class ErrorFunction
     /// </summary>
     internal static double Erfc(double x)
     {
-        return x >= SeriesLimit ? UpperTail(x) : 1 - Erf(x);
+        var size = Math.Abs(x);
+        var tail = size <= CenterLimit ? RegisterMath.Subtract(1, Erf(size)) : UpperTail(size);
+        return XLMath.ToZeroIfSubnormal(x < 0 ? RegisterMath.Subtract(2, tail) : tail);
     }
 
     /// <summary>
@@ -45,34 +49,44 @@ internal static class ErrorFunction
     /// </summary>
     internal static double Erf(double lowerLimit, double upperLimit)
     {
-        // The difference of two values near 1 loses digits. The difference of the small tails does not.
-        if (lowerLimit >= SeriesLimit && upperLimit >= SeriesLimit)
-            return UpperTail(lowerLimit) - UpperTail(upperLimit);
-
-        if (lowerLimit <= -SeriesLimit && upperLimit <= -SeriesLimit)
-            return UpperTail(-upperLimit) - UpperTail(-lowerLimit);
-
-        return Erf(upperLimit) - Erf(lowerLimit);
+        return RegisterMath.Subtract(Erf(upperLimit), Erf(lowerLimit));
     }
 
     /// <summary>
-    /// The complementary error function for a number that is not less than <see cref="SeriesLimit"/>.
+    /// The complementary error function for a number that is not less than <see cref="CenterLimit"/>.
     /// </summary>
-    private static double UpperTail(double x)
+    internal static double UpperTail(double x)
     {
-        // The result is smaller than the smallest number that is not 0.
-        if (x > 28)
+        ReadOnlySpan<double> middleNumerator =
+        [
+            0.9999999999999892, 2.016719098695491, 2.0334493038775228, 1.3036192048424995, 0.5780986302521861,
+            0.18275463061854574, 0.04110260172693343, 0.006348969040437286, 0.0006138066387309207, 2.853892058798777E-05
+        ];
+        ReadOnlySpan<double> middleDenominator =
+        [
+            1, 3.1450982657907907, 4.582312665466074, 4.081359865933331, 2.4670163186997796, 1.0605339943111198,
+            0.3295256097389463, 0.07339642799281594, 0.011278547023686922, 0.0010879439261419052, 5.058391992671494E-05
+        ];
+        ReadOnlySpan<double> farNumerator =
+        [
+            1.0001666513688918, 2.4815186024709144, 3.007665078662864, 2.302857616690908, 1.224350916430729,
+            0.46212370807529407, 0.12576669612334676, 0.022255175677805633, 0.0025465291507224333
+        ];
+        ReadOnlySpan<double> farDenominator =
+        [
+            1, 3.6109180444465654, 6.07899452238681, 6.310184387183285, 4.471532191673218, 2.279306526289092,
+            0.8388160818923082, 0.22517246755925643, 0.03944627183270594, 0.004513605399641127
+        ];
+
+        // The polynomials of a very large number are infinite.
+        var exponential = RegisterMath.Exp(-RegisterMath.Multiply(x, x));
+        if (exponential == 0)
             return 0;
 
-        // The continued fraction x + (1/2)/(x + (2/2)/(x + (3/2)/(x + ...))). A smaller number needs more terms.
-        var fraction = x;
-        for (var i = 20 + (int)(250 / (x * x)); i > 0; --i)
-            fraction = x + i / 2d / fraction;
-
-        // The square of x loses digits, and the exponential function multiplies this error. A number with few digits
-        // has an exact square.
-        var rounded = Math.Round(x * 16) / 16;
-        var exponential = Math.Exp(-rounded * rounded) * Math.Exp(-(x - rounded) * (x + rounded));
-        return exponential / (Math.Sqrt(Math.PI) * fraction);
+        const double farLimit = 4;
+        var fraction = x > farLimit
+            ? RegisterMath.Divide(RegisterMath.GetPolynomial(farNumerator, x), RegisterMath.GetPolynomial(farDenominator, x))
+            : RegisterMath.Divide(RegisterMath.GetPolynomial(middleNumerator, x), RegisterMath.GetPolynomial(middleDenominator, x));
+        return RegisterMath.Multiply(exponential, fraction);
     }
 }

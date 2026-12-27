@@ -7,116 +7,159 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 internal static class NormalDistribution
 {
-    private static readonly double Sqrt2Pi = Math.Sqrt(2 * Math.PI);
-
     /// <summary>
-    /// The value of the density function at <paramref name="z"/>.
+    /// The value of <c>1/sqrt(2*pi)</c>.
     /// </summary>
-    internal static double Density(double z) => Math.Exp(-z * z / 2) / Sqrt2Pi;
+    internal const double DensityAtZero = 0.3989422804014327;
 
     /// <summary>
-    /// The probability that a value is not more than <paramref name="z"/>.
+    /// The value of <c>1/sqrt(2)</c>.
+    /// </summary>
+    internal const double InverseSqrt2 = 0.7071067811865476;
+
+    /// <summary>
+    /// The value of the density function at <paramref name="z"/>. A result that is less than the smallest normal number is 0.
+    /// </summary>
+    internal static double Density(double z)
+    {
+        var square = RegisterMath.Multiply(z, z);
+        return XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(RegisterMath.Exp(-square / 2), DensityAtZero));
+    }
+
+    /// <summary>
+    /// The probability that a value is not more than <paramref name="z"/>. A result that is less than the smallest normal
+    /// number is 0.
     /// </summary>
     internal static double Cumulative(double z)
     {
-        var tail = UpperTail(Math.Abs(z));
-        return z > 0 ? 1 - tail : tail;
+        // Excel uses the complementary error function for both tails.
+        var tail = ErrorFunction.Erfc(RegisterMath.Multiply(Math.Abs(z), InverseSqrt2)) / 2;
+        return XLMath.ToZeroIfSubnormal(z < 0 ? tail : RegisterMath.Subtract(1, tail));
     }
 
     /// <summary>
     /// The value for which <see cref="Cumulative"/> gives the <paramref name="probability"/>.
     /// </summary>
     /// <param name="probability">A probability between 0 and 1, both exclusive.</param>
-    /// <remarks>
-    /// Wichura, M. J. (1988). Algorithm AS241: The Percentage Points of the Normal Distribution.
-    /// The relative accuracy is about 1e-16.
-    /// </remarks>
     internal static double Inverse(double probability)
+    {
+        const double minLowerCenter = -0.425;
+        var distance = probability - 0.5;
+        if (distance < minLowerCenter)
+            return -InverseOfTail(probability);
+
+        if (probability > MaxCenter)
+            return InverseOfTail(1 - probability);
+
+        var size = 2 * Math.Abs(distance);
+        return Math.CopySign(RegisterMath.Multiply(InverseErrorFunction(size, 1 - size), Math.Sqrt(2)), distance);
+    }
+
+    /// <summary>
+    /// The limit between the center and the upper tail. Excel uses it for the normal distribution and for the error function.
+    /// </summary>
+    private const double MaxCenter = 15d / 16;
+
+    /// <summary>
+    /// The value for which the error function gives <paramref name="x"/>.
+    /// </summary>
+    /// <param name="x">A number from 0 to 1.</param>
+    internal static double InverseErrorFunction(double x)
+    {
+        var complement = RegisterMath.GetComplement(x);
+        return x > MaxCenter
+            ? RegisterMath.Multiply(InverseOfTail(complement / 2), InverseSqrt2)
+            : InverseErrorFunction(x, complement);
+    }
+
+    /// <summary>
+    /// The inverse error function for a number from 0 to <see cref="MaxCenter"/>. Excel calculates it with a rational function
+    /// for each of three intervals.
+    /// </summary>
+    private static double InverseErrorFunction(double x, double complement)
     {
         ReadOnlySpan<double> centerNumerator =
         [
-            2.5090809287301226727e+3, 3.3430575583588128105e+4, 6.7265770927008700853e+4, 4.5921953931549871457e+4,
-            1.3731693765509461125e+4, 1.9715909503065514427e+3, 1.3314166789178437745e+2, 3.3871328727963666080e+0
+            0.886226925452758, -3.3766357514145087, 5.1435404286931545, -3.9757965734067304, 1.6281100544846556,
+            -0.3322941145347177, 0.027356373384411086, -0.0004330290706835211
         ];
         ReadOnlySpan<double> centerDenominator =
         [
-            5.2264952788528545610e+3, 2.8729085735721942674e+4, 3.9307895800092710610e+4, 2.1213794301586595867e+4,
-            5.3941960214247511077e+3, 6.8718700749205790830e+2, 4.2313330701600911252e+1, 1.0
+            1, -4.0719248245651825, 6.7259595602369355, -5.758642552888369, 2.7010353983086173, -0.6700174948333386,
+            0.07626943316586525, -0.002646479498649158
         ];
         ReadOnlySpan<double> middleNumerator =
         [
-            7.74545014278341407640e-4, 2.27238449892691845833e-2, 2.41780725177450611770e-1, 1.27045825245236838258e+0,
-            3.64784832476320460504e+0, 5.76949722146069140550e+0, 4.63033784615654529590e+0, 1.42343711074968357734e+0
+            0.275023361607254, 7.990196417932504, 5.408036523806584, -39.367053299570436, 30.976557991052122,
+            -3.0532108554060295, -2.3976335414463774, 0.25847255069830466
         ];
         ReadOnlySpan<double> middleDenominator =
         [
-            1.05075007164441684324e-9, 5.47593808499534494600e-4, 1.51986665636164571966e-2, 1.48103976427480074590e-1,
-            6.89767334985100004550e-1, 1.67638483018380384940e+0, 2.05319162663775882187e+0, 1.0
+            1, 14.39632192561636, -6.567659888139633, -43.13381861299162, 47.829918125451506, -13.421522241839597
+        ];
+        ReadOnlySpan<double> farNumerator =
+        [
+            0.7544123359505395, -22.671853278015895, 266.5928863464388, -1516.411994362311, 3986.6800664834323,
+            -2404.4850291650655, -7373.827195352679, 7896.77800715066, 3792.9191227856427, -2268.4679387671704
+        ];
+        ReadOnlySpan<double> farDenominator =
+        [
+            1, -30.785006938269603, 374.84477038951684, -2257.3172698821236, 6685.428862859329, -7097.07852248484,
+            -5599.514967112206, 11958.593279730147, 830.4309565647657, -2326.6036307843597
+        ];
+
+        const double maxCenterSquare = 0.5;
+        const double maxMiddle = 0.85;
+        const double farOrigin = 225d / 256;
+        var square = RegisterMath.Multiply(x, x);
+        if (square <= maxCenterSquare)
+            return RegisterMath.Multiply(x, GetQuotient(centerNumerator, centerDenominator, square));
+
+        var factor = x <= maxMiddle
+            ? GetQuotient(middleNumerator, middleDenominator, square)
+            : GetQuotient(farNumerator, farDenominator, x - farOrigin);
+        return RegisterMath.Multiply(RegisterMath.Sqrt(-Math.Log(complement)), factor);
+    }
+
+    /// <summary>
+    /// The value for which the upper tail has the <paramref name="probability"/>.
+    /// </summary>
+    /// <param name="probability">A probability that is not more than 0.075.</param>
+    /// <remarks>
+    /// Wichura, M. J. (1988). Algorithm AS241: The Percentage Points of the Normal Distribution.
+    /// </remarks>
+    private static double InverseOfTail(double probability)
+    {
+        ReadOnlySpan<double> middleNumerator =
+        [
+            1.4234371107496835, 4.630337846156546, 5.769497221460691, 3.6478483247632045, 1.2704582524523684,
+            0.2417807251774506, 0.022723844989269184, 0.0007745450142783414
+        ];
+        ReadOnlySpan<double> middleDenominator =
+        [
+            1, 2.053191626637759, 1.6763848301838038, 0.6897673349851, 0.14810397642748008, 0.015198666563616457,
+            0.0005475938084995345, 1.0507500716444169E-09
         ];
         ReadOnlySpan<double> tailNumerator =
         [
-            2.01033439929228813265e-7, 2.71155556874348757815e-5, 1.24266094738807843860e-3, 2.65321895265761230930e-2,
-            2.96560571828504891230e-1, 1.78482653991729133580e+0, 5.46378491116411436990e+0, 6.65790464350110377720e+0
+            6.657904643501103, 5.463784911164114, 1.7848265399172913, 0.29656057182850487, 0.026532189526576124,
+            0.0012426609473880784, 2.7115555687434876E-05, 2.0103343992922881E-07
         ];
         ReadOnlySpan<double> tailDenominator =
         [
-            2.04426310338993978564e-15, 1.42151175831644588870e-7, 1.84631831751005468180e-5, 7.86869131145613259100e-4,
-            1.48753612908506148525e-2, 1.36929880922735805310e-1, 5.99832206555887937690e-1, 1.0
+            1, 0.599832206555888, 0.1369298809227358, 0.014875361290850615, 0.0007868691311456133,
+            1.8463183175100548E-05, 1.421511758316446E-07, 2.0442631033899397E-15
         ];
 
-        var q = probability - 0.5;
-        if (Math.Abs(q) <= 0.425)
-        {
-            var center = 0.180625 - q * q;
-            return q * Polynomial(centerNumerator, center) / Polynomial(centerDenominator, center);
-        }
-
-        var r = Math.Sqrt(-Math.Log(q <= 0 ? probability : 1 - probability));
-        var z = r <= 5
-            ? Polynomial(middleNumerator, r - 1.6) / Polynomial(middleDenominator, r - 1.6)
-            : Polynomial(tailNumerator, r - 5) / Polynomial(tailDenominator, r - 5);
-        return q < 0 ? -z : z;
+        const double maxMiddle = 5;
+        var root = RegisterMath.Sqrt(-Math.Log(probability));
+        return root <= maxMiddle
+            ? GetQuotient(middleNumerator, middleDenominator, root - 1.6)
+            : GetQuotient(tailNumerator, tailDenominator, root - maxMiddle);
     }
 
-    /// <summary>
-    /// The probability that a value is more than <paramref name="z"/>, for a <paramref name="z"/> that is not negative.
-    /// </summary>
-    private static double UpperTail(double z)
+    private static double GetQuotient(ReadOnlySpan<double> numerator, ReadOnlySpan<double> denominator, double x)
     {
-        // Below 3, use the rational approximation of J. F. Hart. Above 3, its relative accuracy becomes worse than
-        // 1e-14, but the continued fraction converges fast.
-        if (z >= 3)
-        {
-            const int termCount = 150;
-            var fraction = z;
-            for (var term = termCount; term > 0; --term)
-                fraction = z + term / fraction;
-
-            return Density(z) / fraction;
-        }
-
-        ReadOnlySpan<double> numerator =
-        [
-            0.0352624965998911, 0.700383064443688, 6.37396220353165, 33.912866078383,
-            112.079291497871, 221.213596169931, 220.206867912376
-        ];
-        ReadOnlySpan<double> denominator =
-        [
-            0.0883883476483184, 1.75566716318264, 16.064177579207, 86.7807322029461,
-            296.564248779674, 637.333633378831, 793.826512519948, 440.413735824752
-        ];
-        return Math.Exp(-z * z / 2) * Polynomial(numerator, z) / Polynomial(denominator, z);
-    }
-
-    /// <summary>
-    /// The value of a polynomial. The coefficient of the highest power is the first.
-    /// </summary>
-    private static double Polynomial(ReadOnlySpan<double> coefficients, double x)
-    {
-        var result = 0d;
-        foreach (var coefficient in coefficients)
-            result = result * x + coefficient;
-
-        return result;
+        return RegisterMath.Divide(RegisterMath.GetPolynomial(numerator, x), RegisterMath.GetPolynomial(denominator, x));
     }
 }

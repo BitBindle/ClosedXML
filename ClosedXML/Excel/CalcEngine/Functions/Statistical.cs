@@ -212,22 +212,28 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue BinomDist(CalcContext ctx, double numberSuccesses, double numberTrials, double successProbability, bool cumulativeFlag)
         {
-            if (successProbability is < 0 or > 1)
-                return XLError.NumberInvalid;
-
-            if (numberSuccesses < 0 || numberTrials < 0 || numberTrials >= int.MaxValue)
-                return XLError.NumberInvalid;
-
-            var x = Math.Floor(numberSuccesses);
-            var n = Math.Floor(numberTrials);
+            ctx.ThrowIfCancelled();
+            var x = Math.Truncate(numberSuccesses);
+            var n = Math.Truncate(numberTrials);
             var p = successProbability;
-            if (x > n)
+            if (numberSuccesses < 0 || numberTrials is < 0 or >= int.MaxValue || x > n || p is < 0 or > 1)
                 return XLError.NumberInvalid;
 
-            if (!cumulativeFlag)
-                return GetBinomialMass(ctx, x, n, p);
+            if (p == 0)
+                return cumulativeFlag || x == 0 ? 1 : 0;
 
-            return SumBinomialMasses(ctx, 0, x, n, p);
+            if (p == 1)
+            {
+                // Excel has no probability for zero successes, except in the sum.
+                if (x == 0 && n > 0 && !cumulativeFlag)
+                    return XLError.NumberInvalid;
+
+                return x == n ? 1 : 0;
+            }
+
+            var q = RegisterMath.Subtract(1, p);
+            var result = cumulativeFlag ? GetBinomialTail(x, n, p, q) : ProbabilityMass.GetBinomial(x, n, p, q);
+            return GetBinomialResult(result, x, n).ToAnyValue();
         }
 
         private static ScalarValue BinomDistRange(CalcContext ctx, double numberTrials, double successProbability, double minSuccesses, double? maxSuccesses)
@@ -235,116 +241,126 @@ namespace ClosedXML.Excel.CalcEngine
             var n = Math.Truncate(numberTrials);
             var first = Math.Truncate(minSuccesses);
             var last = Math.Truncate(maxSuccesses ?? minSuccesses);
-            if (successProbability is < 0 or > 1 || n is < 0 or >= int.MaxValue || first < 0 || last < first || last > n)
+            var p = successProbability;
+            if (p is < 0 or > 1 || numberTrials is < 0 or >= int.MaxValue || minSuccesses < 0 || maxSuccesses < 0 || last < first || last > n)
                 return XLError.NumberInvalid;
 
-            return first == last
-                ? GetBinomialMass(ctx, first, n, successProbability)
-                : SumBinomialMasses(ctx, first, last, n, successProbability);
+            if (p is 0 or 1)
+            {
+                var onlyResult = p == 0 ? 0 : n;
+                return first <= onlyResult && onlyResult <= last ? 1 : 0;
+            }
+
+            var q = RegisterMath.Subtract(1, p);
+            if (first == last)
+                return GetBinomialResult(ProbabilityMass.GetBinomial(first, n, p, q), first, n);
+
+            // No other success is possible if the complement of the probability is 1.
+            if (first > 0 && q == 1)
+                return 0;
+
+            var below = first == 0 ? 0 : GetBinomialTail(first - 1, n, p, q);
+            if (first == 1 && double.IsSubnormal(below))
+                return XLError.DivisionByZero;
+
+            // The difference of the upper tails has more digits if the lower tails are near 1.
+            const double maxLowerTail = 0.9;
+            var (larger, smaller) = below > maxLowerTail
+                ? (GetUpperTail(first - 1), GetUpperTail(last))
+                : (XLMath.ToZeroIfSubnormal(GetBinomialTail(last, n, p, q)), XLMath.ToZeroIfSubnormal(below));
+            if (double.IsSubnormal(smaller))
+                return XLError.DivisionByZero;
+
+            // A small difference of large tails has lost its digits, so add the probabilities.
+            const double minRatio = 0.001;
+            var difference = RegisterMath.Subtract(larger, smaller);
+            if (!(difference < RegisterMath.Multiply(minRatio, smaller)))
+                return GetResultOfDistribution(difference);
+
+            var sum = 0d;
+            var mode = RegisterMath.Multiply(n + 1, p);
+            for (var x = first; x <= last; ++x)
+            {
+                ctx.ThrowIfCancelled();
+                var mass = ProbabilityMass.GetBinomial(x, n, p, q);
+                if (mass == 0 && x > mode)
+                    break;
+
+                sum = RegisterMath.Add(sum, mass);
+            }
+
+            return GetResultOfDistribution(sum);
+
+            // The probability of more than x successes. The last one is a power, which Excel does not accept without all digits.
+            double GetUpperTail(double x)
+            {
+                if (x == n)
+                    return 0;
+
+                if (x == 0)
+                    return -RegisterMath.ExpMinusOne(RegisterMath.Multiply(n, Math.Log(q)));
+
+                return x == n - 1
+                    ? WholeShapeBeta.GetTails(1, n, q, RegisterMath.Subtract(1, q)).Upper
+                    : XLMath.ToZeroIfSubnormal(WholeShapeBeta.GetTails(x + 1, n - x, p, q).Lower);
+            }
         }
 
         private static ScalarValue BinomInv(CalcContext ctx, double numberTrials, double successProbability, double alpha)
         {
             var n = Math.Truncate(numberTrials);
             var p = successProbability;
-            if (n is < 0 or >= int.MaxValue || p is <= 0 or >= 1 || alpha is <= 0 or >= 1)
+            if (numberTrials is < 0 or >= int.MaxValue || p is <= 0 or >= 1 || alpha is <= 0 or >= 1)
                 return XLError.NumberInvalid;
 
-            // Use the same terms as BINOM.DIST, so the result of BINOM.DIST as the criterion gives its number of successes.
-            var (first, last) = GetBinomialLimits(0, n, n, p);
+            if (XLMath.IsZeroAsLogical(p) || XLMath.IsZeroAsLogical(alpha))
+                return XLError.NumberInvalid;
 
-            // The lower tail is long for a probability near 1. Start where the term can't change the sum.
-            for (var distance = n * p - first; first > 0 && GetBinomialMass(ctx, first, n, p) > alpha * 1e-17; distance *= 2)
-                first = Math.Max(0, Math.Floor(first - distance));
+            // Use the tails of BINOM.DIST, so the result of BINOM.DIST as the criterion gives its number of successes. Excel
+            // has the exception that the tail of zero successes gives one success.
+            var q = RegisterMath.Subtract(1, p);
+            if (alpha < GetBinomialTail(0, n, p, q))
+                return 0;
 
-            var sum = 0d;
-            for (var x = first; x <= last; ++x)
+            var (low, high) = (0L, (long)n);
+            while (high - low > 1)
             {
-                ctx.ThrowIfCancelled();
-                var mass = GetBinomialMass(ctx, x, n, p);
-                sum += mass;
-                if (sum >= alpha)
-                    return x;
-
-                // The sum has no more digits for the terms after the mean.
-                if (x > n * p && mass < sum * 1e-17)
-                    break;
+                var middle = (low + high) / 2;
+                if (GetBinomialTail(middle, n, p, q) >= alpha)
+                    high = middle;
+                else
+                    low = middle;
             }
 
-            // The upper tail has the digits that the sum doesn't have.
-            var tail = 0d;
-            var result = last;
-            for (; result > first; --result)
-            {
-                ctx.ThrowIfCancelled();
-                tail += GetBinomialMass(ctx, result, n, p);
-                if (tail > 1 - alpha)
-                    break;
-            }
-
-            return result;
+            return high;
         }
 
         /// <summary>
-        /// Get the limits of the terms that can change a sum. The other terms are more than 40 standard deviations away from
-        /// the mean. If the mean is not between the limits, the distance is from the nearest limit.
+        /// The probability of not more than <paramref name="x"/> successes in <paramref name="n"/> trials.
         /// </summary>
-        private static (double First, double Last) GetBinomialLimits(double first, double last, double n, double p)
+        private static double GetBinomialTail(double x, double n, double p, double q)
         {
-            var mean = n * p;
-            var distance = 40 * (Math.Sqrt(mean * (1 - p)) + 1);
-            return (Math.Max(first, Math.Floor(Math.Min(last, mean) - distance)),
-                Math.Min(last, Math.Ceiling(Math.Max(first, mean) + distance)));
-        }
-
-        private static double SumBinomialMasses(CalcContext ctx, double first, double last, double n, double p)
-        {
-            (first, last) = GetBinomialLimits(first, last, n, p);
-            var sum = 0d;
-            for (var x = first; x <= last; ++x)
-            {
-                ctx.ThrowIfCancelled();
-                sum += GetBinomialMass(ctx, x, n, p);
-            }
-
-            return Math.Min(sum, 1);
-        }
-
-        /// <summary>
-        /// The probability of <paramref name="x"/> successes in <paramref name="n"/> trials.
-        /// </summary>
-        internal static double GetBinomialMass(CalcContext ctx, double x, double n, double p)
-        {
-            if (p == 0)
-                return x == 0 ? 1 : 0;
-
-            if (p == 1)
-                return x == n ? 1 : 0;
-
-            if (x == 0)
-                return Math.Exp(n * XLMath.LogOnePlus(-p));
-
             if (x == n)
-                return Math.Exp(n * Math.Log(p));
+                return 1;
 
-            // The product is exact enough only if each factor is a normal number. All numbers of combinations up to
-            // C(1029,514)=1.4E+308 fit into a double. A power that is too small has few digits or is zero.
-            const int maxTrialsOfProduct = 1029;
-            const double minNormalNumber = 2.2250738585072014E-308;
-            var failures = n - x;
-            if (n <= maxTrialsOfProduct)
-            {
-                var successPower = Math.Pow(p, x);
-                var failurePower = Math.Pow(1 - p, failures);
-                if (successPower >= minNormalNumber && failurePower >= minNormalNumber)
-                    return XLMath.Combin(ctx, n, x) * successPower * failurePower;
-            }
+            return x == 0 ? ProbabilityMass.GetBinomial(0, n, p, q) : WholeShapeBeta.GetTails(x + 1, n - x, p, q).Upper;
+        }
 
-            // Use the method of Catherine Loader (Fast and Accurate Computation of Binomial Probabilities). It has no
-            // large intermediate values that cancel out.
-            var exponent = XLMath.StirlingError(n) - XLMath.StirlingError(x) - XLMath.StirlingError(failures)
-                           - SpecialFunctions.Deviance(x, n * p) - SpecialFunctions.Deviance(failures, n * (1 - p));
-            return Math.Exp(exponent) * Math.Sqrt(n / (2 * Math.PI * x * failures));
+        /// <summary>
+        /// Get the result of a binomial distribution. The first and the last probability are powers, and Excel does not change
+        /// a power that is less than the smallest normal number.
+        /// </summary>
+        private static ScalarValue GetBinomialResult(double value, double x, double n)
+        {
+            return double.IsSubnormal(value) && (x == 0 || x == n) ? value : GetResultOfDistribution(value);
+        }
+
+        /// <summary>
+        /// Get the result of a distribution. Excel uses zero for a number that is less than the smallest normal number.
+        /// </summary>
+        private static ScalarValue GetResultOfDistribution(double value)
+        {
+            return double.IsFinite(value) ? XLMath.ToZeroIfSubnormal(value) : XLError.NumberInvalid;
         }
 
         private static AnyValue ChiSquareTest(CalcContext ctx, Array[] arrays)
@@ -362,10 +378,20 @@ namespace ClosedXML.Excel.CalcEngine
             var sum = 0d;
             foreach (var (observed, expected) in pairs)
             {
-                if (expected == 0)
+                if (XLMath.IsZeroAsLogical(expected))
                     return XLError.DivisionByZero;
 
-                sum += (observed - expected) * (observed - expected) / expected;
+                // Excel has no result for a divisor without all digits.
+                if (double.IsSubnormal(expected))
+                    return XLError.NumberInvalid;
+
+                var difference = RegisterMath.Subtract(observed, expected);
+                var square = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(difference, difference));
+                sum = RegisterMath.Add(sum, RegisterMath.Divide(square, expected));
+
+                // A square, a quotient or a sum can be out of the range of a double.
+                if (!double.IsFinite(sum))
+                    return XLError.NumberInvalid;
             }
 
             // A negative expected value can make the sum negative.
@@ -375,7 +401,7 @@ namespace ClosedXML.Excel.CalcEngine
             var degreesOfFreedom = actual.Width > 1 && actual.Height > 1
                 ? (actual.Width - 1d) * (actual.Height - 1d)
                 : Math.Max(actual.Width, actual.Height) - 1d;
-            return SpecialFunctions.IncompleteGamma(degreesOfFreedom / 2, sum / 2).Upper;
+            return Distributions.GetUpperTailOfChiSquare(sum, degreesOfFreedom).ToAnyValue();
         }
 
         private static AnyValue Correl(CalcContext ctx, Array[] arrays)
@@ -532,15 +558,14 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue DevSq(CalcContext ctx, Span<AnyValue> args)
         {
-            var result = GetSquareDiffSum(ctx, args, TallyNumbers.Default);
-            if (!result.TryPickT0(out var squareDiff, out var error))
+            if (!GetNumbers(ctx, args).TryPickT0(out var numbers, out var error))
                 return error;
 
             // An outlier, most others return #DIV/0! when they can't calculate mean.
-            if (squareDiff.Count == 0)
+            if (numbers.Count == 0)
                 return XLError.NumberInvalid;
 
-            return squareDiff.Sum;
+            return GetSquareDiff(numbers, GetCorrectedMean(numbers));
         }
 
         private static ScalarValue Fisher(CalcContext ctx, double x)
@@ -548,7 +573,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (x is <= -1 or >= 1)
                 return XLError.NumberInvalid;
 
-            return 0.5 * Math.Log((1 + x) / (1 - x));
+            // Excel stores the sum and the difference before the division, so a very small number gives 0.
+            return 0.5 * Math.Log(RegisterMath.Divide(RegisterMath.Add(1, x), RegisterMath.Subtract(1, x)));
         }
 
         private static ScalarValue FisherInv(CalcContext ctx, double y)
@@ -878,10 +904,20 @@ namespace ClosedXML.Excel.CalcEngine
             if (standardDeviation <= 0)
                 return XLError.NumberInvalid;
 
-            var z = (x - mean) / standardDeviation;
-            return cumulative
-                ? NormalDistribution.Cumulative(z)
-                : NormalDistribution.Density(z) / standardDeviation;
+            // Excel uses zero for a divisor without all digits.
+            if (double.IsSubnormal(standardDeviation))
+                return XLError.DivisionByZero;
+
+            var z = RegisterMath.Divide(RegisterMath.Subtract(x, mean), standardDeviation);
+            if (cumulative)
+                return double.IsFinite(z) ? NormalDistribution.Cumulative(z) : XLError.NumberInvalid;
+
+            var square = RegisterMath.Multiply(z, z);
+            if (double.IsInfinity(square))
+                return XLError.NumberInvalid;
+
+            var exponential = RegisterMath.Divide(RegisterMath.Exp(-square / 2), standardDeviation);
+            return XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(exponential, NormalDistribution.DensityAtZero));
         }
 
         private static ScalarValue NormInv(CalcContext ctx, double probability, double mean, double standardDeviation)
@@ -899,7 +935,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue StandardNormalDist(CalcContext ctx, double z, bool cumulative)
         {
-            return cumulative ? NormalDistribution.Cumulative(z) : NormalDistribution.Density(z);
+            return cumulative ? NormalDistribution.Cumulative(z) : Distributions.GetNormalDensity(z);
         }
 
         private static ScalarValue NormSInv(CalcContext ctx, double probability)
@@ -1104,13 +1140,23 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Poisson(CalcContext ctx, double x, double mean, bool cumulative)
         {
-            x = Math.Truncate(x);
-            if (x < 0 || mean < 0)
+            if (x < 0)
                 return XLError.NumberInvalid;
 
-            return cumulative
-                ? SpecialFunctions.IncompleteGamma(x + 1, mean).Upper
-                : SpecialFunctions.GammaKernel(x, mean);
+            // Excel does not check the mean for zero events. This probability is a power, so it can be a subnormal number.
+            x = Math.Truncate(x);
+            if (x == 0)
+                return RegisterMath.Exp(-mean);
+
+            if (mean < 0)
+                return XLError.NumberInvalid;
+
+            if (mean == 0)
+                return cumulative ? 1 : 0;
+
+            return GetResultOfDistribution(cumulative
+                ? IncompleteGamma.GetTails(RegisterMath.Add(x, 1), mean).Upper
+                : ProbabilityMass.GetPoisson(x, mean));
         }
 
         private static AnyValue Prob(CalcContext ctx, Span<AnyValue> args)
@@ -1255,13 +1301,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue StDev(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count <= 1)
-                return XLError.DivisionByZero;
-
-            return Math.Sqrt(squareDiff.Sum / (squareDiff.Count - 1));
+            return GetVariance(ctx, args, tally, isSample: true).TryPickT0(out var variance, out var error) ? RegisterMath.Sqrt(variance) : error;
         }
 
         private static AnyValue StDevA(CalcContext ctx, Span<AnyValue> args)
@@ -1276,13 +1316,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue StDevP(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count < 1)
-                return XLError.DivisionByZero;
-
-            return Math.Sqrt(squareDiff.Sum / squareDiff.Count);
+            return GetVariance(ctx, args, tally, isSample: false).TryPickT0(out var variance, out var error) ? RegisterMath.Sqrt(variance) : error;
         }
 
         private static AnyValue StDevPA(CalcContext ctx, Span<AnyValue> args)
@@ -1423,13 +1457,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue Var(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count <= 1)
-                return XLError.DivisionByZero;
-
-            return squareDiff.Sum / (squareDiff.Count - 1);
+            return GetVariance(ctx, args, tally, isSample: true).TryPickT0(out var variance, out var error) ? variance : error;
         }
 
         private static AnyValue VarA(CalcContext ctx, Span<AnyValue> args)
@@ -1444,13 +1472,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal static AnyValue VarP(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
-            if (!GetSquareDiffSum(ctx, args, tally).TryPickT0(out var squareDiff, out var error))
-                return error;
-
-            if (squareDiff.Count < 1)
-                return XLError.DivisionByZero;
-
-            return squareDiff.Sum / squareDiff.Count;
+            return GetVariance(ctx, args, tally, isSample: false).TryPickT0(out var variance, out var error) ? variance : error;
         }
 
         private static AnyValue VarPA(CalcContext ctx, Span<AnyValue> args)
@@ -1559,31 +1581,95 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Calculate <c>SUM((x_i - mean_x)^2)</c> and number of samples. This method uses two-pass algorithm.
-        /// There are several one-pass algorithms, but they are not numerically stable. In this case, accuracy
-        /// takes precedence (plus VAR/STDEV are not a very frequently used function). Excel might have used
-        /// those one-pass formulas in the past (see <em>Statistical flaws in Excel</em>), but doesn't seem to
-        /// be using them anymore.
+        /// Get the variance of a sample or of a population.
         /// </summary>
-        private static OneOf<SquareDiff, XLError> GetSquareDiffSum(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        private static OneOf<double, XLError> GetVariance(CalcContext ctx, Span<AnyValue> args, ITally tally, bool isSample)
         {
-            if (!tally.Tally(ctx, args, new SumState(0.0, 0)).TryPickT0(out var sumState, out var sumError))
-                return sumError;
-
-            if (sumState.Count == 0)
-                return new SquareDiff(0.0, 0, double.NaN);
-
-            var sampleMean = sumState.Sum / sumState.Count;
-
-            // Calculate sum of squares of deviations from sample mean
-            var initialSquareDiffState = new SquareDiff(Sum: 0.0, Count: 0, SampleMean: sampleMean);
-            var result = tally.Tally(ctx, args, initialSquareDiffState);
-
-            if (!result.TryPickT0(out var squareDiff, out var error))
+            if (!GetNumbers(ctx, args, tally).TryPickT0(out var numbers, out var error))
                 return error;
 
-            return squareDiff;
+            var count = numbers.Count;
+            if (count == 0)
+                return XLError.DivisionByZero;
+
+            // Excel first calculates the variance from the sum of the numbers and the sum of their squares.
+            var (sum, squareSum) = (0d, 0d);
+            foreach (var number in numbers)
+            {
+                sum = RegisterMath.Add(sum, number);
+                squareSum = RegisterMath.Add(squareSum, XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(number, number)));
+            }
+
+            var squareOfSum = RegisterMath.Multiply(sum, sum);
+            var correction = RegisterMath.Divide(squareOfSum, count);
+            var numerator = isSample
+                ? RegisterMath.Subtract(squareSum, correction)
+                : RegisterMath.Subtract(RegisterMath.Multiply(count, squareSum), squareOfSum);
+            if (!double.IsFinite(numerator))
+                return XLError.NumberInvalid;
+
+            if (isSample && count == 1)
+                return XLError.DivisionByZero;
+
+            var divisor = isSample ? count - 1d : count;
+            var variance = RegisterMath.Divide(numerator, isSample ? divisor : divisor * count);
+            var mean = RegisterMath.Divide(sum, count);
+
+            // The difference has lost many digits, so Excel uses the squares of the deviations from the mean.
+            const double maxRatio = 0.99;
+            const double minVarianceRatio = 1000;
+            if (RegisterMath.Divide(correction, squareSum) > maxRatio || RegisterMath.Multiply(variance, minVarianceRatio) <= Math.Abs(mean))
+            {
+                var squareDiff = 0d;
+                foreach (var number in numbers)
+                {
+                    var difference = RegisterMath.Subtract(number, mean);
+                    squareDiff = RegisterMath.Add(squareDiff, XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(difference, difference)));
+                }
+
+                variance = RegisterMath.Divide(squareDiff, divisor);
+            }
+
+            return XLMath.ToZeroIfSubnormal(variance);
         }
+
+        /// <summary>
+        /// Get the mean from the same sum as <c>AVERAGE</c>. The sum is zero if the last addition gives almost zero.
+        /// </summary>
+        private static double GetCorrectedMean(List<double> numbers)
+        {
+            var (previous, sum) = (0d, 0d);
+            foreach (var number in numbers)
+            {
+                previous = sum;
+                sum = RegisterMath.Add(sum, number);
+            }
+
+            return Divide(XLMath.ToZeroIfAlmostZero(sum, previous), numbers.Count);
+        }
+
+        /// <summary>
+        /// Calculate <c>SUM((x_i - mean)^2)</c>.
+        /// </summary>
+        private static double GetSquareDiff(List<double> numbers, double mean)
+        {
+            var sum = 0d;
+            foreach (var number in numbers)
+            {
+                var difference = RegisterMath.Subtract(number, mean);
+                sum = RegisterMath.Add(sum, Multiply(difference, difference));
+            }
+
+            return sum;
+        }
+
+        /// <summary>
+        /// A product or a quotient that is too small for a double is zero in Excel.
+        /// </summary>
+        private static double Multiply(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(x, y));
+
+        /// <inheritdoc cref="Multiply"/>
+        private static double Divide(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, y));
 
         /// <summary>
         /// Get the numbers of the arguments. A scalar argument must be a number, but an array or a reference can have other
@@ -1594,7 +1680,7 @@ namespace ClosedXML.Excel.CalcEngine
             return GetNumbers(ctx, args, TallyNumbers.Default);
         }
 
-        internal static OneOf<List<double>, XLError> GetNumbers(CalcContext ctx, Span<AnyValue> args, TallyNumbers tally)
+        internal static OneOf<List<double>, XLError> GetNumbers(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
             if (!tally.Tally(ctx, args, new ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
@@ -1788,16 +1874,6 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly record struct SumState(double Sum, int Count) : ITallyState<SumState>
         {
             public SumState Tally(double number) => new(Sum + number, Count + 1);
-        }
-
-        private readonly record struct SquareDiff(double Sum, int Count, double SampleMean) : ITallyState<SquareDiff>
-        {
-            public SquareDiff Tally(double sampleValue)
-            {
-                var diff = sampleValue - SampleMean;
-                var sum = Sum + XLMath.ToZeroIfSubnormal(diff * diff);
-                return new SquareDiff(sum, Count + 1, SampleMean);
-            }
         }
 
         private readonly record struct AbsDiffState(double Sum, double Mean) : ITallyState<AbsDiffState>

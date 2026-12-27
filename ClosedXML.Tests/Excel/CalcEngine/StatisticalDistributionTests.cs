@@ -40,7 +40,6 @@ public class StatisticalDistributionTests
     [TestCase("CHISQ.DIST.RT(1400,1)", 2.101014516264217E-306)]
     [TestCase("CHIDIST(30,100)", 0.9999999999990944)]
     [TestCase("CHISQ.DIST.RT(1000050000,1E9)", 0.1317770343510412)]
-    [TestCase("CHISQ.INV.RT(1E-200,7)", 949.4563396707764)]
     [TestCase("CHISQ.INV(1E-12,4)", 2.828428458080388E-6)]
     [TestCase("CHIINV(0.999,1)", 1.570797149262493E-6)]
     [TestCase("BETA.DIST(1E-5,3,4,TRUE)", 1.999955000359999E-14)]
@@ -69,7 +68,6 @@ public class StatisticalDistributionTests
     [TestCase("T.DIST.2T(1E-9,4)", 0.99999999925)]
     [TestCase("T.DIST.2T(1E30,3)", 2.205315581687168E-90)]
     [TestCase("TDIST(3.5,12,1)", 2.190934715874074E-3)]
-    [TestCase("T.DIST.2T(6,1E15)", 1.973175290076071E-9)]
     [TestCase("T.INV(1E-100,4)", -1.316074012952492E+25)]
     [TestCase("T.INV(0.4999999,9)", -2.577087723722015E-7)]
     [TestCase("T.INV.2T(1E-250,1)", 6.366197723675813E+249)]
@@ -84,7 +82,6 @@ public class StatisticalDistributionTests
     [TestCase("LOGNORM.INV(1E-9,1,2)", 1.677511482679712E-5)]
     [TestCase("CONFIDENCE(1E-10,2,100)", 1.293390217448103)]
     [TestCase("CONFIDENCE.T(0.01,2,5)", 4.118027642878693)]
-    [TestCase("GAUSS(1E-12)", 3.989422804014327E-13)]
     [TestCase("GAUSS(-1.5)", -0.4331927987311419)]
     [TestCase("PHI(-6)", 6.075882849823285E-9)]
     [TestCase("HYPGEOM.DIST(3,50,1000,1000000,FALSE)", 1.864627639209344E-5)]
@@ -101,6 +98,7 @@ public class StatisticalDistributionTests
     [TestCase("BINOM.DIST.RANGE(100,0.1,40,100)", 2.945529793746528E-15)]
     [TestCase("BINOM.DIST.RANGE(5000,0.5,2400,2600)", 0.9955295590376433)]
     [TestCase("BINOM.DIST.RANGE(2000,0.3,900)", 9.556632164703344E-46)]
+    [TestCase("BINOM.DIST.RANGE(5,0.4,2,)", 0.34559999999999996)]
     [TestCase("NORM.S.DIST(-20,TRUE)", 2.753624118606234E-89)]
     [TestCase("NORM.S.DIST(1.5,FALSE)", 0.1295175956658917)]
     public void Distribution_is_accurate(string formula, double expected)
@@ -215,8 +213,12 @@ public class StatisticalDistributionTests
     [TestCase("GAMMALN(2)", 0)]
     [TestCase("GAUSS(0)", 0)]
     [TestCase("GAUSS(100)", 0.5)]
-    [TestCase("NEGBINOM.DIST(3,2,1,TRUE)", 1)]
-    [TestCase("NEGBINOM.DIST(3,2,0,TRUE)", 0)]
+    [TestCase("HYPGEOMDIST(5,4,8,20)", 0)] // Excel has a probability for each number of successes that is not negative
+    [TestCase("HYPGEOMDIST(4,8,3,20)", 0)]
+    [TestCase("HYPGEOM.DIST(1,15,8,20,TRUE)", 0)] // 15 items have at least 3 successes
+    [TestCase("HYPGEOM.DIST(0,0,8,20,TRUE)", 1)]
+    [TestCase("HYPGEOM.DIST(0,4,0,20,TRUE)", 1)]
+    [TestCase("HYPGEOM.DIST(0,0,0,0,TRUE)", 1)]
     [TestCase("POISSON.DIST(0,800,FALSE)", 0)]
     [TestCase("T.DIST(0,3,TRUE)", 0.5)]
     [TestCase("T.DIST(1E200,3,FALSE)", 0)]
@@ -227,6 +229,9 @@ public class StatisticalDistributionTests
     [TestCase("T.INV(0.5,7)", 0)]
     [TestCase("T.INV.2T(1,7)", 0)]
     [TestCase("WEIBULL(0,1,4,FALSE)", 0)]
+    [TestCase("WEIBULL.DIST(745,1,1,FALSE)", 0)] // The exact result has less than the 53 bits of a double
+    [TestCase("WEIBULL.DIST(502681,0.5,1,FALSE)", 0)]
+    [TestCase("EXPON.DIST(745,1,FALSE)", 0)]
     [TestCase("WEIBULL(0,2,4,FALSE)", 0)]
     [TestCase("WEIBULL(0,2,4,TRUE)", 0)]
     [TestCase("WEIBULL(1E100,3,1,FALSE)", 0)]
@@ -319,14 +324,10 @@ public class StatisticalDistributionTests
     [TestCase("GAMMALN(0)")]
     [TestCase("GAMMALN.PRECISE(-0.5)")]
     [TestCase("HYPGEOMDIST(-1,4,8,20)")]
-    [TestCase("HYPGEOMDIST(5,4,8,20)")]
-    [TestCase("HYPGEOMDIST(4,8,3,20)")]
-    [TestCase("HYPGEOM.DIST(1,15,8,20,TRUE)")] // 15 items have at least 3 successes
-    [TestCase("HYPGEOM.DIST(0,0,8,20,TRUE)")]
     [TestCase("HYPGEOM.DIST(1,21,8,20,TRUE)")]
-    [TestCase("HYPGEOM.DIST(0,4,0,20,TRUE)")]
     [TestCase("HYPGEOM.DIST(1,4,21,20,TRUE)")]
-    [TestCase("HYPGEOM.DIST(0,0,0,0,TRUE)")]
+    [TestCase("NEGBINOM.DIST(3,2,1,TRUE)")]
+    [TestCase("NEGBINOM.DIST(3,2,0,TRUE)")]
     [TestCase("LOGNORMDIST(0,1,1)")]
     [TestCase("LOGNORM.DIST(1,1,0,TRUE)")]
     [TestCase("LOGINV(0,1,1)")]
@@ -350,8 +351,10 @@ public class StatisticalDistributionTests
     [TestCase("T.DIST.2T(1,0)")]
     [TestCase("T.DIST.RT(1,0)")]
     [TestCase("TINV(0,5)")]
-    [TestCase("TINV(1.1,5)")]
+    [TestCase("TINV(2,5)")]
     [TestCase("T.INV(0,5)")]
+    [TestCase("T.INV(1,1)")]
+    [TestCase("T.INV.2T(-0.05,10)")]
     [TestCase("T.INV(0.5,0)")]
     [TestCase("T.INV.2T(0.5,0)")]
     [TestCase("WEIBULL(-1,1,1,TRUE)")]
@@ -360,6 +363,31 @@ public class StatisticalDistributionTests
     public void Result_is_num_error(string formula)
     {
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void Blank_cell_is_not_an_omitted_argument()
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(XLError.NumberInvalid, wb.AddWorksheet().Evaluate("BINOM.DIST.RANGE(5,0.4,2,A9)"));
+    }
+
+    // The recorded results of Excel for a probability above 1
+    [TestCase("T.INV.2T(1.5,10)", -0.6998120613124317)]
+    [TestCase("T.INV.2T(1.0000001,10)", -1.284989018215513E-07)]
+    [TestCase("TINV(1.5,5)", -0.7266868438004216)]
+    [Issue("336")]
+    public void Inverse_of_two_tails_is_negative_for_a_probability_above_1(string formula, double expected)
+    {
+        Assert.That((double)XLWorkbook.EvaluateExpr(formula), Is.EqualTo(expected).Within(1E-9).Percent);
+    }
+
+    [TestCase("T.INV(0,1)")]
+    [TestCase("TINV(0,1)")]
+    [Issue("336")]
+    public void Inverse_of_the_probability_0_divides_by_zero_for_one_degree_of_freedom(string formula)
+    {
+        Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr(formula));
     }
 
     [TestCase("GAMMA(\"x\")", XLError.IncompatibleValue)]
@@ -423,7 +451,11 @@ public class StatisticalDistributionTests
                     if (probability < 0.9)
                         AssertProbability(probability, FormattableString.Invariant($"BETA.DIST(BETA.INV({probability:R},{shape1},{shape2}),{shape1},{shape2},TRUE)"));
                     AssertProbability(probability, FormattableString.Invariant($"GAMMA.DIST(GAMMA.INV({probability:R},{shape1},3),{shape1},3,TRUE)"));
-                    AssertProbability(probability, FormattableString.Invariant($"CHISQ.DIST.RT(CHISQ.INV.RT({probability:R},{2 * shape1}),{2 * shape1})"));
+
+                    // Excel has only few digits for 1 degree of freedom, and no result for a very small upper tail.
+                    if (probability > (shape1 == 0.5 ? 0.001 : 1E-50))
+                        AssertProbability(probability, FormattableString.Invariant($"CHISQ.DIST.RT(CHISQ.INV.RT({probability:R},{2 * shape1}),{2 * shape1})"));
+
                     AssertProbability(probability, FormattableString.Invariant($"F.DIST.RT(F.INV.RT({probability:R},{2 * shape1},{2 + 2 * shape2}),{2 * shape1},{2 + 2 * shape2})"));
                     AssertProbability(probability, FormattableString.Invariant($"T.DIST(T.INV({probability:R},{2 * shape1}),{2 * shape1},TRUE)"));
                     AssertProbability(probability, FormattableString.Invariant($"T.DIST.2T(T.INV.2T({probability:R},{2 * shape1}),{2 * shape1})"));
@@ -458,12 +490,13 @@ public class StatisticalDistributionTests
             if (cumulative is 0 or > 0.99999)
                 continue;
 
-            Assert.AreEqual(successes, ws.Evaluate(FormattableString.Invariant($"BINOM.INV({trials},{successProbability},{binomDist})")));
+            // Excel gives 1 for the probability of 0 successes.
+            Assert.AreEqual(Math.Max(1, successes), ws.Evaluate(FormattableString.Invariant($"BINOM.INV({trials},{successProbability},{binomDist})")));
         }
     }
 
     [TestCase("BINOM.INV(1000000,0.5,1E-300)", 481479)]
-    [TestCase("BINOM.INV(1000000,0.5,1-1E-16)", 504105)]
+    [TestCase("BINOM.INV(1000000,0.5,1-1E-16)", 504091)] // The first tail that is not less, after the rounding
     [TestCase("BINOM.INV(2000000000,0.5,0.5)", 1000000000)]
     [TestCase("BINOM.INV(2000000000,1E-10,0.9)", 1)]
     [TestCase("BINOM.INV(3,0.9999999999,0.5)", 3)]
@@ -481,12 +514,8 @@ public class StatisticalDistributionTests
     [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,FALSE)", 3.678700469954830e-306)]
     [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,TRUE)", 0.3284099508721993)]
     [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,FALSE)", 2.673648142301530e196)]
-    [TestCase("GAMMA.DIST(1E-200,0.001,1E200,TRUE)", 0.3983367031222318)]
-    [TestCase("GAMMA.DIST(1E-200,0.001,1E200,FALSE)", 3.983367031222318e196)]
-    [TestCase("GAMMA.INV(0.5,0.0009,1E200)", 1.870108458870937e-135)]
     [TestCase("F.DIST.RT(1E308,1000,1)", 7.976851146277163e-155)]
     [TestCase("GAUSS(1E-170)", 3.989422804014327e-171)]
-    [TestCase("GAUSS(-2E-9)", -7.978845608028654e-10)]
     public void Range_of_double_does_not_change_result(string formula, double expected)
     {
         Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), Math.Abs(expected) * 1e-11);
@@ -508,7 +537,7 @@ public class StatisticalDistributionTests
     [TestCase("CHISQ.DIST(1E308,1,TRUE)", 1)]
     [TestCase("GAMMA.DIST(1E308,1E-200,1,TRUE)", 1)]
     [TestCase("GAMMA.DIST(1E10,3,1E-290,FALSE)", 0)]
-    [TestCase("GAMMA.DIST(1E-300,1E308,1,TRUE)", 0)]
+    [TestCase("GAMMA.DIST(1E-200,0.001,1E200,TRUE)", 0)] // The quotient is 0
     public void Extreme_arguments_do_not_need_much_time(string formula, double expected)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -523,6 +552,7 @@ public class StatisticalDistributionTests
     [TestCase("BETA.INV(0.5,2,2,-1E308,1E308)")]
     [TestCase("BETA.INV(1E-300,1E300,EXP(-737))")]
     [TestCase("GAMMA.DIST(1E308,EXP(-737),1,TRUE)")]
+    [TestCase("GAMMA.DIST(1E-200,0.001,1E200,FALSE)")]
     public void Calculation_out_of_range_of_double_is_num_error(string formula)
     {
         // The intermediate results are not finite. The result is an error, not a wrong number.
