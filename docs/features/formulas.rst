@@ -511,8 +511,8 @@ The number format of ``TEXT`` has these rules:
   For the full number, write the space in quotes, e.g. ``# ##0" kg"``. A percentage has the same rule, e.g. ``0" "%``.
   These rules are recorded in an Excel with the region South Africa.
 * In such a culture, a fraction with a space, e.g. ``# ?/?``, is ``#VALUE!``. A no-break space (U+00A0) is a text.
-* A space before the currency symbol of the culture is a text. For example, ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in
-  the culture ``fr-FR``.
+* A space before the currency symbol of the culture is a text, also if the symbol is in brackets. For example,
+  ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in the culture ``fr-FR``.
 * For the same result in each culture, set the culture of the calculation, e.g.
   ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
 * The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.

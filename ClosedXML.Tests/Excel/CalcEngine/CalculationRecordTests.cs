@@ -52,6 +52,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("TEXT(\"abc\",\">@<\")")]
         [TestCase("TEXT(\"abc\",\"[Red]@\")", Locale)]
         [TestCase("TEXT(\"abc\",\"''@\")", Locale)]
+        [TestCase("TEXT(TRUE,\"[Rot]0\")", Locale)]
         [TestCase("TEXT(\"abc\",\"@\uFF0E\")", Locale)]
         [TestCase("TEXT(\"abc\",\"0 ?/?\")", Locale)]
         [TestCase("IFERROR(TEXT(\"abc\",\"[Rot]@\"),0)", Locale)]
