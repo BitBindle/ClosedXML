@@ -657,7 +657,37 @@ public class TextRuleTests
     // The recorded result has a different space than .NET, and the other results are not recorded. The rules for the space are
     // those of the recorded formats for the settings of South Africa.
     [TestCase("fr-FR", "TEXT(1234567.891,\"# ##0,00\")", "1\u202F234\u202F567,89")]
-    [TestCase("fr-FR", "TEXT(1234567.891,\"# ##0 \u20AC\")", "1\u202F235\u20AC")]
+    [TestCase("fr-FR", "TEXT(1234567.891,\"# ##0 k\")", "1\u202F235k")]
+    // Excel gives the format "# ##0 €" to a cell with the text "5 €", and the documentation has "0,00 €".
+    [TestCase("fr-FR", "TEXT(5,\"# ##0 \u20AC;[Red]-# ##0 \u20AC\")", "5 \u20AC")]
+    [TestCase("fr-FR", "TEXT(23.5,\"0,00 \u20AC\")", "23,50 \u20AC")]
+    [TestCase("sv-SE", "TEXT(1234567,\"# ##0 kr\")", "1\u00A0234\u00A0567 kr")]
+    // A group separator that is not after a digit is a text. Several separators are one text.
+    [TestCase("de-DE", "TEXT(5,\"Vol. 0\")", "Vol. 5")]
+    [TestCase("de-DE", "TEXT(5000,\"0x.0\")", "500x.0")]
+    [TestCase("de-DE", "TEXT(5,\"x..0\")", "x.5")]
+    [TestCase("de-DE", "TEXT(1234567,\"0.\")", "1235")]
+    [TestCase("de-DE", "TEXT(1234567,\"0.a0\")", "123456a7")]
+    [TestCase("de-DE", "TEXT(1234.5,\"#.##0 ?/?\")", "1234 1/2")]
+    [TestCase("de-DE", "TEXT(\"a\",\"x..@\")", "x.a")]
+    [TestCase("de-CH", "TEXT(5,\"x\u2019 0\")", "x\u2019 5")]
+    [TestCase("fr-FR", "TEXT(\"a\",\"  @\")", " a")]
+    [TestCase("fr-FR", "TEXT(0,\"  m\")", " 1")]
+    // A bracket needs an end.
+    [TestCase("de-DE", "TEXT(9,\"0[>5\")", "#VALUE!")]
+    [TestCase("ja-JP", "TEXT(9,\"[>5\")", "#VALUE!")]
+    // The calendar is also for the month.
+    [TestCase("tr-TR", "TEXT(45000.5,\"B2gg.aa.yyyy\")", "23.08.1444")]
+    [TestCase("tr-TR", "TEXT(45000.5,\"B2yyyy.aa ss:dd\")", "1444.08 12:00")]
+    // A language before the calendar has priority, as in the recorded result for [$-411]B2.
+    [TestCase("tr-TR", "TEXT(45000.5,\"[$-41F]B2yyyy.aa\")", "2023.03")]
+    [TestCase("tr-TR", "TEXT(45000.5,\"B2aa\")", "08")]
+    [TestCase("tr-TR", "TEXT(45000.5,\"B2aa/dd\")", "08/00")]
+    [TestCase("tr-TR", "TEXT(45000.5,\"B1gg.aa.yyyy\")", "15.03.2023")]
+    // The time rounds to a day that Excel does not have.
+    [TestCase("de-DE", "TEXT(2958465.99999999,\"mm\")", "#VALUE!")]
+    // The narrow space of the group separator stays beside a section with the time of the operating system.
+    [TestCase("fr-FR", "TEXT(1234567,\"[<1][$-F400];# ##0\")", "1\u202F234\u202F567")]
     [TestCase("fr-FR", "TEXT(1234.5,\"# ##0,00\u00A0\u20AC\")", "1\u202F234,50\u00A0\u20AC")]
     [TestCase("fr-FR", "TEXT(1234.5,\"# ##0,00\"\" \u20AC\"\"\")", "1\u202F234,50 \u20AC")]
     [TestCase("fr-FR", "TEXT(1.5,\"# ?/?\")", "#VALUE!")]

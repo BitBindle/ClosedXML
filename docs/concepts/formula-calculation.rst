@@ -347,7 +347,7 @@ that reads the cell and the saved file get the serial date of the date system:
 
    var number = ws.Cell("A2").GetDouble();           // 42370
    var date = ws.Cell("A2").GetValue<DateTime>();    // 2020-01-02
-   var text = ws.Evaluate("TEXT(A1,\"yyyy-mm-dd\")"); // 2020-01-01
+   var text = ws.Evaluate("TEXT(A1,\"yyyy-mm-dd\")"); // 2020-01-01 in English
 
 These rules apply to the other values:
 
@@ -397,7 +397,8 @@ negative serial date and for a text without a date.
   counts the days from 2002-01-02 to 2005-01-01. ``ACCRINT``, ``COUPNUM``, ``TBILLEQ``,
   ``TBILLPRICE`` and ``TBILLYIELD`` do not add the day.
 * ``TEXT`` formats a negative serial date with a minus sign, e.g.
-  ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
+  ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02`` in English. The letters of the
+  number format depend on the language of the culture.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` use the date that is 1462 days before the
   date of a text, e.g. ``=EDATE("2024-03-15",0)`` gives the serial date of
   2020-03-14. Use ``DATE`` or ``DATEVALUE`` to get the correct date. A text without
