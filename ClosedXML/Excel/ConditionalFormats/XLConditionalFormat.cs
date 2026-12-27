@@ -218,8 +218,8 @@ namespace ClosedXML.Excel
         internal X14.ConditionalFormattingRule? ExtensionElement { get; init; }
 
         /// <summary>
-        /// The highest priority after a load. A rule of a file can have no priority, and it is then the last rule. The copies of other
-        /// rules can be after it.
+        /// The largest priority number after a load. A rule of the sheet can have no priority in the file, and it is then the last rule.
+        /// The copies of other rules can be after it.
         /// </summary>
         internal const int MaxLoadedPriority = 2_000_000_000;
 

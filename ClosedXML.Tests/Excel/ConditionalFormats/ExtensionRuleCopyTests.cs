@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NUnit.Framework;
@@ -223,6 +225,82 @@ public class ExtensionRuleCopyTests
         var rows = Enumerable.Range(0, copyCount).Select(i => 1 + i * distance);
         var expected = distance == 1 ? $"A1:B{copyCount}" : string.Join(" ", rows.Select(row => $"A{row}:B{row}"));
         Assert.AreEqual(expected + " A1=Source!$A$1", GetRules(saved, "Target"));
+    }
+
+    [Test]
+    public void Many_copies_of_a_cell_are_one_rule()
+    {
+        // The second copy of a row joins the first one. The other rows stay separate.
+        const int rowCount = 1000;
+        using var file = CreateFile(("Rules", CreateFormatting(Expression)), ("Target", string.Empty));
+        using var wb = new XLWorkbook(file);
+        var source = wb.Worksheet("Rules").Cell("A1");
+        for (var i = 0; i < rowCount; ++i)
+        {
+            source.CopyTo(wb.Worksheet("Target").Cell(1 + 2 * i, 1));
+            source.CopyTo(wb.Worksheet("Target").Cell(1 + 2 * i, 2));
+        }
+
+        using var saved = Save(wb);
+        var areas = string.Join(" ", Enumerable.Range(0, rowCount).Select(i => $"A{1 + 2 * i}:B{1 + 2 * i}"));
+        Assert.AreEqual(areas + " A1=Source!$A$1", GetRules(saved, "Target"));
+    }
+
+    [Test]
+    public void Copied_rule_without_a_priority_gets_one()
+    {
+        using var file = CreateFile(("Rules", CreateFormatting(Expression)), ("Target", string.Empty));
+        using (var package = SpreadsheetDocument.Open(file, true))
+        {
+            var worksheet = GetWorksheet(package, "Rules");
+            worksheet.Descendants<X14.ConditionalFormattingRule>().Single().Priority = null;
+            worksheet.Save();
+        }
+
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Rules").Range("A1:B2").CopyTo(wb.Worksheet("Target").Cell("A1"));
+        using var saved = Save(wb);
+        using var result = SpreadsheetDocument.Open(saved, false);
+        Assert.AreEqual(3, GetWorksheet(result, "Target").Descendants<X14.ConditionalFormattingRule>().Single().Priority?.Value);
+    }
+
+    [Test]
+    public void Failed_save_does_not_change_the_copies_of_the_next_save()
+    {
+        using var file = CreateFile(("Rules", GetRule("Source!$A$1=1", "J1:J9", 2, FirstId)), ("Target", string.Empty));
+        using (var package = SpreadsheetDocument.Open(file, true))
+        {
+            // The attribute makes the validation fail. The save creates all parts before the validation.
+            var fileVersion = new FileVersion();
+            fileVersion.SetAttribute(new OpenXmlAttribute("wrong", string.Empty, "1"));
+            package.WorkbookPart!.Workbook!.InsertAt(fileVersion, 0);
+            package.WorkbookPart.Workbook.Save();
+        }
+
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Rules").Cell("J1").CopyTo(wb.Worksheet("Target").Cell("J1"));
+        Assert.Throws<ApplicationException>(() => wb.SaveAs(new MemoryStream(), validate: true));
+
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved);
+        Assert.AreEqual("1, 2, 1, Source!$A$1=1, 2", GetRulesOfCell(saved, "Target", "J1"));
+    }
+
+    [Test]
+    public void Save_after_a_delete_of_the_file_has_the_rules()
+    {
+        using var temporaryFile = new TemporaryFile();
+        using (var file = CreateFile(("Rules", CreateFormatting(Expression)), ("Target", string.Empty)))
+            File.WriteAllBytes(temporaryFile.Path, file.ToArray());
+
+        using var wb = new XLWorkbook(temporaryFile.Path);
+        File.Delete(temporaryFile.Path);
+        for (var i = 0; i < 2; ++i)
+        {
+            wb.SaveAs(temporaryFile.Path);
+            using var saved = new MemoryStream(File.ReadAllBytes(temporaryFile.Path));
+            Assert.AreEqual("A1:B9 A1=Source!$A$1", GetRules(saved, "Rules"));
+        }
     }
 
     [Test]

@@ -22,10 +22,10 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     internal HashSet<string> LoadedIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The highest priority of all rules in the extension list of the file. The list can have a rule that is not in this collection,
+    /// The largest priority number of all rules in the extension list of the file. The list can have a rule that is not in this collection,
     /// for example a rule without an id.
     /// </summary>
-    internal int HighestPriorityInFile { get; set; }
+    internal int LargestPriorityInFile { get; set; }
 
     /// <summary>
     /// The rules of the pivot tables. A change of the workbook changes their formulas. Their areas move only with their pivot
@@ -43,7 +43,10 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     /// <param name="extensionRules">The copies of the rules in the extension list.</param>
     internal void AddCopies(List<XLConditionalFormat> conditionalFormats, List<XLConditionalFormat> extensionRules)
     {
-        if (extensionRules.Count == 0 && HighestPriorityInFile == 0 && !GetOtherRules().Any())
+        if (conditionalFormats.Count == 0 && extensionRules.Count == 0)
+            return;
+
+        if (extensionRules.Count == 0 && LargestPriorityInFile == 0 && !GetOtherRules().Any())
         {
             // Without extension rules, the position in the collection is sufficient for the order. The save sets the priorities.
             foreach (var copy in conditionalFormats)
@@ -58,7 +61,7 @@ internal sealed class XLExtensionRules : XLConditionalFormats
         // At an equal priority, an extension rule is after the other conditional formats.
         var priority = GetOtherRules()
             .Select(rule => rule.Priority)
-            .Append(HighestPriorityInFile)
+            .Append(LargestPriorityInFile)
             .Append(_worksheet.ConditionalFormats.RaisePriorities())
             .Max();
         foreach (var copy in conditionalFormats.Concat(extensionRules).OrderBy(copy => copy.Priority))
@@ -86,11 +89,7 @@ internal sealed class XLExtensionRules : XLConditionalFormats
                 var otherRule = rule == lastRule ? GetLastRule(copy.Areas, except: rule) : lastRule;
                 if (!(otherRule?.Priority >= rule.Priority) && XLConditionalFormat.NoRangeComparer.Equals(rule, copy))
                 {
-                    var areas = new XLAreaList([.. rule.Areas, .. copy.Areas]);
-
-                    // The consolidation reads all areas, so many copies need much time. Areas with a distance stay separate.
-                    var hasDistance = !copy.Areas.Any(area => rule.Areas.IntersectsWith(area.WithNeighbors()));
-                    rule.SetAreas(hasDistance ? areas : rule.GetConsolidatedAreas(areas));
+                    rule.SetAreas(GetJoinedAreas(rule, copy.Areas));
                     return;
                 }
             }
@@ -102,7 +101,20 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     }
 
     /// <summary>
-    /// Get the rule with the highest priority number that has a cell in the areas.
+    /// Add areas to the areas of a rule, and join adjacent areas.
+    /// </summary>
+    private static XLAreaList GetJoinedAreas(XLConditionalFormat rule, XLAreaList newAreas)
+    {
+        // A consolidation of all areas for each copy needs much time. Only the areas beside the new areas can change.
+        var neighborhood = new XLAreaList(newAreas.Select(area => area.WithNeighbors()).ToList());
+        var areasByPosition = rule.Areas.ToLookup(neighborhood.IntersectsWith);
+        var joinedAreas = new XLAreaList([.. areasByPosition[true], .. newAreas]).GetConsolidated();
+        var areas = new XLAreaList([.. areasByPosition[false], .. joinedAreas]).WithFirstPoint(rule.Areas[0].FirstPoint);
+        return rule.CanMoveFormulas(areas[0].FirstPoint) ? areas : new XLAreaList(rule.Areas.Concat(newAreas).Distinct().ToList());
+    }
+
+    /// <summary>
+    /// Get the rule with the largest priority number that has a cell in the areas.
     /// </summary>
     private XLConditionalFormat? GetLastRule(XLAreaList areas, XLConditionalFormat? except)
     {

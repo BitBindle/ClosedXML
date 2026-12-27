@@ -25,7 +25,7 @@ internal static class ExtensionRules
     {
         var otherIds = worksheet.ConditionalFormats.Select<XLConditionalFormat, string>(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var elements = extensions.Descendants<X14.ConditionalFormattingRule>().ToList();
-        worksheet.ExtensionRules.HighestPriorityInFile = elements.Select(GetPriority).DefaultIfEmpty().Max();
+        worksheet.ExtensionRules.LargestPriorityInFile = elements.Select(GetPriority).DefaultIfEmpty().Max();
         foreach (var rules in elements.ToLookup(rule => rule.Id?.Value, StringComparer.OrdinalIgnoreCase))
         {
             // The save needs the id to find the rule.
@@ -75,8 +75,12 @@ internal static class ExtensionRules
         if (extensionRules.LoadedIds.Count > 0)
             SaveLoadedRules(element, worksheet, context);
 
-        // A new copy of a rule has no element in this file.
-        var newRules = extensionRules.Where<XLConditionalFormat>(rule => rule.ExtensionRuleId is null).ToList();
+        // A new copy of a rule has no element in this file. If the source file is deleted, the save makes a new file without elements.
+        var savedIds = element.Elements<WorksheetExtensionList>()
+            .SelectMany(list => list.Descendants<X14.ConditionalFormattingRule>())
+            .Select(rule => rule.Id?.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var newRules = extensionRules.Where<XLConditionalFormat>(rule => rule.ExtensionRuleId is not { } id || !savedIds.Contains(id)).ToList();
         if (newRules.Count > 0)
             AddNewRules(WorksheetPartWriter.GetOrAddConditionalFormattings(element, cm), newRules, worksheet, context);
     }
@@ -88,6 +92,7 @@ internal static class ExtensionRules
             var id = rule.Id.WrapInBraces();
             var ruleElement = (X14.ConditionalFormattingRule)rule.ExtensionElement!.CloneNode(true);
             ruleElement.Id = id;
+            ruleElement.Priority = rule.Priority;
             var ruleParent = new X14.ConditionalFormatting(ruleElement, new OfficeExcel.ReferenceSequence());
             ruleParent.AddNamespaceDeclaration("xm", OpenXmlConst.XmMain2006);
             parent.Append(ruleParent);
