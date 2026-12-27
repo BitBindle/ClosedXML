@@ -201,6 +201,43 @@ public class RecordedSheetTests
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"VALUE(\"{text}\")").GetNumber());
     }
 
+    // The sheet has a header, 11 and 12 in B2:B3, and 21 and 22 in C2:C3.
+    [TestCase("INDEX(A1:C3,2)", XLError.CellReference)]
+    [TestCase("SUM(INDEX(A1:C3,2))", XLError.CellReference)]
+    [TestCase("SUM(INDEX(B1:C3,2,0))", 32)]
+    // Not recorded
+    [TestCase("INDEX(A1:C3,0)", XLError.CellReference)]
+    [TestCase("SUM(INDEX((A1:A3,B1:C3),2,,2))", 32)]
+    [TestCase("INDEX(A1:C3,-1)", XLError.IncompatibleValue)]
+    [Issue("339")]
+    public void One_index_is_not_sufficient_for_a_range_with_rows_and_columns(string formula, object expected)
+    {
+        using var wb = CreateNumberWorkbook();
+        Assert.AreEqual(XLCellValue.FromObject(expected), wb.Worksheet(1).Evaluate(formula));
+    }
+
+    [TestCase("SUMPRODUCT({1,2},{1,2,3},{1,#N/A})", XLError.NoValueAvailable)]
+    [TestCase("SUMPRODUCT(B2:B9,#REF!)", XLError.CellReference)]
+    [TestCase("SUMPRODUCT({1,2},{3,4,5})", XLError.IncompatibleValue)]
+    [TestCase("SUMPRODUCT({1,2},{1;2})", XLError.IncompatibleValue)]
+    // Not recorded
+    [TestCase("SUMPRODUCT({1,#N/A},{#REF!,1})", XLError.NoValueAvailable)]
+    [TestCase("SUMPRODUCT({1,#N/A},#REF!)", XLError.CellReference)]
+    [TestCase("SUMPRODUCT({1,#N/A},Z9)", XLError.IncompatibleValue)]
+    [Issue("339")]
+    public void Error_of_an_argument_of_sumproduct_has_priority_over_the_sizes(string formula, XLError expected)
+    {
+        using var wb = CreateNumberWorkbook();
+        Assert.AreEqual(expected, wb.Worksheet(1).Evaluate(formula));
+    }
+
+    private static XLWorkbook CreateNumberWorkbook()
+    {
+        var wb = new XLWorkbook();
+        wb.AddWorksheet().Cell("A1").InsertData(new[] { ("x", 0, 0), ("y", 11, 21), ("z", 12, 22) });
+        return wb;
+    }
+
     private static XLWorkbook CreateLookupWorkbook()
     {
         var wb = new XLWorkbook();

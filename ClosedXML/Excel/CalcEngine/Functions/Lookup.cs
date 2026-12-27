@@ -252,6 +252,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rowNumber > height || colNumber > width)
                 return XLError.CellReference;
 
+            // A range with rows and columns needs two indexes. An array gives its row.
+            if (p.Count == 1 && width > 1 && height > 1 && data.TryPickT0(out _, out _))
+                return XLError.CellReference;
+
             // The only item of a lambda is the lambda.
             if (value.IsLambda)
                 return value;
