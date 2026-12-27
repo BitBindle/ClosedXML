@@ -520,7 +520,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (investment <= 0 || discount <= 0 || remainder <= 0)
                 return XLError.NumberInvalid;
 
-            return RegisterMath.Divide(investment, remainder);
+            return XLMath.ToZeroIfSubnormal(RegisterMath.Divide(investment, remainder));
         }
 
         private static ScalarValue TBillEq(CalcContext ctx, double settlement, double maturity, double discount)
@@ -542,7 +542,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!double.IsFinite(yield))
                     return 0;
 
-                return divisor < 0 ? XLError.NumberInvalid : yield;
+                return divisor < 0 ? XLError.NumberInvalid : XLMath.ToZeroIfSubnormal(yield);
             }
 
             var price = RegisterMath.Subtract(100, RegisterMath.Divide(RegisterMath.Multiply(RegisterMath.Multiply(discount, 100), days), 360));
