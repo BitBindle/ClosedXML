@@ -623,16 +623,26 @@ internal static class Distributions
             return Statistical.GetNormalDist(logarithm, mean, standardDeviation, true);
 
         // Excel uses zero for a square that is out of the range of a double.
-        ReadOnlySpan<double> terms = [ElementaryMath.Log(standardDeviation), ProbabilityMass.LogSqrt2Pi, logarithm];
+        var logarithmOfDeviation = ElementaryMath.Log(standardDeviation);
         var variance = RegisterMath.Multiply(standardDeviation, standardDeviation);
         var divisor = double.IsNormal(2 * variance) ? 2 * XLMath.ToZeroIfSubnormal(variance) : 0;
         if (divisor == 0)
-            return double.IsFinite(ProbabilityMass.GetExponential(0, terms)) ? XLError.DivisionByZero : XLError.NumberInvalid;
+            return double.IsFinite(GetExponential(0)) ? XLError.DivisionByZero : XLError.NumberInvalid;
 
         var difference = RegisterMath.Subtract(logarithm, mean);
         var square = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(difference, difference));
         var exponent = RegisterMath.Divide(square, divisor);
-        return ToResult(double.IsFinite(exponent) ? ToNumber(ProbabilityMass.GetExponential(-exponent, terms)) : double.NaN);
+        return ToResult(double.IsFinite(exponent) ? ToNumber(GetExponential(exponent)) : double.NaN);
+
+        // The density is exp(-sum). Excel uses the wrong sign for the digits that the sum does not have.
+        double GetExponential(double sum)
+        {
+            sum = RegisterMath.Subtract(sum, -logarithmOfDeviation, out var error1);
+            sum = RegisterMath.Subtract(sum, -ProbabilityMass.LogSqrt2Pi, out var error2);
+            sum = RegisterMath.Subtract(sum, -logarithm, out var error3);
+            var errors = RegisterMath.Add(RegisterMath.Add(error1, error2), error3);
+            return RegisterMath.Multiply(RegisterMath.Exp(-sum), RegisterMath.Exp(errors));
+        }
     }
 
     private static ScalarValue NegativeBinomialMass(CalcContext ctx, double failures, double successes, double successProbability)
@@ -870,6 +880,9 @@ internal static class Distributions
         if (!TryGetPowerOfRatio(x, alpha, beta, out var power))
             return XLError.NumberInvalid;
 
+        if (power == 0)
+            return 0;
+
         // Excel does not change the sign of a very small number.
         return -RegisterMath.ExpMinusOne(XLMath.IsZeroAsLogical(power) ? power : -power);
     }
@@ -892,7 +905,10 @@ internal static class Distributions
             if (betaPower == 0)
                 return XLError.DivisionByZero;
 
-            return double.IsFinite(factor) ? 0 : XLError.NumberInvalid;
+            if (!double.IsFinite(factor))
+                return XLError.NumberInvalid;
+
+            return 0;
         }
 
         var exponent = RegisterMath.Multiply(RegisterMath.Subtract(alpha, 1), ElementaryMath.Log(x));

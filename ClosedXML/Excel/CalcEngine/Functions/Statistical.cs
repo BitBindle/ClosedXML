@@ -975,7 +975,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue NormInv(CalcContext ctx, double probability, double mean, double standardDeviation)
         {
-            return Distributions.ToResult(NormalDistribution.GetQuantile(probability, mean, standardDeviation));
+            // The result is a sum, and Excel does not change a sum that is less than the smallest normal number.
+            var value = NormalDistribution.GetQuantile(probability, mean, standardDeviation);
+            return double.IsFinite(value) ? value : XLError.NumberInvalid;
         }
 
         private static ScalarValue NormSDist(CalcContext ctx, double z)

@@ -145,7 +145,7 @@ internal static class GammaFunction
         var factor = RegisterMath.Multiply(RegisterMath.Exp(-x), RegisterMath.Sqrt(reciprocal));
         var product = RegisterMath.Multiply(RegisterMath.Multiply(power, factor), power);
 
-        const double sqrtTwoPi = 2.5066282746310002;
+        const double sqrtTwoPi = 2.5066282746310007;
         return RegisterMath.Multiply(
             RegisterMath.Multiply(product, sqrtTwoPi),
             RegisterMath.GetPolynomial(series, reciprocal));

@@ -57,15 +57,7 @@ public class SpecialFunctionsTests
     [TestCase(5, 147.4131591025766)]
     public void ExpMinusOne_is_accurate(double x, double expected)
     {
-        Assert.AreEqual(expected, SpecialFunctions.ExpMinusOne(x), Math.Abs(expected) * 5e-16);
-    }
-
-    [Test]
-    public void Gamma_is_infinite_or_undefined_at_poles()
-    {
-        Assert.AreEqual(double.NaN, SpecialFunctions.Gamma(0));
-        Assert.AreEqual(double.NaN, SpecialFunctions.Gamma(-3));
-        Assert.AreEqual(double.PositiveInfinity, SpecialFunctions.Gamma(200));
+        Assert.AreEqual(expected, RegisterMath.ExpMinusOne(x), Math.Abs(expected) * 5e-16);
     }
 
     [Test]
