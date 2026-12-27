@@ -438,7 +438,7 @@ public class TextRuleTests
 
     // Excel has the names of the formats and of the colors in its language.
     [TestCase("de-DE", "Standard", "-5")]
-    [TestCase("de-DE", "General", "-5")]
+    [TestCase("de-DE", "General", null)]
     [TestCase("de-DE", "0;[Rot]0", "5")]
     [TestCase("de-DE", "0;[Red]0", "5")]
     [TestCase("de-DE", "0;[Farbe5]0", "5")]
@@ -454,6 +454,205 @@ public class TextRuleTests
     {
         var cultureInfo = CultureInfo.GetCultureInfo(culture);
         Assert.AreEqual(expected, TextFormat.TryCreate(format, cultureInfo)?.Format(-5d, cultureInfo, use1904DateSystem: false));
+    }
+
+    // The recorded results of Excel for nine regions in the repository DnaCalc/DnaCalc.
+    [TestCase("en-US", "TEXT(46000.75,\"T.M.JJJJ\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(46000,\"TT.MM.JJJJ\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(46000,\"jj/mm/aaaa\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(1234.5,\"Standard\")", "#VALUE!")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"T.M.JJJJ\")", "#VALUE!")]
+    [TestCase("ja-JP", "TEXT(1234.5,\"General\")", "#VALUE!")]
+    [TestCase("ja-JP", "TEXT(0.00001234,\"General\")", "#VALUE!")]
+    [TestCase("ja-JP", "TEXT(46000,\"TT.MM.JJJJ\")", "#VALUE!")]
+    [TestCase("ja-JP", "TEXT(46000,\"jj/mm/aaaa\")", "#VALUE!")]
+    [TestCase("ja-JP", "TEXT(1234.5,\"Standard\")", "#VALUE!")]
+    [TestCase("de-CH", "TEXT(1234.5,\"#,##0.00\")", "1,234.50")]
+    [TestCase("de-CH", "TEXT(1234.5,\"0,00\")", "12,35")]
+    [TestCase("de-CH", "TEXT(1234567.891,\"# ##0,00\")", "12 345,68")]
+    [TestCase("de-CH", "TEXT(-1234.5,\"$#,##0.00\")", "-$1,234.50")]
+    [TestCase("de-CH", "TEXT(46000.75,\"dd/mm/yyyy hh:mm\")", "#VALUE!")]
+    [TestCase("de-CH", "TEXT(46000.75,\"d mmmm yyyy\")", "d 00 yyyy")]
+    [TestCase("de-CH", "TEXT(46000.75,\"dddd ddd mmm\")", "dddd ddd 00")]
+    [TestCase("de-CH", "TEXT(46000.75,\"T.M.JJJJ\")", "9.12.2025")]
+    [TestCase("de-CH", "TEXT(46000.75,\"yyyy/mm/dd\")", "#VALUE!")]
+    [TestCase("de-CH", "TEXT(46000.75,\"h:mm AM/PM\")", "6:00 PM")]
+    [TestCase("de-CH", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "dddd d 00 yyyy")]
+    [TestCase("de-CH", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "dddd d 00 yyyy")]
+    [TestCase("de-CH", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "dddd d 00 yyyy")]
+    [TestCase("de-CH", "TEXT(46000.75,\"[$-F800]dddd, mmmm dd, yyyy\")", "Dienstag, 9. Dezember 2025")]
+    [TestCase("de-CH", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "18:00:00")]
+    [TestCase("de-CH", "TEXT(46000.75,\"m/d/yyyy\")", "0/d/yyyy")]
+    [TestCase("de-CH", "TEXT(1234.5,\"General\")", "#VALUE!")]
+    [TestCase("de-CH", "TEXT(0.00001234,\"General\")", "#VALUE!")]
+    [TestCase("de-CH", "TEXT(1234567.891,\"#.##0,00\")", "1234567.891,00")]
+    [TestCase("de-CH", "TEXT(1234567.891,\"#,##0.00\")", "1234,567.89")]
+    [TestCase("de-CH", "TEXT(46000,\"TT.MM.JJJJ\")", "09.12.2025")]
+    [TestCase("de-CH", "TEXT(46000,\"jj/mm/aaaa\")", "25/00/Dienstag")]
+    [TestCase("de-CH", "TEXT(1234.5,\"Standard\")", "1234.5")]
+    [TestCase("de-CH", "TEXT(46000,\"mmm\")", "00")]
+    [TestCase("de-CH", "TEXT(46000,\"mmmm\")", "00")]
+    [TestCase("de-CH", "TEXT(46000,\"mmmmm\")", "00")]
+    [TestCase("de-CH", "TEXT(46000,\"ddd\")", "ddd")]
+    [TestCase("de-CH", "TEXT(46000,\"dddd\")", "dddd")]
+    [TestCase("de-CH", "TEXT(46000,\"dd/mmm/yy\")", "#VALUE!")]
+    [TestCase("de-CH", "TEXT(1234.5,\"$#,##0.00;($#,##0.00)\")", "$1,234.50")]
+    [TestCase("de-CH", "TEXT(12345678.9,\"#,##0\")", "12345,679")]
+    [TestCase("de-CH", "TEXT(\"1,5\",\"0.00\")", "1,5")]
+    [TestCase("de-CH", "TEXT(\"3/4/2026\",\"yyyy-mm-dd\")", "yyyy-00-dd")]
+    [TestCase("de-DE", "TEXT(1234.5,\"#,##0.00\")", "1234,5000")]
+    [TestCase("de-DE", "TEXT(1234.5,\"0,00\")", "1234,50")]
+    [TestCase("de-DE", "TEXT(1234567.891,\"# ##0,00\")", "1234 567,89")]
+    [TestCase("de-DE", "TEXT(-1234.5,\"$#,##0.00\")", "-$1234,5000")]
+    [TestCase("de-DE", "TEXT(46000.75,\"dd/mm/yyyy hh:mm\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(46000.75,\"d mmmm yyyy\")", "d 00 yyyy")]
+    [TestCase("de-DE", "TEXT(46000.75,\"dddd ddd mmm\")", "dddd ddd 00")]
+    [TestCase("de-DE", "TEXT(46000.75,\"T.M.JJJJ\")", "9.12.2025")]
+    [TestCase("de-DE", "TEXT(46000.75,\"yyyy/mm/dd\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(46000.75,\"h:mm AM/PM\")", "6:00 PM")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "dddd d 00 yyyy")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "dddd d 00 yyyy")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "dddd d 00 yyyy")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[$-F800]dddd, mmmm dd, yyyy\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "18:00:00")]
+    [TestCase("de-DE", "TEXT(46000.75,\"m/d/yyyy\")", "0/d/yyyy")]
+    [TestCase("de-DE", "TEXT(1234.5,\"General\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(0.00001234,\"General\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(1234567.891,\"#.##0,00\")", "1.234.567,89")]
+    [TestCase("de-DE", "TEXT(1234567.891,\"#,##0.00\")", "1234567,89100")]
+    [TestCase("de-DE", "TEXT(46000,\"TT.MM.JJJJ\")", "09.12.2025")]
+    [TestCase("de-DE", "TEXT(46000,\"jj/mm/aaaa\")", "25/00/Dienstag")]
+    [TestCase("de-DE", "TEXT(1234.5,\"Standard\")", "1234,5")]
+    [TestCase("de-DE", "TEXT(46000,\"mmm\")", "00")]
+    [TestCase("de-DE", "TEXT(46000,\"mmmm\")", "00")]
+    [TestCase("de-DE", "TEXT(46000,\"mmmmm\")", "00")]
+    [TestCase("de-DE", "TEXT(46000,\"ddd\")", "ddd")]
+    [TestCase("de-DE", "TEXT(46000,\"dddd\")", "dddd")]
+    [TestCase("de-DE", "TEXT(46000,\"dd/mmm/yy\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(1234.5,\"$#,##0.00;($#,##0.00)\")", "$1234,5000")]
+    [TestCase("de-DE", "TEXT(12345678.9,\"#,##0\")", "12345678,90")]
+    [TestCase("de-DE", "TEXT(\"1,5\",\"0.00\")", "002")]
+    [TestCase("de-DE", "TEXT(\"3/4/2026\",\"yyyy-mm-dd\")", "yyyy-00-dd")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"#,##0.00\")", "1234,50.00")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"0,00\")", "1234,50")]
+    [TestCase("fr-FR", "TEXT(-1234.5,\"$#,##0.00\")", "-$1234,50.00")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"dd/mm/yyyy hh:mm\")", "#VALUE!")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"d mmmm yyyy\")", "d décembre yyyy")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"T.M.JJJJ\")", "T.12.mardi")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"yyyy/mm/dd\")", "#VALUE!")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"h:mm AM/PM\")", "6:00 PM")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "dddd d December yyyy")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "dddd d Dezember yyyy")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "dddd d décembre yyyy")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"[$-F800]dddd, mmmm dd, yyyy\")", "#VALUE!")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "18:00:00")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"m/d/yyyy\")", "12/d/yyyy")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"General\")", "#VALUE!")]
+    [TestCase("fr-FR", "TEXT(0.00001234,\"General\")", "#VALUE!")]
+    [TestCase("fr-FR", "TEXT(1234567.891,\"#.##0,00\")", "1234.567,89")]
+    [TestCase("fr-FR", "TEXT(1234567.891,\"#,##0.00\")", "1234567,891.00")]
+    [TestCase("fr-FR", "TEXT(46000,\"TT.MM.JJJJ\")", "TT.12.mardi")]
+    [TestCase("fr-FR", "TEXT(46000,\"jj/mm/aaaa\")", "09/12/2025")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"Standard\")", "1234,5")]
+    [TestCase("fr-FR", "TEXT(46000,\"mmmm\")", "décembre")]
+    [TestCase("fr-FR", "TEXT(46000,\"mmmmm\")", "d")]
+    [TestCase("fr-FR", "TEXT(46000,\"ddd\")", "ddd")]
+    [TestCase("fr-FR", "TEXT(46000,\"dddd\")", "dddd")]
+    [TestCase("fr-FR", "TEXT(46000,\"dd/mmm/yy\")", "#VALUE!")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"$#,##0.00;($#,##0.00)\")", "$1234,50.00")]
+    [TestCase("fr-FR", "TEXT(12345678.9,\"#,##0\")", "12345678,90")]
+    [TestCase("fr-FR", "TEXT(\"1,5\",\"0.00\")", "0.02")]
+    [TestCase("fr-FR", "TEXT(\"3/4/2026\",\"yyyy-mm-dd\")", "yyyy-04-dd")]
+    [TestCase("tr-TR", "TEXT(1234.5,\"#,##0.00\")", "1234,5000")]
+    [TestCase("tr-TR", "TEXT(1234.5,\"0,00\")", "1234,50")]
+    [TestCase("tr-TR", "TEXT(1234567.891,\"# ##0,00\")", "1234 567,89")]
+    [TestCase("tr-TR", "TEXT(-1234.5,\"$#,##0.00\")", "-$1234,5000")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"dd/mm/yyyy hh:mm\")", "00/mm/2025 hh:mm")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"d mmmm yyyy\")", "0 mmmm 2025")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"dddd ddd mmm\")", "00 00 mmm")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"T.M.JJJJ\")", "T.M.JJJJ")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"yyyy/mm/dd\")", "2025/mm/00")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"h:mm AM/PM\")", "h:mm ÖS")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "00 0 mmmm 2025")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "00 0 mmmm 2025")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "00 0 mmmm 2025")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "18:00:00")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"m/d/yyyy\")", "#VALUE!")]
+    [TestCase("tr-TR", "TEXT(1234.5,\"General\")", "18190301903r5l")]
+    [TestCase("tr-TR", "TEXT(0.00001234,\"General\")", "0190011900r1l")]
+    [TestCase("tr-TR", "TEXT(1234567.891,\"#.##0,00\")", "1.234.567,89")]
+    [TestCase("tr-TR", "TEXT(1234567.891,\"#,##0.00\")", "1234567,89100")]
+    [TestCase("tr-TR", "TEXT(46000,\"TT.MM.JJJJ\")", "TT.MM.JJJJ")]
+    [TestCase("tr-TR", "TEXT(46000,\"jj/mm/aaaa\")", "#VALUE!")]
+    [TestCase("tr-TR", "TEXT(1234.5,\"Standard\")", "12t5005r0")]
+    [TestCase("tr-TR", "TEXT(46000,\"mmm\")", "mmm")]
+    [TestCase("tr-TR", "TEXT(46000,\"mmmm\")", "mmmm")]
+    [TestCase("tr-TR", "TEXT(46000,\"mmmmm\")", "mmmmm")]
+    [TestCase("tr-TR", "TEXT(46000,\"ddd\")", "00")]
+    [TestCase("tr-TR", "TEXT(46000,\"dddd\")", "00")]
+    [TestCase("tr-TR", "TEXT(46000,\"dd/mmm/yy\")", "00/mmm/25")]
+    [TestCase("tr-TR", "TEXT(1234.5,\"$#,##0.00;($#,##0.00)\")", "$1234,5000")]
+    [TestCase("tr-TR", "TEXT(12345678.9,\"#,##0\")", "12345678,90")]
+    [TestCase("tr-TR", "TEXT(\"1,5\",\"0.00\")", "002")]
+    [TestCase("tr-TR", "TEXT(\"3/4/2026\",\"yyyy-mm-dd\")", "2026-mm-00")]
+    [Issue("359")]
+    public void Format_has_the_letters_and_the_separators_of_the_language(string culture, string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // The letters are from the documentation of Microsoft for the function TEXT.
+    [TestCase("de-CH", "TEXT(0.378472222222222,\"HH:MM\")", "09:05")]
+    [TestCase("de-DE", "TEXT(46000.75,\"TT.MM.JJJJ hh:mm\")", "09.12.2025 18:00")]
+    [TestCase("de-DE", "TEXT(0.5245,\"m\")", "35")]
+    [TestCase("de-DE", "TEXT(0.50347222,\"m\")", "5")]
+    [TestCase("de-DE", "TEXT(0.99999,\"m:ss\")", "59:59")]
+    [TestCase("de-DE", "TEXT(1.5,\"[h]:mm:ss,00\")", "36:00:00,00")]
+    [TestCase("de-DE", "TEXT(2,\"[>1,5]0,0;0\")", "2,0")]
+    [TestCase("pt-BR", "TEXT(45901,\"mmm/aa\")", "set./25")]
+    [TestCase("pt-PT", "TEXT(46332,\"dd/mm/aaaa\")", "06/11/2026")]
+    [TestCase("es-MX", "TEXT(46284,\"dd/mm/aaaa\")", "19/09/2026")]
+    [TestCase("es-ES", "TEXT(46284,\"yyyy\")", "yyyy")]
+    [TestCase("es-CO", "TEXT(46284,\"yyyy\")&TEXT(46284,\"aaaa\")", "20262026")]
+    [TestCase("it-IT", "TEXT(46284,\"gg/mm/aaaa\")", "19/09/2026")]
+    [TestCase("pl-PL", "TEXT(45831,\"d.mm.rrrr\")", "23.06.2025")]
+    [TestCase("cs-CZ", "TEXT(46000,\"dd.mm.rrrr\")", "09.12.2025")]
+    [TestCase("sv-SE", "TEXT(42522,\"\u00C5\u00C5\u00C5\u00C5-MM\")", "2016-06")]
+    [TestCase("nl-NL", "TEXT(46000.75,\"dd-mm-jjjj uu:mm\")", "09-12-2025 18:00")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"p.k.vvvv\")", "9.12.2025")]
+    [TestCase("hu-HU", "TEXT(46000.75,\"\u00E9\u00E9\u00E9\u00E9.hh.nn \u00F3\u00F3:pp\")", "2025.12.09 18:00")]
+    [TestCase("ru-RU", "TEXT(46000.75,\"\u0414\u0414.\u041C\u041C.\u0413\u0413\u0413\u0413 \u0447\u0447:\u043C\u043C\")", "09.12.2025 18:00")]
+    [TestCase("da-DK", "TEXT(9.807,\"0,00\")", "9,81")]
+    [TestCase("nb-NO", "TEXT(46000,\"dd.mm.\u00E5\u00E5\u00E5\u00E5\")", "09.12.2025")]
+    [Issue("359")]
+    public void Format_has_the_documented_letters_of_the_language(string culture, string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // Excel does not know the English letters in these languages.
+    [TestCase("de-DE", "TEXT(-1,\"yyyy/m/d\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(-1.25,\"mm\")", "00")]
+    [TestCase("nl-NL", "TEXT(-1,\"h:mm:ss\")", "-h:00:00")]
+    [Issue("359")]
+    public void Format_of_a_negative_date_has_the_letters_of_the_language(string culture, string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(culture, formula, use1904DateSystem: true));
+    }
+
+    private static string Evaluate(string culture, string formula, bool use1904DateSystem = false)
+    {
+        var current = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        try
+        {
+            using var wb = new XLWorkbook { Use1904DateSystem = use1904DateSystem };
+            return wb.AddWorksheet().Evaluate(formula).ToString(CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = current;
+        }
     }
 
     // Excel has fewer digits for an exponent of 99 or more, and it does not write a very small number.

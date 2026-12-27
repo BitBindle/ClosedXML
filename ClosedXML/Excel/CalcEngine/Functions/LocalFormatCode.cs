@@ -1,0 +1,350 @@
+using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace ClosedXML.Excel.CalcEngine.Functions;
+
+/// <summary>
+/// The format of <c>TEXT</c> as a language writes it. Excel reads the letters and the separators of the language, e.g.
+/// <c>TT.MM.JJJJ</c> and <c>0,00</c> in German. This class writes the format with the English letters and separators.
+/// </summary>
+/// <remarks>
+/// The project DnaCalc has recorded results of Excel for German, French, Turkish, Japanese and English. The letters of the other
+/// languages are from the documentation of Microsoft for <c>TEXT</c>, as this project has them. The file
+/// <c>THIRD-PARTY-NOTICES.md</c> has its license.
+/// </remarks>
+internal sealed class LocalFormatCode
+{
+    /// <summary>
+    /// The mark in <see cref="Letters"/> for a letter that is always the month. The English letter <c>m</c> is the minute beside an
+    /// hour or a second.
+    /// </summary>
+    private const char Month = 'M';
+
+    /// <summary>
+    /// The mark in <see cref="Letters"/> for a letter that is always the minute.
+    /// </summary>
+    private const char Minute = 'N';
+
+    /// <summary>
+    /// The letters of a language and the English letters for them. A lower case letter is also for the upper case letter, if the
+    /// upper case letter is not in the list. The letter <c>a</c> of the year in Spanish, French, Italian and Portuguese is not in
+    /// the list, because <see cref="TextFormat"/> reads it.
+    /// </summary>
+    private static readonly FrozenDictionary<string, (string Local, string English)> Letters = new Dictionary<string, (string, string)>
+    {
+        ["cs"] = ("dmrhs", "dmyhs"),
+        ["da"] = ("dmåts", "dmyhs"),
+        ["de"] = ("tMmjhs", "dmNyhs"),
+        ["es"] = ("dmhs", "dmhs"),
+        ["fi"] = ("pkvthms", "dMyhhNs"),
+        ["fr"] = ("jmhs", "dmhs"),
+        ["hu"] = ("néhópm", "dyMhNs"),
+        ["it"] = ("gmhs", "dmhs"),
+        ["nb"] = ("dmåts", "dmyhs"),
+        ["nl"] = ("dmjus", "dmyhs"),
+        ["nn"] = ("dmåts", "dmyhs"),
+        ["pl"] = ("dmrgs", "dmyhs"),
+        ["pt"] = ("dmhs", "dmhs"),
+        ["ru"] = ("дмгчс", "dmyhs"),
+        ["sv"] = ("dmåths", "dmyhhs"),
+        ["tr"] = ("gaysdn", "dMyhNs"),
+    }.ToFrozenDictionary();
+
+    /// <summary>
+    /// The letters of a language without an entry, e.g. English and Japanese.
+    /// </summary>
+    private static readonly (string Local, string English) EnglishLetters = ("dmyhs", "dmyhs");
+
+    private readonly string _text;
+    private readonly TextFormatNames _names;
+    private readonly (string Local, string English) _letters;
+    private readonly char _decimalSeparator;
+    private readonly char _groupSeparator;
+
+    /// <summary>
+    /// Is the slash between two parts of a date the date separator? If not, Excel writes a slash.
+    /// </summary>
+    private readonly bool _hasDateSlash;
+    private readonly StringBuilder _result;
+    private readonly List<DatePart> _parts = [];
+    private char _placeholder = '\uE000';
+
+    private LocalFormatCode(string text, CultureInfo culture)
+    {
+        _text = text;
+        _names = TextFormatNames.Get(culture);
+        var language = culture.TwoLetterISOLanguageName;
+        var hasLetters = Letters.TryGetValue(language, out _letters);
+
+        // It is not known if the other countries with this language have the letter a or the letter y, so both are valid.
+        if (!hasLetters || (language == "es" && culture.Name is not ("es" or "es-ES" or "es-MX")))
+            _letters = EnglishLetters;
+
+        _decimalSeparator = culture.NumberFormat.NumberDecimalSeparator[0];
+        _groupSeparator = culture.NumberFormat.NumberGroupSeparator is [var separator, ..] ? separator : default;
+        _hasDateSlash = !hasLetters || culture.DateTimeFormat.DateSeparator == "/";
+        _result = new StringBuilder(text.Length + 8);
+    }
+
+    /// <summary>
+    /// Write the format with the English letters and separators.
+    /// </summary>
+    /// <returns>
+    /// The English format and the parts of a date that the library for number formats can't show. It is null if Excel does not
+    /// accept the format.
+    /// </returns>
+    internal static (string Text, IReadOnlyList<DatePart> Parts)? Read(string text, CultureInfo culture)
+    {
+        var code = new LocalFormatCode(text, culture);
+        if (code._letters == EnglishLetters && code._decimalSeparator == '.' && code._groupSeparator == ',' && code._names == TextFormatNames.English)
+            return (text, code._parts);
+
+        for (var start = 0; start < text.Length;)
+        {
+            var end = start;
+            while (end < text.Length && text[end] != ';')
+                end += code.GetTokenLength(text.AsSpan(end));
+
+            if (!code.TryAddSection(text.AsSpan(start, end - start)))
+                return null;
+
+            if (end < text.Length)
+                code._result.Append(';');
+
+            start = end + 1;
+        }
+
+        return (code._result.ToString(), code._parts);
+    }
+
+    private bool TryAddSection(ReadOnlySpan<char> section)
+    {
+        var (isDate, hasSlash) = GetKind(section);
+        var hasPart = false;
+        var hasSecond = false;
+        var hasFraction = false;
+        var firstPart = _parts.Count;
+        var start = _result.Length;
+        var language = "";
+        for (int i = 0, length; i < section.Length; i += length)
+        {
+            length = GetTokenLength(section[i..]);
+            var token = section.Slice(i, length);
+            if (IsGeneral(token))
+            {
+                _result.Append(TextFormatNames.English.General);
+            }
+            else if (token[0] == '[')
+            {
+                if (token.StartsWith("[$"))
+                    language = token.ToString();
+
+                hasPart |= AddBracket(token);
+            }
+            else if (IsSign(token))
+            {
+                _result.Append(token);
+            }
+            else if (GetLetter(token[0]) is { } letter)
+            {
+                hasPart = true;
+                hasSecond |= letter == 's';
+                if (letter is Month or Minute)
+                    AddPart(letter, length);
+                else
+                    _result.Append(letter, length);
+            }
+            else if (token[0] is 'n' or 'N')
+            {
+                // The letter n has no meaning, but Excel does not accept it.
+                return false;
+            }
+            else if (EnglishLetters.Local.Contains(char.ToLowerInvariant(token[0])) || (token[0] == '/' && hasPart && !_hasDateSlash))
+            {
+                AddText(token);
+            }
+            else if (IsSeparator(token[0]))
+            {
+                var rest = section[(i + length)..];
+                if (!isDate)
+                {
+                    AddNumberSeparator(token, section[..i], rest, hasSlash);
+                }
+                else if (token[0] == _decimalSeparator && !hasPart)
+                {
+                    // The decimal separator starts a number, so a date after it is not valid.
+                    return false;
+                }
+                else if (token[0] == _decimalSeparator && hasSecond && rest.StartsWith('0'))
+                {
+                    hasFraction = true;
+                    _result.Append('.', length);
+                }
+                else
+                {
+                    AddText(token);
+                }
+            }
+            else
+            {
+                _result.Append(token);
+            }
+        }
+
+        // Excel shows the long date or the time of the operating system in place of the format.
+        if (language.Equals("[$-F800]", StringComparison.OrdinalIgnoreCase) || language.Equals("[$-F400]", StringComparison.OrdinalIgnoreCase))
+        {
+            _parts.RemoveRange(firstPart, _parts.Count - firstPart);
+            _result.Length = start;
+            _result.Append(section);
+            return true;
+        }
+
+        // The library rounds a time to its last part, so the minute needs the same parts.
+        var time = !hasSecond ? "h:mm" : hasFraction ? "h:mm:ss.000" : "h:mm:ss";
+        for (var i = firstPart; i < _parts.Count; ++i)
+            _parts[i] = _parts[i] with { Format = _parts[i].IsMinute ? time : language + _parts[i].Format };
+
+        return true;
+    }
+
+    /// <summary>
+    /// Has the section a part of a date, and has it a slash?
+    /// </summary>
+    private (bool IsDate, bool HasSlash) GetKind(ReadOnlySpan<char> section)
+    {
+        var isDate = false;
+        var hasSlash = false;
+        for (int i = 0, length; i < section.Length; i += length)
+        {
+            length = GetTokenLength(section[i..]);
+            var token = section.Slice(i, length);
+            hasSlash |= token[0] == '/';
+            if (!IsGeneral(token) && !IsSign(token))
+                isDate |= token[0] == '[' ? GetElapsedLetter(token) is not null : GetLetter(token[0]) is not null || token[0] is 'e' or 'E' or 'b' or 'B' || token is "aaa" or "aaaa";
+        }
+
+        return (isDate, hasSlash);
+    }
+
+    private int GetTokenLength(ReadOnlySpan<char> text)
+    {
+        if (_names.General is { } general && text.StartsWith(general, StringComparison.OrdinalIgnoreCase))
+            return general.Length;
+
+        var length = TextFormat.GetTokenLength(text);
+        return _names.RefusesEnglishGeneral && TextFormat.IsGeneral(text[..length]) ? 1 : length;
+    }
+
+    private bool IsGeneral(ReadOnlySpan<char> token) => token.Equals(_names.General, StringComparison.OrdinalIgnoreCase) || TextFormat.IsGeneral(token);
+
+    /// <summary>
+    /// Has the token the same meaning in each language? It is a text, a character after a sign, <c>AM/PM</c> or an exponent.
+    /// </summary>
+    private static bool IsSign(ReadOnlySpan<char> token)
+    {
+        return token[0] is '"' or '\\' or '_' or '*' || (token.Length > 1 && token[1] is '/' or 'M' or 'm' or '+' or '-' && token[0] != token[1]);
+    }
+
+    private char? GetLetter(char local)
+    {
+        var index = _letters.Local.IndexOf(local);
+        if (index < 0)
+            index = _letters.Local.IndexOf(char.ToLowerInvariant(local));
+
+        return index < 0 ? null : _letters.English[index];
+    }
+
+    /// <summary>
+    /// Get the letter of an elapsed time, e.g. <c>[h]</c>. The English letters are valid in each language.
+    /// </summary>
+    private char? GetElapsedLetter(ReadOnlySpan<char> token)
+    {
+        if (token.Length < 3 || token[^1] != ']' || token[1..^1].IndexOfAnyExcept(token[1]) >= 0)
+            return null;
+
+        return GetLetter(token[1]) switch
+        {
+            'h' => 'h',
+            'm' or Minute => 'm',
+            's' => 's',
+            _ => token[1] is 'h' or 'H' or 'm' or 'M' or 's' or 'S' ? token[1] : null,
+        };
+    }
+
+    /// <summary>
+    /// Add a text in brackets.
+    /// </summary>
+    /// <returns>Is the text an elapsed time?</returns>
+    private bool AddBracket(ReadOnlySpan<char> token)
+    {
+        if (GetElapsedLetter(token) is { } letter)
+        {
+            _result.Append('[').Append(letter, token.Length - 2).Append(']');
+            return true;
+        }
+
+        // The number of a condition has the decimal separator of the language, e.g. [>1,5].
+        if (token.Length > 1 && token[1] is '<' or '>' or '=')
+            _result.Append(token).Replace(_decimalSeparator, '.', _result.Length - token.Length, token.Length);
+        else
+            _result.Append(token);
+
+        return false;
+    }
+
+    private void AddPart(char letter, int length)
+    {
+        while (_text.Contains(_placeholder))
+            _placeholder++;
+
+        // The format of a minute depends on the parts after it.
+        const int maxDigits = 2;
+        var isMinute = letter == Minute;
+        _parts.Add(new DatePart(_placeholder, isMinute, isMinute ? Math.Min(length, maxDigits) : length, new string('m', length)));
+        _result.Append(_placeholder++);
+    }
+
+    private void AddText(ReadOnlySpan<char> token) => _result.Append('"').Append(token).Append('"');
+
+    private bool IsSeparator(char c) => c is '.' or ',' || c == _decimalSeparator || c == _groupSeparator || (IsSpace(c) && IsSpace(_groupSeparator));
+
+    private void AddNumberSeparator(ReadOnlySpan<char> token, ReadOnlySpan<char> before, ReadOnlySpan<char> after, bool isFraction)
+    {
+        if (token[0] == _decimalSeparator)
+        {
+            _result.Append('.', token.Length);
+        }
+        else if (IsSpace(token[0]) && IsSpace(_groupSeparator))
+        {
+            // A space beside a different character is a text. In a fraction, the space is after the whole number.
+            if (!isFraction && before is [.., '#' or '0' or '?'] && after is ['#' or '0' or '?', ..])
+                _result.Append(',');
+            else
+                _result.Append(token);
+        }
+        else if (token[0] == _groupSeparator && (before.IndexOfAny('#', '0', '?') >= 0 || after.IndexOfAny('#', '0', '?') >= 0))
+        {
+            _result.Append(',', token.Length);
+        }
+        else
+        {
+            AddText(token);
+        }
+    }
+
+    private static bool IsSpace(char c) => c is ' ' or '\u00A0' or '\u202F';
+
+    /// <summary>
+    /// A part of a date that the library for number formats can't show. For the library, the letter <c>m</c> beside an hour is
+    /// always the minute, and in other places it is always the month.
+    /// </summary>
+    /// <param name="Placeholder">The character in the format at the place of the part.</param>
+    /// <param name="IsMinute">Is the part the minute? If not, it is the month.</param>
+    /// <param name="Length">The number of letters.</param>
+    /// <param name="Format">The English format that has the part. The minute is after the first colon.</param>
+    internal sealed record DatePart(char Placeholder, bool IsMinute, int Length, string Format);
+}

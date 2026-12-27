@@ -13,6 +13,7 @@ ClosedXML uses these parts of DnaCalc:
 - The lists of smoothing parameters, the initial state and the final state of the exponential smoothing.
 - The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
+- The letters for the parts of a date that `TEXT` accepts in each language.
 - The rules for the arguments of `GETPIVOTDATA`.
 - The sizes of the units of `CONVERT` and the steps of the conversion.
 - The steps of the functions of complex numbers, e.g. `IMSQRT`, and their limits.

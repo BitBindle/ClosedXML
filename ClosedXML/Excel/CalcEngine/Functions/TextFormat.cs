@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using System.Text;
 using ExcelNumberFormat;
@@ -36,6 +38,13 @@ internal sealed class TextFormat
     private readonly bool _isLiteral;
     private readonly bool _showsSignOfSmallNumber;
     private readonly bool _hasSections;
+
+    private bool _showsSystemTime;
+
+    /// <summary>
+    /// The parts of a date that replace a placeholder in the text.
+    /// </summary>
+    private IReadOnlyList<(LocalFormatCode.DatePart Part, NumberFormat Format)> _dateParts = [];
 
     /// <summary>
     /// Has the format only one section, and has this section a fraction?
@@ -84,7 +93,24 @@ internal sealed class TextFormat
         if (_fractionFormat is not null && text.Contains('/'))
             text = ReplaceNumerator(_fractionFormat.Format(number, culture, use1904DateSystem));
 
+        // The time of the operating system. Excel has a usual space where .NET has a narrow one in English.
+        if (_showsSystemTime)
+            text = text.Replace('\u202F', ' ');
+
+        foreach (var (part, format) in _dateParts)
+            text = text.Replace(part.Placeholder.ToString(), FormatDatePart(part, format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
+
         return _literalSlash == default ? text : text.Replace(_literalSlash, '/');
+    }
+
+    private string FormatDatePart(LocalFormatCode.DatePart part, NumberFormat format, double number, CultureInfo culture, bool use1904DateSystem)
+    {
+        if (!part.IsMinute)
+            return format.Format(number, culture, use1904DateSystem, _resolver);
+
+        var time = format.Format(number, CultureInfo.InvariantCulture, use1904DateSystem);
+        var minute = time.AsSpan(time.IndexOf(':') + 1, 2);
+        return (part.Length == 1 ? minute.TrimStart('0') is { IsEmpty: false } digits ? digits : "0" : minute).ToString();
     }
 
     /// <summary>
@@ -216,6 +242,10 @@ internal sealed class TextFormat
     /// <returns>The format, or null if Excel does not accept the text.</returns>
     internal static TextFormat? TryCreate(string text, CultureInfo culture)
     {
+        if (LocalFormatCode.Read(text, culture) is not var (code, dateParts))
+            return null;
+
+        text = code;
         var isFormatDate = false;
         var hasSections = false;
         var hasFraction = false;
@@ -230,14 +260,6 @@ internal sealed class TextFormat
         for (var i = 0; i < text.Length;)
         {
             var rest = text.AsSpan(i);
-            if (names.General is { } general && rest.StartsWith(general, StringComparison.OrdinalIgnoreCase))
-            {
-                section.Add(TextFormatNames.English.General);
-                result.Append(TextFormatNames.English.General);
-                i += general.Length;
-                continue;
-            }
-
             var length = GetTokenLength(rest);
             var token = ToAscii(rest[..length]);
             switch (token[0])
@@ -306,6 +328,9 @@ internal sealed class TextFormat
                     break;
 
                 case >= '\u0080':
+                    foreach (var part in dateParts)
+                        section.HasDate |= part.Placeholder == token[0];
+
                     result.Append('"').Append(token).Append('"');
                     break;
 
@@ -338,6 +363,10 @@ internal sealed class TextFormat
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
         var formatText = result.ToString();
         var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, hasSections, showsSignOfSmallNumber);
+        format._showsSystemTime = text.Contains("[$-F400]", StringComparison.OrdinalIgnoreCase);
+        if (dateParts.Count > 0)
+            format._dateParts = [.. dateParts.Select(part => (part, new NumberFormat(part.Format)))];
+
         format._isFraction = !hasSections && !format.IsDate && section.HasOneSlash;
         format._hasFixedDenominator = hasFixedDenominator;
         if (format._isFraction)
@@ -426,7 +455,10 @@ internal sealed class TextFormat
             result.Append("\"\"");
     }
 
-    private static int GetTokenLength(ReadOnlySpan<char> text)
+    /// <summary>
+    /// Get the length of the first token of a format. The tokens are the same in each language.
+    /// </summary>
+    internal static int GetTokenLength(ReadOnlySpan<char> text)
     {
         switch (text[0])
         {
@@ -456,7 +488,7 @@ internal sealed class TextFormat
         return text[0] is ';' or '/' ? 1 : end < 0 ? text.Length : end;
     }
 
-    private static bool IsGeneral(ReadOnlySpan<char> token) => token.Equals("General", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsGeneral(ReadOnlySpan<char> token) => token.Equals("General", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsRepeated(ReadOnlySpan<char> token) => token.IndexOfAnyExcept(token[0]) < 0;
 
@@ -510,8 +542,22 @@ internal sealed class TextFormat
         private bool _hasDigit;
         private int _slashes;
         private bool _hasText;
+        private bool _hasNumberBeforeDate;
+        private bool _hasDate;
 
-        internal bool HasDate { get; set; }
+        /// <summary>
+        /// Has the section a part of a date or of a time? A decimal point or a slash before the first part makes the section a number,
+        /// so a date after it is not valid, e.g. in <c>jj/mm</c>.
+        /// </summary>
+        internal bool HasDate
+        {
+            readonly get => _hasDate;
+            set
+            {
+                _hasNumberBeforeDate |= value && !_hasDate && !HasElapsedTime && (_hasDecimalPoint || _slashes > 0);
+                _hasDate = value;
+            }
+        }
 
         /// <summary>
         /// Has the section the language of Japan, e.g. <c>[$-411]</c>?
@@ -533,7 +579,7 @@ internal sealed class TextFormat
         /// <summary>
         /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a text has no date and no digit.
         /// </summary>
-        internal readonly bool IsValid => !(_hasText && (HasDate || _hasDigit)) &&
+        internal readonly bool IsValid => !_hasNumberBeforeDate && !(_hasText && (HasDate || _hasDigit)) &&
             (HasDate || HasElapsedTime || (!_hasOtherSlash && !(_hasFraction && _hasDecimalPoint))) && _decimalPlaces <= MaxDecimalPlaces;
 
         internal void Add(ReadOnlySpan<char> token)

@@ -489,11 +489,21 @@ The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a lon
 The number format of ``TEXT`` has these rules:
 
 * A character outside of ASCII and a letter without a meaning are a part of the text, e.g. ``TEXT(123,"0円")``.
-* The names of the colors and the name ``General`` can be in English or in the language of the culture, e.g.
-  ``[Rot]`` in the culture ``de-DE``.
+* The letters of a date are the letters of the language of the culture. In the culture ``de-DE``, write
+  ``TEXT(A1,"TT.MM.JJJJ")``. There, ``TEXT(A1,"yyyy")`` gives the text ``yyyy``, because ``y`` is not a letter of a date in
+  German. Excel does the same with the region of Windows.
+* These languages have their own letters: Czech, Danish, Dutch, Finnish, French, German, Hungarian, Italian, Norwegian,
+  Polish, Portuguese, Russian, Spanish, Swedish and Turkish. The other languages use the English letters.
+* The decimal separator and the group separator are also those of the culture. With ``1234.5`` in ``A1`` and the culture
+  ``de-DE``, ``TEXT(A1,"#.##0,00")`` gives ``1.234,50``, and ``TEXT(A1,"#,##0.00")`` gives ``1234,5000``.
+* For the same result in each culture, set the culture of the calculation, e.g.
+  ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
+* The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.
+  The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German, Japanese and Turkish.
 * The function does not write the fill character after ``*``.
 * These formats give ``#VALUE!``: the letter ``n`` without quotes, an unknown name in brackets, more than 127 decimal
   places, a slash without digits or a part of a date, and a fraction with a decimal point.
+* A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
   has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.
