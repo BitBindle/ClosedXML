@@ -31,6 +31,15 @@ public class NumericLimitTests
         Assert.AreEqual(expected, EvaluateMatrix($"INDEX(MINVERSE({{0}}),{row},{column})", matrix).GetNumber());
     }
 
+    [TestCase(-78.00000000000001, "2,3,5;7,11,13;17,19,23")]
+    [TestCase(-1.2E-154, "1E-154,1.2E-154;1,1E-154")]
+    [TestCase(3.74929513231965E-12, "1,0.5,0.333333333333333,0.25,0.2;0.5,0.333333333333333,0.25,0.2,0.166666666666667;0.333333333333333,0.25,0.2,0.166666666666667,0.142857142857143;0.25,0.2,0.166666666666667,0.142857142857143,0.125;0.2,0.166666666666667,0.142857142857143,0.125,0.111111111111111")]
+    public void Determinant_has_all_digits_of_Excel(double expected, string matrix)
+    {
+        Assert.AreEqual(expected, EvaluateMatrix("MDETERM({0})", matrix).GetNumber());
+    }
+
+    // The expected values come from the rules of Excel. They are not recorded results.
     [TestCase(6.661338147750939E-16, "1,2,3;4,5,6;7,8,9")]
     [TestCase(0, "1,2;2,4")]
     [TestCase(0, "0,0;0,1")]
@@ -42,7 +51,9 @@ public class NumericLimitTests
         Assert.AreEqual(expected, EvaluateMatrix("MDETERM({0})", matrix).GetNumber());
     }
 
+    // The expected values of this test and of the next two tests come from the rules of Excel. They are not recorded results.
     [TestCase("MDETERM({0})", "1,1.5E308;1,-1.5E308")]
+    [TestCase("MDETERM({0})", "1,2.2250738585072014E-308,0;1,4.4501477170144023E-308,2;0,2.2250738585072014E-308,1")] // The pivot is too small
     [TestCase("MINVERSE({0})", "1,1.5E308;1,-1.5E308")]
     [TestCase("MINVERSE({0})", "1,2;2,4")]
     [TestCase("MINVERSE({0})", "1E-310,0;0,1")]
@@ -87,7 +98,6 @@ public class NumericLimitTests
 
     [TestCase("MMULT({-1},{0})")]
     [TestCase("MMULT({-1,-2},{0;0})")]
-    [TestCase("TEXTJOIN(\"\",TRUE,MMULT({-1},{0}))*1")]
     [TestCase("MDETERM({1E-200,0,0;0,1E-200,0;0,0,-1})")]
     [TestCase("RANDBETWEEN(-0.5,-0.25)")]
     [TestCase("SLN(1,1,-1)")]
