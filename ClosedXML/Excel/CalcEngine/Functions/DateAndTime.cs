@@ -705,7 +705,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             var serialDate = workday - ctx.DateSystemOffset;
-            if (workday < 0 || serialDate >= ctx.DateSystemUpperLimit)
+            if (serialDate < 0 || serialDate >= ctx.DateSystemUpperLimit)
                 return XLError.NumberInvalid;
 
             return serialDate;

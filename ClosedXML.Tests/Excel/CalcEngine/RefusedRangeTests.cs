@@ -48,7 +48,8 @@ public class RefusedRangeTests
         {
             foreach (var range in new[] { "$A$1:$A$3", "Jan:Mar!$A$1" })
             {
-                var arguments = Enumerable.Range(0, parameters).Select(i => i == position ? range : "1");
+                // Some functions check that the second date is later before they read the next argument.
+                var arguments = Enumerable.Range(0, parameters).Select(i => i == position ? range : i == 1 ? "2" : "1");
                 var formula = $"{function}({string.Join(",", arguments)})";
                 Assert.AreEqual(XLError.IncompatibleValue, Calculate(wb, formula), formula);
                 Assert.AreEqual(XLError.IncompatibleValue, CalculateDynamic(wb, formula), formula);
