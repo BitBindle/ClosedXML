@@ -1301,10 +1301,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Adapt a function that looks for a value in a table. The third parameter of <paramref name="f"/> is <c>null</c>, if
-        /// the number of the row or column of the result is a cell with an error.
+        /// Adapt a function that looks for a value in a table. The third parameter of <paramref name="f"/> has the numbers of
+        /// the rows or columns of the result. It is a number, a reference or an array.
         /// </summary>
-        public static CalcEngineFunction AdaptLookupInTable(Func<CalcContext, ScalarValue, AnyValue, double?, bool, AnyValue> f)
+        public static CalcEngineFunction AdaptLookupInTable(Func<CalcContext, ScalarValue, AnyValue, AnyValue, bool, AnyValue> f)
         {
             return (ctx, args) =>
             {
@@ -1315,15 +1315,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (args[1].IsError)
                     return args[1];
 
-                var isNumber = ToNumber(args[2], ctx).TryPickT0(out var number, out error);
-                if (!isNumber && !IsCellWithError(args[2], ctx))
-                    return error;
+                // The function converts a cell or an array only if it finds the value.
+                var index = args[2];
+                if (index.TryPickScalar(out var scalar, out _))
+                {
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out error))
+                        return error;
+
+                    index = number;
+                }
 
                 var isApproximate = true;
                 if (args.Length >= 4 && !CoerceToLogical(args[3], ctx).TryPickT0(out isApproximate, out error))
                     return error;
 
-                return f(ctx, lookupValue, args[1], isNumber ? number : null, isApproximate);
+                return f(ctx, lookupValue, args[1], index, isApproximate);
             };
         }
 

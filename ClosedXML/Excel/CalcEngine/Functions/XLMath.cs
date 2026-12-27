@@ -265,8 +265,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </remarks>
         internal static OneOf<double, XLError> Pow(double value, double power)
         {
-            if (value == 0 && power <= 0)
-                return power == 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
+            // The exponent 0 also has no result for a very small positive number.
+            if (power == 0)
+                return IsZeroAsLogical(value) ? XLError.NumberInvalid : 1;
+
+            if (value == 0 && power < 0)
+                return XLError.DivisionByZero;
 
             // Excel uses the exponent of 10 as a signed number of 32 bits, so POWER(10,4294967068) is 1E-228.
             var size = Math.Abs(power);

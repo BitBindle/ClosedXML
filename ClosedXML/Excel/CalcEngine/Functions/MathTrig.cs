@@ -339,8 +339,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue CeilingMath(double number, double significance, double mode)
         {
-            if (significance == 0)
+            if (number == 0 || significance == 0)
                 return 0;
+
+            if (double.IsSubnormal(significance))
+                return XLError.DivisionByZero;
 
             significance = Math.Abs(significance);
             var quotient = CountSteps(number, significance);
@@ -543,6 +546,9 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (significance == 0)
                 return 0d;
+
+            if (double.IsSubnormal(significance))
+                return XLError.DivisionByZero;
 
             significance = Math.Abs(significance);
             var quotient = CountSteps(number, significance);

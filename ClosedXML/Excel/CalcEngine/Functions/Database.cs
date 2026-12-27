@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel.CalcEngine.Functions
 {
@@ -25,10 +26,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             RegisterDatabaseFunction("DMAX", Adapt(Statistical.Max)); // Returns the maximum value from selected database entries
             RegisterDatabaseFunction("DMIN", Adapt(Statistical.Min)); // Returns the minimum value from selected database entries
             RegisterDatabaseFunction("DPRODUCT", Adapt(MathTrig.Product)); // Multiplies the values in a particular field of records that match the criteria in a database
-            RegisterDatabaseFunction("DSTDEV", Adapt(Statistical.StDev)); // Estimates the standard deviation based on a sample of selected database entries
+            RegisterDatabaseFunction("DSTDEV", AdaptSample(Statistical.StDev)); // Estimates the standard deviation based on a sample of selected database entries
             RegisterDatabaseFunction("DSTDEVP", Adapt(Statistical.StDevP)); // Calculates the standard deviation based on the entire population of selected database entries
             RegisterDatabaseFunction("DSUM", Adapt(MathTrig.SumExact)); // Adds the numbers in the field column of records in the database that match the criteria
-            RegisterDatabaseFunction("DVAR", Adapt(Statistical.Var)); // Estimates variance based on a sample from selected database entries
+            RegisterDatabaseFunction("DVAR", AdaptSample(Statistical.Var)); // Estimates variance based on a sample from selected database entries
             RegisterDatabaseFunction("DVARP", Adapt(Statistical.VarP)); // Calculates variance based on the entire population of selected database entries
 
             void RegisterDatabaseFunction(string name, CalcEngineFunction function)
@@ -55,6 +56,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 return aggregate(ctx, args, new TallyValues(values));
             };
+        }
+
+        /// <summary>
+        /// Create a database function for a sample. One number is not a sample, so the result is <c>#DIV/0!</c>, also if the
+        /// square of the number is too large. <c>VAR</c> and <c>STDEV</c> return <c>#NUM!</c> for such a number.
+        /// </summary>
+        private static CalcEngineFunction AdaptSample(Aggregate aggregate)
+        {
+            return Adapt((ctx, args, tally) =>
+            {
+                var result = aggregate(ctx, args, tally);
+                return result.TryPickError(out var error) && error == XLError.NumberInvalid && tally is TallyValues { HasOneNumber: true }
+                    ? XLError.DivisionByZero
+                    : result;
+            });
         }
 
         private static AnyValue Count(CalcContext ctx, Span<AnyValue> args, Func<ScalarValue, bool> isCounted)
@@ -268,6 +284,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 _values = values;
             }
+
+            internal bool HasOneNumber => _values.Count(static value => value.IsNumber) == 1;
 
             public OneOf<T, XLError> Tally<T>(CalcContext ctx, Span<AnyValue> args, T initialState)
                 where T : ITallyState<T>

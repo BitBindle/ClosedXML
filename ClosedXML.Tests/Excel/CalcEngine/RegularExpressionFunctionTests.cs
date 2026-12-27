@@ -110,7 +110,9 @@ public class RegularExpressionFunctionTests
     [TestCase("\\a\\e\\f\\n\\r\\t\\cA", "\a\u001B\f\n\r\t\u0001", "x", "x")]
     [TestCase("\\Q.*\\E.", ".*ab", "x", "xb")]
     [TestCase("\\Q.*", ".*ab", "x", "xab")]
-    [TestCase("a{,2}|b{|}", "a{,2}b{}", "x", "xxx")] // PCRE2 reads the braces as characters
+    [TestCase("a{,}|b{|}", "a{,}b{}", "x", "xxx")] // PCRE2 reads the braces as characters
+    [TestCase("a{,2}b", "aaab", "x", "ax")]
+    [TestCase("a{ 1 ,\t2 }b", "aaab", "x", "ax")]
     [TestCase("a\\x", "a\0", "x", "x")]
     // Classes
     [TestCase("[]a]+", "a]b", "x", "xb")]

@@ -127,6 +127,20 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set <see cref="FunctionDefinition.WholeArrayParameter"/> for functions.
+        /// </summary>
+        public void KeepWholeArray(int parameter, params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].WholeArrayParameter = parameter;
+        }
+
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.IntersectedRangeParameter"/> for a function.
+        /// </summary>
+        public void IntersectRange(int parameter, string functionName) => _func[functionName].IntersectedRangeParameter = parameter;
+
+        /// <summary>
         /// Set <see cref="FunctionDefinition.SheetRangeError"/> for functions.
         /// </summary>
         public void RefuseSheetRanges(XLError error, params ReadOnlySpan<string> functionNames)

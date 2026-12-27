@@ -929,8 +929,8 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// A blank argument, a single cell without a number, a union and a range of sheets are errors. All other values that
-        /// are not numbers have no effect.
+        /// A blank argument, a single blank cell, a union and a range of sheets are errors. All other values that are not
+        /// numbers have no effect.
         /// </summary>
         private static XLError? GetModeArgumentError(CalcContext ctx, in AnyValue arg)
         {
@@ -943,10 +943,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (reference.Areas.Count > 1)
                 return reference.AreasError;
 
-            if (!reference.TryGetSingleCellValue(out var cellValue, ctx) || cellValue.IsNumber)
+            if (!reference.TryGetSingleCellValue(out var cellValue, ctx))
                 return null;
 
-            return cellValue.TryPickError(out var cellError) ? cellError : XLError.IncompatibleValue;
+            return cellValue.TryPickError(out var cellError) ? cellError : cellValue.IsBlank ? XLError.IncompatibleValue : null;
         }
 
         private static OneOf<List<double>, XLError> GetModes(List<double> numbers)
