@@ -47,3 +47,7 @@ It is also possible to rearrange the order of the worksheets in the workbook. Th
 
    // The end result will be Sheet2, Sheet3, Sheet1, Sheet4
    wb.Worksheet("Sheet1").Position = 3;
+
+A 3D reference, e.g. ``=SUM(First:Last!A1)``, uses all sheets from ``First`` to ``Last``. If one of these two sheets moves to
+the other side of the second one, the reference loses it. The next sheet between them replaces it, as in Excel. Other moves
+do not change the ends of the reference.

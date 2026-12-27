@@ -340,6 +340,11 @@ namespace ClosedXML.Excel
             ChangeFormulas(visitor);
         }
 
+        void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor)
+        {
+            ChangeFormulas(visitor);
+        }
+
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             foreach (var dataValidation in _dataValidations)

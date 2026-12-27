@@ -1492,6 +1492,11 @@ namespace ClosedXML.Excel.CalcEngine
             // The method OnDeletingSheet already makes all formulas dirty.
         }
 
+        void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor)
+        {
+            // The method OnMovedSheet already makes all formulas dirty.
+        }
+
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             // The table already calls OnTableChanged for each change of its fields, and OnTableRenamed for its new name.

@@ -1721,6 +1721,21 @@ internal class XLPivotTableChangeTests
         Assert.Throws<InvalidReferenceException>(() => pt.PivotCache.Refresh());
     }
 
+    [TestCase(false, "New")]
+    [TestCase(true, "Source")]
+    public void Source_with_a_defined_name_of_the_workbook_gets_its_new_name(bool isSheetName, string expected)
+    {
+        using var wb = CreateWorkbook(out var pt);
+        wb.DefinedNames.Add("Source", "Data!$A$1:$E$5");
+        wb.Worksheet("Data").DefinedNames.Add("Source", "Data!$A$1");
+        ((XLPivotCache)pt.PivotCache).Source = new XLPivotSourceReference("Source");
+
+        var names = isSheetName ? wb.Worksheet("Data").DefinedNames : wb.DefinedNames;
+        names.DefinedName("Source").Name = "New";
+
+        Assert.AreEqual(expected, GetSource(pt));
+    }
+
     [TestCase("A1:E1048576", true)]
     [TestCase("A1:XFD4", false)]
     public void Source_of_entire_lines_stays_the_same_after_a_shift_of_these_lines(string source, bool isColumns)

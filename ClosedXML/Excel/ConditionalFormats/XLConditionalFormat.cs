@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Parser;
 using X14 = DocumentFormat.OpenXml.Office2010.Excel;
@@ -325,11 +326,13 @@ namespace ClosedXML.Excel
         /// <inheritdoc/>
         public void ModifyFormulas(string sheetName, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> refMod)
         {
-            ChangeFormulas(formula => new XLFormula(FormulaConverter.ModifyA1(formula.Value, sheetName, origin.Row, origin.Column, refMod)) { IsFormula = true });
+            ChangeFormulas(formula => SheetRangeEndVisitor.CanChange(refMod, formula.Value)
+                ? new XLFormula(FormulaConverter.ModifyA1(formula.Value, sheetName, origin.Row, origin.Column, refMod)) { IsFormula = true }
+                : formula);
         }
 
         /// <summary>
-        /// Change the structured references to the new names.
+        /// Change the structured references and the defined names to the new names.
         /// </summary>
         internal void RenameReferences(XLReferenceRename rename, XLWorksheet sheet, Point origin)
         {

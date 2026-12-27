@@ -120,6 +120,10 @@ reference:
    name.RefersTo = "Sheet1!$B$2";
    var second = ws.Cell("A1").Value;  // B2+1
 
+A new text in ``IXLDefinedName.Name`` changes the text of each formula that uses the
+name, e.g. ``Cost+1`` to ``Price+1``. A name in a text does not change, e.g. in
+``INDIRECT("Cost")``.
+
 A sheet-scoped name hides the workbook-scoped name with the same text in its
 sheet. So a change of a sheet-scoped name marks only the formulas that look for
 the name in this sheet.

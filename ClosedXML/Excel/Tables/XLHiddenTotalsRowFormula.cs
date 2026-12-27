@@ -55,12 +55,12 @@ namespace ClosedXML.Excel
         internal void Shift(XLCellShift shift) => Modify(shift.CreateVisitor());
 
         /// <summary>
-        /// Change the references after a rename of a sheet or a table, or after a delete of a sheet.
+        /// Change the references after a rename, a move or a delete of a sheet, or after a new name of a copied table.
         /// </summary>
         internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor) => Modify(visitor);
 
         /// <summary>
-        /// Change the structured references to the new names.
+        /// Change the names of the tables, of the fields and of the defined names.
         /// </summary>
         internal void RenameReferences(XLReferenceRename rename) => _text = rename.Rename(_text, _table);
 
@@ -105,7 +105,8 @@ namespace ClosedXML.Excel
         // The text is an A1 formula, thus its references do not need the position of the cell.
         private void Modify(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
-            _text = XLCellFormula.ShiftText(_text, _table.Worksheet.Name, new Point(1, 1), visitor);
+            if (SheetRangeEndVisitor.CanChange(visitor, _text))
+                _text = XLCellFormula.ShiftText(_text, _table.Worksheet.Name, new Point(1, 1), visitor);
         }
 
         private sealed class TableNameVisitor(string tableName) : ColumnReferenceVisitor
