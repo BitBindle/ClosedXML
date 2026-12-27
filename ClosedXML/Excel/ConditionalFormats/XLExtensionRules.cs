@@ -22,8 +22,8 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     internal HashSet<string> LoadedIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The rules of the pivot tables. A change of the workbook changes their formulas, but a shift, a copy or a clear of cells
-    /// does not change their areas.
+    /// The rules of the pivot tables. A change of the workbook changes their formulas. Their areas move only with their pivot
+    /// table, and a copy or a clear of cells does not change them.
     /// </summary>
     internal List<XLConditionalFormat> PivotTableFormats { get; } = [];
 
