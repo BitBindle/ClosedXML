@@ -13,7 +13,7 @@ namespace ClosedXML.Excel
     /// can also swap their names. Each reference stays at its column. If a reference cannot have the new name, or if the table
     /// loses the field, the reference becomes <c>#REF!</c>. A different field can get the old name later.
     /// </summary>
-    internal sealed class XLFieldRename : XLReferenceRename
+    internal sealed class XLFieldRename : XLStructuredReferenceRename
     {
         private readonly XLTable _table;
 

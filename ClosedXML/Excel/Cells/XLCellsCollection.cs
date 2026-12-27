@@ -590,13 +590,17 @@ namespace ClosedXML.Excel
             ChangeFormulas((formula, origin) => formula.RenameSheet(origin, oldSheetName, newSheetName));
         }
 
-        void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
+        void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor) => ChangeSheet(visitor);
+
+        void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor) => ChangeSheet(visitor);
+
+        private void ChangeSheet(SheetRangeEndVisitor visitor)
         {
             // Most formulas do not use the sheet, so do not parse them.
             ChangeFormulas((formula, origin) =>
             {
                 if (visitor.CanChange(formula.A1))
-                    formula.DeleteSheet(origin, _ws.Name, visitor);
+                    formula.ChangeSheet(origin, _ws.Name, visitor);
             });
         }
 

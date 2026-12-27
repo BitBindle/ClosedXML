@@ -265,6 +265,18 @@ namespace ClosedXML.Excel
                 if (value > Workbook.WorksheetsInternal.Count + Workbook.UnsupportedSheets.Count + 1)
                     throw new ArgumentOutOfRangeException(nameof(value), "Index must be equal or less than the number of worksheets + 1.");
 
+                if (value == _position)
+                    return;
+
+                // The workbook does not have the deleted sheet, so the other sheets and the formulas do not change.
+                if (IsDeleted)
+                {
+                    _position = value;
+                    return;
+                }
+
+                // The visitor needs the old order of the sheets.
+                var visitor = new MovedSheetVisitor(this, value);
                 if (value < _position)
                 {
                     Workbook.WorksheetsInternal
@@ -285,10 +297,9 @@ namespace ClosedXML.Excel
                         .ForEach(w => w.Position -= 1);
                 }
 
-                var moved = _position != value;
                 _position = value;
-                if (moved)
-                    Workbook.NotifyWorksheetMoved(this);
+                Workbook.WorksheetsInternal.OnSheetMoved(visitor);
+                Workbook.NotifyWorksheetMoved(this);
             }
         }
 
