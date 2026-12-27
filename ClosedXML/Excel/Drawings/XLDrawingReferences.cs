@@ -189,17 +189,34 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
 
     void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
     {
-        Add(new Change(visitor.DeletedSheetName)
+        Add(new Change(visitor.ChangedSheetName)
         {
-            DeletedSheet = visitor,
+            ChangedSheet = visitor,
             UpdateFormula = (formula, sheetName) => FormulaConverter.ModifyA1(formula, sheetName, 1, 1, visitor),
-            UpdatePivotSource = source => source.IsOnSheet(visitor.DeletedSheetName) ? null : source
+            UpdatePivotSource = source => source.IsOnSheet(visitor.ChangedSheetName) ? null : source
+        });
+    }
+
+    void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor)
+    {
+        Add(new Change(visitor.ChangedSheetName)
+        {
+            ChangedSheet = visitor,
+            UpdateFormula = (formula, sheetName) => FormulaConverter.ModifyA1(formula, sheetName, 1, 1, visitor)
         });
     }
 
     void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
     {
         // Excel writes the area of the cells in a chart. A structured reference in the link of a shape or a control stays the same.
+        if (rename is XLNameRename nameRename)
+        {
+            Add(new Change(string.Empty)
+            {
+                NameRename = nameRename,
+                UpdateFormula = nameRename.Rename
+            });
+        }
     }
 
     void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
@@ -312,9 +329,14 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
         internal string? NewSheetName { get; init; }
 
         /// <summary>
-        /// The visitor of the deleted sheet, if the change is a delete of the sheet.
+        /// The visitor of the sheet, if the change is a delete or a move of the sheet.
         /// </summary>
-        internal DeletedSheetVisitor? DeletedSheet { get; init; }
+        internal SheetRangeEndVisitor? ChangedSheet { get; init; }
+
+        /// <summary>
+        /// The new name of a defined name, if the change is this rename. Then the change has no name of a sheet.
+        /// </summary>
+        internal XLNameRename? NameRename { get; init; }
 
         /// <summary>
         /// A function with the formula and the name of its sheet before the change.
@@ -328,8 +350,12 @@ internal sealed partial class XLDrawingReferences : ISheetListener, IWorkbookLis
 
         internal bool IsUsedBy(FormulaReferences references, string formulaSheetName)
         {
-            if (DeletedSheet is not null)
-                return DeletedSheet.IsUsedBy(references);
+            // The rename does the check of the formula.
+            if (NameRename is not null)
+                return true;
+
+            if (ChangedSheet is not null)
+                return ChangedSheet.IsUsedBy(references);
 
             if (references.ContainsSheet(SheetName))
                 return true;

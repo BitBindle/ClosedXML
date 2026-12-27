@@ -66,7 +66,10 @@ namespace ClosedXML.Excel
             return copy;
         }
 
-        internal void OnTableRenamed(string oldName, string newName)
+        /// <summary>
+        /// Call after a rename of a table, or of a defined name with the scope of the workbook.
+        /// </summary>
+        internal void OnSourceRenamed(string oldName, string newName)
         {
             foreach (var cache in _caches)
             {
@@ -103,9 +106,16 @@ namespace ClosedXML.Excel
             // A cache can stay without its source, because it has a copy of the data.
         }
 
+        void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor)
+        {
+            // The source of a cache is not a 3D reference.
+        }
+
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
-            // A cache keeps its copy of the names until the next refresh.
+            // A cache keeps its copy of the names of the fields until the next refresh.
+            if (rename is XLNameRename { IsInWorkbookScope: true } nameRename)
+                OnSourceRenamed(nameRename.OldName, nameRename.NewName);
         }
 
         #endregion
