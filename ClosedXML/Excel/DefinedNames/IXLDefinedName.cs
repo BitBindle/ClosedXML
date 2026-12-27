@@ -40,7 +40,7 @@ namespace ClosedXML.Excel
         bool IsValid { get; }
 
         /// <summary>
-        /// Gets or sets the name of the range.
+        /// Gets or sets the name of the range. The formulas that use the old name get the new one, as in Excel.
         /// </summary>
         /// <value>
         /// The name of the range.

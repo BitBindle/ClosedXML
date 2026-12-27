@@ -388,12 +388,12 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the references to a deleted sheet, see <see cref="DeletedSheetVisitor"/>.
+        /// Change the references to a deleted or moved sheet, see <see cref="DeletedSheetVisitor"/> and <see cref="MovedSheetVisitor"/>.
         /// </summary>
         /// <param name="origin">The cell of the formula, or the first cell of an array formula.</param>
         /// <param name="sheetName">The name of the sheet of the formula.</param>
-        /// <param name="visitor">The visitor for the deleted sheet.</param>
-        internal void DeleteSheet(Point origin, string sheetName, DeletedSheetVisitor visitor)
+        /// <param name="visitor">The visitor for the changed sheet.</param>
+        internal void ChangeSheet(Point origin, string sheetName, SheetRangeEndVisitor visitor)
         {
             // The input cells of a data table are always in the sheet of the data table.
             if (Type == FormulaType.DataTable)

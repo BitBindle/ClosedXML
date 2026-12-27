@@ -524,8 +524,13 @@ namespace ClosedXML.Excel
                     _sparklines[location] = null;
             }
 
-            if (_dateRange is { } dateRange && XLHelper.SheetNameEquals(dateRange.Worksheet.Name, visitor.DeletedSheetName))
+            if (_dateRange is { } dateRange && XLHelper.SheetNameEquals(dateRange.Worksheet.Name, visitor.ChangedSheetName))
                 _dateRange = null;
+        }
+
+        void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor)
+        {
+            // The source of a sparkline is not a 3D reference.
         }
 
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
@@ -533,7 +538,7 @@ namespace ClosedXML.Excel
             foreach (var (location, sourceData) in _sparklines.ToList())
             {
                 if (sourceData is { } formula)
-                    _sparklines[location] = new SparklineFormula(rename.Rename(formula.Text));
+                    _sparklines[location] = new SparklineFormula(rename.Rename(formula.Text, _worksheet));
             }
         }
 

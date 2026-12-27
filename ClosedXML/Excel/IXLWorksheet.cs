@@ -37,6 +37,9 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Gets or sets the position of the sheet.
         /// <para>When setting the Position all other sheets' positions are shifted accordingly.</para>
+        /// <para>A 3D reference, e.g. <c>SUM(First:Last!A1)</c>, uses the sheets between its first and its last sheet. If one of these
+        /// two sheets moves to the other side of the second one, the reference loses it. The next sheet between them replaces it, as
+        /// in Excel. Other moves do not change the text of the reference.</para>
         /// </summary>
         Int32 Position { get; set; }
 

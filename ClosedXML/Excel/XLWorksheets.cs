@@ -256,6 +256,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Change the 3D references of all formulas in the workbook after a move of a sheet.
+        /// </summary>
+        internal void OnSheetMoved(MovedSheetVisitor visitor)
+        {
+            foreach (var listener in GetWorkbookListeners(_worksheets.Values))
+                listener.OnSheetMoved(visitor);
+        }
+
+        /// <summary>
         /// Change the structured references of all formulas in the workbook to the new names of a table or of its fields.
         /// </summary>
         internal void OnReferencesRenamed(XLReferenceRename rename)

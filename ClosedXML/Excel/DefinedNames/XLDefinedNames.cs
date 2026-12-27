@@ -160,6 +160,15 @@ namespace ClosedXML.Excel
         internal void OnChanged(String name) => Workbook.CalcEngine.OnNameChanged(Worksheet, name);
 
         /// <summary>
+        /// Call after a rename of a name. The formulas that use the old name get the new one.
+        /// </summary>
+        internal void OnRenamed(String oldName, String newName)
+        {
+            Workbook.WorksheetsInternal.OnReferencesRenamed(new XLNameRename(Workbook, Worksheet, oldName, newName));
+            Workbook.CalcEngine.OnFormulaTextChanged(Workbook);
+        }
+
+        /// <summary>
         /// Returns a subset of named ranges that do not have invalid references.
         /// </summary>
         public IEnumerable<IXLDefinedName> ValidNamedRanges()
