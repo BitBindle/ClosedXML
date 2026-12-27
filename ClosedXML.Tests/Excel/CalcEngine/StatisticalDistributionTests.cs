@@ -295,6 +295,8 @@ public class StatisticalDistributionTests
     [TestCase("CONFIDENCE(0,1,5)")]
     [TestCase("CONFIDENCE(1,1,5)")]
     [TestCase("CONFIDENCE(0.5,0,5)")]
+    [TestCase("CONFIDENCE(0.5,2^-1030,5)")]
+    [TestCase("CONFIDENCE.NORM(0.5,2^-1030,5)")]
     [TestCase("CONFIDENCE.NORM(0.5,1,0.9)")]
     [TestCase("CONFIDENCE.T(0,1,5)")]
     [TestCase("CONFIDENCE.T(0.5,0,5)")]
