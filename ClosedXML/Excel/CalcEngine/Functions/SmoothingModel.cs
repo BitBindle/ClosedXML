@@ -8,12 +8,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 /// <remarks>
 /// Excel does not search the smoothing parameters in a continuous interval. It uses the best triple of a fixed list. The lists,
-/// the initial state and the test of the last trend are from the project DnaCalc, see <c>THIRD-PARTY-NOTICES.md</c>.
+/// the initial state, the test of the last trend and the order of the operations are from the project DnaCalc, see
+/// <c>THIRD-PARTY-NOTICES.md</c>.
 /// </remarks>
 internal sealed class SmoothingModel
 {
     /// <summary>
-    /// The gamma that Excel shows for a series without a season.
+    /// The gamma of a series without a season.
     /// </summary>
     private const double NoSeasonGamma = 1d / (1L << 52);
 
@@ -60,6 +61,7 @@ internal sealed class SmoothingModel
 
     private readonly double[] _values;
     private readonly double[] _predictions;
+    private readonly bool _isSeasonal;
 
     /// <summary>
     /// The trend after each point.
@@ -67,7 +69,8 @@ internal sealed class SmoothingModel
     private readonly double[] _trends;
 
     /// <summary>
-    /// The value of each phase of the season. The first item is the phase of the first point.
+    /// The value of each phase of the season. The first item is the phase of the first point. A series without a season has two
+    /// phases, and their values are only rounding errors.
     /// </summary>
     private readonly double[] _season;
     private Parameters _parameters;
@@ -79,18 +82,19 @@ internal sealed class SmoothingModel
         // The search for the parameters uses the extended series. The last state uses only the known values.
         var extended = Extend(ctx, values, period);
         var searched = extended.AsSpan();
-        var seasonStart = ctx.AllocateArray<double>(period);
+        _isSeasonal = period > 1;
+        var seasonStart = ctx.AllocateArray<double>(Math.Max(2, period));
         var levelStart = values[0];
-        if (period > 1)
+        if (_isSeasonal)
             levelStart = GetSeasonStart(ctx, values, searched, seasonStart);
 
         var trendStart = GetTrend(searched, seasonStart);
-        var parameters = period == 1 ? TrendParameters : period == 2 && values.Length == 5 ? ShortSeasonParameters : SeasonParameters;
+        var parameters = !_isSeasonal ? TrendParameters : period == 2 && values.Length == 5 ? ShortSeasonParameters : SeasonParameters;
 
         _values = values;
         _predictions = ctx.AllocateArray<double>(values.Length);
         _trends = ctx.AllocateArray<double>(values.Length);
-        _season = ctx.AllocateArray<double>(period);
+        _season = ctx.AllocateArray<double>(seasonStart.Length);
 
         // The search smooths only the points before the last ones, and it adds the squared errors of all points.
         var smoothedCount = searched.Length - GetTestLength(searched.Length, period);
@@ -102,7 +106,7 @@ internal sealed class SmoothingModel
         foreach (var candidate in parameters)
         {
             Start();
-            var error = Smooth(ctx, searched, candidate, smoothedCount, [], []);
+            var error = Smooth(ctx, searched, candidate, smoothedCount, GetErrorLimit(leastError), [], []);
             if (error < leastError)
             {
                 leastError = error;
@@ -111,32 +115,35 @@ internal sealed class SmoothingModel
         }
 
         Start();
-        SquaredErrors = Smooth(ctx, values, _parameters, values.Length, _predictions, _trends);
+        SquaredErrors = Smooth(ctx, values, _parameters, values.Length, double.PositiveInfinity, _predictions, _trends);
         if (!IsTrendStable())
         {
-            _level = values[^1] - _season[(values.Length - 1) % period];
+            _level = values[^1] - _season[(values.Length - 1) % Period];
             _trend = trendStart;
             _parameters = _parameters with { Beta = LeastBeta };
         }
 
         // The mean of the season is a part of the level. The order of the sum starts at the last point.
         var mean = 0d;
-        for (var i = 0; i < period; ++i)
-            mean += _season[(values.Length + period - 1 - i % period) % period];
+        for (var i = 0; i < Period; ++i)
+            mean += _season[(values.Length + Period - 1 - i) % Period];
 
-        mean /= period;
-        _level += mean;
-        for (var i = 0; i < period; ++i)
+        mean /= Period;
+        _level = _isSeasonal ? _level + mean : RegisterMath.Add(_level, mean);
+        for (var i = 0; i < Period; ++i)
             _season[i] -= mean;
 
         void Start()
         {
             seasonStart.CopyTo(_season, 0);
             _trend = trendStart;
-            _level = levelStart - trendStart;
+            _level = Subtract(levelStart, trendStart);
         }
     }
 
+    /// <summary>
+    /// The number of phases.
+    /// </summary>
     private int Period => _season.Length;
 
     /// <summary>
@@ -158,7 +165,8 @@ internal sealed class SmoothingModel
     internal double GetForecast(double steps)
     {
         var phase = (int)((_values.Length - 1 + (long)steps) % Period);
-        return _level + steps * _trend + _season[phase < 0 ? phase + Period : phase];
+        var level = Add(_level, Multiply(steps, _trend));
+        return Add(level, _season[phase < 0 ? phase + Period : phase]);
     }
 
     /// <summary>
@@ -171,9 +179,9 @@ internal sealed class SmoothingModel
 
         var (alpha, beta, gamma) = _parameters;
         var seasons = Math.Floor((steps - 1) / Period);
-        var factor = 1 + (steps - 1) * (steps * alpha * beta + steps * (2 * steps - 1) * beta * beta / 6 + alpha * alpha)
-                     + gamma * seasons * (2 * alpha + gamma + Period * beta * (seasons + 1));
-        return SquaredErrors / _values.Length * factor;
+        var trendFactor = 1 + (steps - 1) * (steps * alpha * beta + steps * (2 * steps - 1) * beta * beta / 6 + alpha * alpha);
+        var seasonFactor = gamma * seasons * (2 * alpha + gamma + Period * beta * (seasons + 1));
+        return SquaredErrors / _values.Length * RegisterMath.Add(trendFactor, seasonFactor);
     }
 
     /// <summary>
@@ -188,18 +196,18 @@ internal sealed class SmoothingModel
             case 2:
                 return _parameters.Beta;
             case 3:
-                return Period == 1 ? NoSeasonGamma : _parameters.Gamma;
+                return _parameters.Gamma;
         }
 
         // The errors are the errors of the last points.
-        var count = GetTestLength(_values.Length, Period);
+        var count = GetTestLength(_values.Length, _isSeasonal ? Period : 1);
         var start = _values.Length - count;
         var (absolute, relative, squared) = (0d, 0d, 0d);
         for (var i = start; i < _values.Length; ++i)
         {
             var error = Math.Abs(_values[i] - _predictions[i]);
             absolute += error;
-            squared += error * error;
+            squared = Add(squared, Multiply(error, error));
             var size = (Math.Abs(_values[i]) + Math.Abs(_predictions[i])) / 2;
             if (size != 0)
                 relative += error / size;
@@ -212,7 +220,7 @@ internal sealed class SmoothingModel
             case 6:
                 return absolute / count;
             case 7:
-                return Math.Sqrt(squared / count);
+                return RegisterMath.Sqrt(squared / count);
         }
 
         // The scale is the mean change of the values before the last points.
@@ -221,7 +229,22 @@ internal sealed class SmoothingModel
         for (var i = 1; i < scaleCount; ++i)
             changes += Math.Abs(_values[i] - _values[i - 1]);
 
-        return changes == 0 ? 0 : absolute / count / (changes / (scaleCount - 1));
+        return changes == 0 ? 0 : RegisterMath.Divide(absolute / count, changes / (scaleCount - 1));
+    }
+
+    private static double Add(double x, double y) => TimeSeries.ToZeroIfTooLarge(RegisterMath.Add(x, y));
+
+    private static double Subtract(double x, double y) => TimeSeries.ToZeroIfTooLarge(RegisterMath.Subtract(x, y));
+
+    private static double Multiply(double x, double y) => TimeSeries.ToZeroIfTooLarge(RegisterMath.Multiply(x, y));
+
+    /// <summary>
+    /// Get the limit of the squared errors for the next triple. Excel keeps a tenth of the least sum for a series without a
+    /// season. The rounding of the two operations can move the limit below the least sum.
+    /// </summary>
+    private double GetErrorLimit(double leastError)
+    {
+        return _isSeasonal ? leastError : XLMath.ToZeroIfSubnormal(XLMath.ToZeroIfSubnormal(leastError * 0.1) / 0.1);
     }
 
     /// <summary>
@@ -293,7 +316,7 @@ internal sealed class SmoothingModel
                 sum = sum - extended[i - 1] + extended[i + window - 1];
 
             var position = i + period / 2 - 1;
-            season[position % period] = season[position % period] + extended[position] - sum / window;
+            season[position % period] = Subtract(Add(season[position % period], extended[position]), sum / window);
             counts[position % period]++;
         }
 
@@ -334,8 +357,8 @@ internal sealed class SmoothingModel
     /// <summary>
     /// Smooth the first points and predict the others from the state after them.
     /// </summary>
-    /// <returns>The sum of the squared errors.</returns>
-    private double Smooth(CalcContext ctx, ReadOnlySpan<double> values, Parameters parameters, int smoothedCount, Span<double> predictions, Span<double> trends)
+    /// <returns>The sum of the squared errors, or infinity if it is more than the limit.</returns>
+    private double Smooth(CalcContext ctx, ReadOnlySpan<double> values, Parameters parameters, int smoothedCount, double limit, Span<double> predictions, Span<double> trends)
     {
         var (alpha, beta, gamma) = parameters;
         var squaredErrors = 0d;
@@ -345,18 +368,21 @@ internal sealed class SmoothingModel
             if (i % 4096 == 0)
                 ctx.ThrowIfCancelled();
 
-            var prediction = _level + _trend + _season[phase];
-            var error = values[i] - prediction;
-            squaredErrors += error * error;
+            var prediction = Add(Add(_level, _trend), _season[phase]);
+            var error = Subtract(values[i], prediction);
+            squaredErrors = Add(squaredErrors, Multiply(error, error));
+            if (squaredErrors > limit)
+                return double.PositiveInfinity;
+
             if (i < smoothedCount)
             {
-                _level += _trend + alpha * error;
-                _trend += beta * error;
-                _season[phase] += gamma * error;
+                _level = Add(_level, Add(_trend, GetPart(alpha, error)));
+                _trend = Add(_trend, GetPart(beta, error));
+                _season[phase] = Add(_season[phase], GetPart(gamma, error));
             }
             else
             {
-                _level += _trend;
+                _level = Add(_level, _trend);
             }
 
             if (!predictions.IsEmpty)
@@ -369,6 +395,8 @@ internal sealed class SmoothingModel
         }
 
         return squaredErrors;
+
+        static double GetPart(double parameter, double error) => XLMath.ToZeroIfSubnormal(Multiply(parameter, error));
     }
 
     /// <summary>
@@ -383,17 +411,18 @@ internal sealed class SmoothingModel
         var (sum, squares) = (0d, 0d);
         foreach (var trend in _trends.AsSpan(length - trendCount))
         {
-            sum += trend;
-            squares += trend * trend;
+            sum = RegisterMath.Add(sum, trend);
+            squares = Add(squares, Multiply(trend, trend));
         }
 
         var divisor = half - 1d;
-        var variance = squares / divisor - sum * sum / (divisor * divisor);
-        return Math.Abs(sum / divisor) >= Math.Sqrt(Math.Abs(variance)) * half / divisor;
+        var variance = RegisterMath.Subtract(RegisterMath.Divide(squares, divisor), RegisterMath.Divide(Multiply(sum, sum), divisor * divisor));
+        var deviation = RegisterMath.Multiply(Math.Sqrt(Math.Abs(variance)), half);
+        return Math.Abs(RegisterMath.Divide(sum, divisor)) >= RegisterMath.Divide(deviation, divisor);
     }
 
     /// <summary>
     /// The smoothing parameters of the level, of the trend and of the season.
     /// </summary>
-    private readonly record struct Parameters(double Alpha, double Beta, double Gamma = 0);
+    private readonly record struct Parameters(double Alpha, double Beta, double Gamma = NoSeasonGamma);
 }
