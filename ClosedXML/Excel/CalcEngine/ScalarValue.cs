@@ -323,7 +323,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (NumberTextParser.TryParse(text, culture, out var result))
                 return result;
 
-            // Excel reads at most three parts of a date. The space is one of them, so only a day and the name of a month can be after it.
+            // In an argument, the space is an empty first part of the date. With it, Excel reads only a day and the name of a month.
             if (isArgument && dateText.StartsWith(' ') && !DateTextParser.IsDayWithMonthName(text, culture))
                 return XLError.IncompatibleValue;
 

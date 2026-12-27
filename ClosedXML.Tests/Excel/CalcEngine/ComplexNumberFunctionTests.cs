@@ -280,11 +280,13 @@ public class ComplexNumberFunctionTests
     [TestCase("de-DE", "COMPLEX(1.5,-2.5)", "1,5-2,5i")]
     [TestCase("de-DE", "IMSUM(\"1,5-2,5i\",1)", "2,5-2,5i")]
     [TestCase("de-DE", "IMSUM(\"1.5.2026-2,5i\",1)", "46144-2,5i")]
+    [TestCase("de-DE", "IMSUM(\"1.5+2i\",\"1\")", "46144+2i")]
+    [TestCase("tr-TR", "IMSUM(\"1.5+2i\",\"1\")", "46144+2i")]
+    [TestCase("fr-FR", "IFERROR(IMSUM(\"1.5+2i\",\"1\"),\"error\")", "error")]
     // The letter e must start an exponent, also as the first letter of a month. This is not recorded in these cultures.
     [TestCase("tr-TR", "IFERROR(IMREAL(\"Eki 1\"),\"error\")", "error")]
     [TestCase("tr-TR", "IFERROR(IMREAL(\"+Eki 1\"),\"error\")", "error")]
     [TestCase("es-ES", "IFERROR(IMREAL(\"ene-1\"),\"error\")", "error")]
-    [TestCase("fr-FR", "IFERROR(IMSUM(\"1.5+2i\",\"1\"),\"error\")", "error")]
     [TestCase("sv-SE", "COMPLEX(-1.5,-2.5)", "-1,5-2,5i")]
     [TestCase("sv-SE", "IMSUM(\"-1,5-2,5E-3i\",0)", "-1,5-0,0025i")]
     [TestCase("sv-SE", "COMPLEX(1.5E-20,-1.5E+21)", "1,5E-20-1,5E+21i")]
@@ -638,7 +640,7 @@ public class ComplexNumberFunctionTests
 
     private static XLCellValue Evaluate(string formula)
     {
-        using var wb = new XLWorkbook();
+        using var wb = new XLWorkbook(new LoadOptions { TimeProvider = new FixedClock() });
         return AddSheet(wb).Evaluate(formula);
     }
 
