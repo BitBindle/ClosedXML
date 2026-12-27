@@ -150,10 +150,10 @@ public class ValueConversionFunctionTests
 
     // Excel has other separators for some languages
     [TestCase("de-DE", "ARRAYTOTEXT({1.5,2})", "1,5; 2")]
-    [TestCase("de-DE", "ARRAYTOTEXT({1.5,2;\"a\",TRUE},1)", "{1.5,2;\"a\",TRUE}")]
+    [TestCase("de-DE", "ARRAYTOTEXT({1.5,2;\"a\",TRUE},1)", "{1,5\\2;\"a\"\\TRUE}")]
     [TestCase("ja-JP", "ARRAYTOTEXT({1.5,2})", "1.5, 2")]
     [TestCase("de-DE", "VALUETOTEXT(1.5)", "1,5")]
-    [TestCase("de-DE", "VALUETOTEXT(1.5,1)", "1.5")]
+    [TestCase("de-DE", "VALUETOTEXT(1.5,1)", "1,5")]
     [TestCase("es-MX", "USDOLLAR(-1234.5)", "-$1,234.50")]
     [TestCase("en-GB", "USDOLLAR(-1234.5)", "-£1,234.50")]
     public void Concise_text_has_format_of_language(string culture, string formula, string expected)
