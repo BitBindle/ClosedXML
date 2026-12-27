@@ -94,8 +94,22 @@ public class AreaFormulaTests
         yield return new("C2:C5 A20:A21", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A22 C1>5");
         yield return new("B3:E3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "B3:E3 U1:Z1 A3>5");
 
-        // For the second area, the reference is outside of the sheet. A split would lose it.
-        yield return new("C2:C5 A2:A5", "A2>5", ws => ws.Range("C2:C2").InsertRowsAbove(1), "C3:C6 A2:A5 A2>5");
+        // For the second area, the reference continues at the other side of the sheet.
+        yield return new("C2:C5 A2:A5", "A2>5", ws => ws.Range("C2:C2").InsertRowsAbove(1), "C3:C6 A2>5 | A2:A5 XFC2>5");
+
+        // The cells that move keep the references to cells that stay. Excel 16 gives this result for the first rule.
+        yield return new("A4:C13", "$H4>5", ws => ws.Range("A8:C8").InsertRowsAbove(1), "A4:C8 $H4>5 | A9:C14 $H8>5");
+        yield return new("A4:C13", "$H4>5", ws => ws.Range("A8:C9").Delete(XLShiftDeletedCells.ShiftCellsUp), "A4:C7 $H4>5 | A8:C11 $H10>5");
+        yield return new("D1:M3", "D$8>5", ws => ws.Range("H1:H3").InsertColumnsBefore(1), "D1:H3 D$8>5 | I1:N3 H$8>5");
+        yield return new("A4:C13", "Other!A4>5", ws => ws.Row(8).InsertRowsAbove(1), "A4:C8 Other!A4>5 | A9:C14 Other!A8>5");
+        yield return new("A4:F13", "$H4>5", ws => ws.Range("B8:C8").InsertRowsAbove(1), "A4:A13 D4:F13 B4:C8 $H4>5 | B9:C14 $H8>5");
+        yield return new("A1:A1048576", "Other!B1>5", ws => ws.Row(5).InsertRowsAbove(1), "A1:A5 Other!B1>5 | A6:A1048576 Other!B5>5");
+
+        // A rule that uses the cell above stays one rule, because most cells that move have this cell with them.
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(5).InsertRowsAbove(1), "A2:A11 A2>A1");
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(10).InsertRowsAbove(1), "A2:A11 A2>A1");
+        yield return new("B1:K1", "B1>A1", ws => ws.Column(11).InsertColumnsBefore(1), "B1:L1 B1>A1");
+        yield return new("A2:A10", "$A2>5", ws => ws.Range("A5:A5").InsertRowsAbove(1), "A2:A11 $A2>5");
 
         // An insert or a delete does not move the first cell of full rows and full columns.
         yield return new("A1:A1048576", "B1>5", ws => ws.Row(1).InsertRowsAbove(2), "A1:A1048576 B1>5");

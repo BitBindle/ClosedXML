@@ -393,6 +393,36 @@ public class FilterRowShiftTests
         CollectionAssert.AreEqual(new[] { 3, 5 }, GetHiddenRows(ws));
     }
 
+    /// <summary>
+    /// Excel 16 shows the rows when a delete removes the only column with a condition.
+    /// </summary>
+    [Test]
+    [Issue("221")]
+    public void Delete_of_the_last_column_with_a_condition_shows_the_rows([Values] bool isTable, [Values] bool isOtherCondition, [Values] bool isFullColumn)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B2").InsertData(new object[] { ("Name", "Number"), ("b", "1"), ("a", "1"), ("b", "1"), ("below", "1") });
+        ws.Row(7).Hide();
+        var range = ws.Range("B2:C5");
+        var filter = isTable ? range.CreateTable("T").AutoFilter : range.SetAutoFilter();
+        filter.Column(1).EqualTo("a");
+        if (isOtherCondition)
+            filter.Column(2).EqualTo("1");
+
+        ws.Cell("E1").FormulaA1 = "SUBTOTAL(103,C2:C6)";
+        Assert.AreEqual(3, ws.Cell("E1").Value);
+
+        if (isFullColumn)
+            ws.Column("B").Delete();
+        else
+            ws.Range("B1:B20").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        // The other condition can still show the rows, so they stay hidden.
+        CollectionAssert.AreEqual(isOtherCondition ? new[] { 3, 5, 7 } : new[] { 7 }, GetHiddenRows(ws));
+        Assert.AreEqual(isOtherCondition ? 3 : 5, ws.Cell("D1").Value);
+    }
+
     [Test]
     public void Formula_uses_a_row_that_becomes_visible()
     {
