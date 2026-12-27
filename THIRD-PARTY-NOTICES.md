@@ -15,7 +15,7 @@ ClosedXML uses these parts of DnaCalc:
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
 - The rules for the arguments of `GETPIVOTDATA`.
 - The steps of the functions of complex numbers, e.g. `IMSQRT`, and their limits.
-- The steps of the functions of loans and investments, e.g. `PMT` and `RATE`.
+- The steps of the functions of loans and investments, e.g. `PMT`, `RATE` and `IRR`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
   recorded results and a part of a different workbook.
 
@@ -26,6 +26,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `CalendarPeriod.cs`
 - `ComplexNumber.cs`
 - `ExponentialSmoothing.cs`
+- `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
 - `PivotTableData.cs`
 - `RegisterMath.cs`

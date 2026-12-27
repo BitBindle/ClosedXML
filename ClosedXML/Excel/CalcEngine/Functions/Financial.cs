@@ -7,12 +7,6 @@ namespace ClosedXML.Excel.CalcEngine
 {
     internal static class Financial
     {
-        /// <summary>The maximum number of iterations of IRR.</summary>
-        private const int MaxIterations = 20;
-
-        /// <summary>The accuracy of the rate for IRR.</summary>
-        private const double Accuracy = 1e-7;
-
         public static void Register(FunctionRegistry ce)
         {
             ce.RegisterFunction("AMORDEGRC", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorDegrc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the depreciation for each accounting period by using a depreciation coefficient
@@ -186,9 +180,6 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Irr(CalcContext ctx, AnyValue values, double guess)
         {
-            if (guess <= -1)
-                return XLError.IncompatibleValue;
-
             // Excel returns an error value, but not the error of the only cell.
             if (values.TryPickSingleError(ctx, out var singleError))
                 return values.IsError ? singleError : XLError.IncompatibleValue;
@@ -196,23 +187,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TallyNumbers.Default.Tally(ctx, new[] { values }, new Statistical.ValuesState(new List<double>())).TryPickT0(out var state, out var error))
                 return error;
 
-            var cashFlows = state.Values;
-            if (!cashFlows.Exists(static x => x > 0) || !cashFlows.Exists(static x => x < 0))
-                return XLError.NumberInvalid;
-
-            return FindRate(ctx, guess, rate =>
-            {
-                var value = 0.0;
-                var derivative = 0.0;
-                for (var i = 0; i < cashFlows.Count; i++)
-                {
-                    var discount = Math.Pow(1 + rate, i);
-                    value += cashFlows[i] / discount;
-                    derivative -= i * cashFlows[i] / (discount * (1 + rate));
-                }
-
-                return (value, derivative);
-            });
+            return InternalRateOfReturn.Find(ctx, state.Values, guess).ToAnyValue();
         }
 
         private static ScalarValue IsPmt(CalcContext ctx, double rate, double period, double numberOfPayments, double presentValue)
@@ -538,32 +513,6 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 return value.IsLogical ? XLError.IncompatibleValue : value.ToNumber(ctx);
             }
-        }
-
-        /// <summary>
-        /// Find a root of a function by Newton's method, as IRR does in Excel.
-        /// </summary>
-        /// <param name="ctx">Calculation context.</param>
-        /// <param name="guess">The first estimate of the rate.</param>
-        /// <param name="function">The value of the function and its derivative for a rate.</param>
-        private static AnyValue FindRate(CalcContext ctx, double guess, Func<double, (double Value, double Derivative)> function)
-        {
-            var rate = guess;
-            for (var iteration = 0; iteration < MaxIterations; iteration++)
-            {
-                ctx.ThrowIfCancelled();
-                var (value, derivative) = function(rate);
-                var nextRate = rate - value / derivative;
-                if (double.IsNaN(nextRate) || double.IsInfinity(nextRate))
-                    return XLError.NumberInvalid;
-
-                if (Math.Abs(nextRate - rate) < Accuracy)
-                    return nextRate;
-
-                rate = nextRate;
-            }
-
-            return XLError.NumberInvalid;
         }
 
         /// <summary>
