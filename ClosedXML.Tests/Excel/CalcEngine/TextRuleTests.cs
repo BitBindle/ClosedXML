@@ -717,6 +717,9 @@ public class TextRuleTests
     [TestCase("de-DE", "TEXT(46000.75,\"JJJJ-MMM mm:ss,0\")", "2025-Dez 00:00,0")]
     [TestCase("de-DE", "TEXT(46000.75,\"MM TT mm:ss\")", "12 09 00:00")]
     [TestCase("de-DE", "TEXT(0.51,\"hh:MM:ss\")", "12:14:24")]
+    [TestCase("de-DE", "TEXT(46000.75,\"hh:mm MM/JJJJ\")", "18:00 12/2025")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[h]:mm MM.JJJJ\")", "1104018:00 12.2025")]
+    [TestCase("en-US", "TEXT(46000.75,\"hh:mm mm/yyyy\")", "18:00 12/2025")]
     // A full-width character has the meaning of the ASCII character. In quotes, it is a text.
     [TestCase("ja-JP", "TEXT(1234567,\"\uFF03,\uFF03\uFF03\uFF10\")", "1,234,567")]
     [TestCase("ja-JP", "TEXT(1234.5,\"\uFF03\uFF0C\uFF03\uFF03\uFF10\uFF0E\uFF10\uFF10\"\"\uFF10\"\"\")", "1,234.50\uFF10")]
