@@ -694,6 +694,10 @@ public class TextRuleTests
     [TestCase("en-US", "TEXT(2958465.99999999,\"h:mm\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(2958465+0.999999994,\"h:mm\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(2958465.99999999,\"yyyy\")", "9999")]
+    [TestCase("en-US", "TEXT(2958465.99999999,\"[<5]h:mm;General\")", "2958466")]
+    [TestCase("en-US", "TEXT(2958465.99999999,\"[<5]h:mm;0.00000000\")", "2958465.99999999")]
+    [TestCase("en-US", "TEXT(1.99995,\"[>=40000]yyyy-mm-dd;General\")", "1.99995")]
+    [TestCase("en-US", "TEXT(0.99995,\"[<1]0.00000;yyyy\")", "0.99995")]
     [TestCase("en-US", "TEXT(2958465.99999999,\"[h]:mm\")", "71003184:00")]
     // The narrow space of the group separator stays beside a section with the time of the operating system.
     [TestCase("fr-FR", "TEXT(1234567,\"[<1][$-F400];# ##0\")", "1\u202F234\u202F567")]
@@ -979,7 +983,10 @@ public class TextRuleTests
     [TestCase("en-US", "TEXT(-1.25,\"[<0]dd\")", "02")]
     [TestCase("de-DE", "TEXT(-1.25,\"0;mm\")", "00")]
     [TestCase("de-DE", "TEXT(-1.25,\"h:mm\")", "-6:00")]
-    [TestCase("de-DE", "TEXT(-1.25,\"0;mm\")", "00")]
+    // The time rounds to a day that Excel does not have.
+    [TestCase("en-US", "TEXT(2957003.99999999,\"h:mm\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(-2957003.99999999,\"h:mm\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(-2957003.99999999,\"h:mm;General\")", "2957004")]
     [Issue("359")]
     public void Format_of_a_negative_date_has_the_letters_of_the_language(string culture, string formula, string expected)
     {
