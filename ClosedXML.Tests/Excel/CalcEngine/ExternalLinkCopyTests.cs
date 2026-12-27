@@ -25,6 +25,8 @@ public class ExternalLinkCopyTests
     private const string PathType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath";
     private static readonly XNamespace Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
+    private const string XmlStart = """<?xml version="1.0" encoding="utf-8"?>""";
+
     private static readonly Link BookA = new("a.xlsx", GetBook(
         """<definedName name="Rate" refersTo="='My Sheet'!$A$1"/><definedName name="Rate" refersTo="=Sheet1!$A$2" sheetId="0"/><definedName name="Bad" refersTo="=Sheet1!$A$1" sheetId="9"/>""",
         """
@@ -36,9 +38,9 @@ public class ExternalLinkCopyTests
         <sheetData sheetId="1"><row r="1"><cell r="A1"><v>10</v></cell></row></sheetData>
         """));
 
-    private static readonly Link Dde = new(null, """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="a" ddeTopic="b"/></externalLink>""");
+    private static readonly Link Dde = new(null, """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><ddeLink ddeService="a" ddeTopic="b" /></externalLink>""");
 
-    private static readonly Link Ole = new("data.docx", """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><oleLink xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1" progId="Word.Document.12"><oleItems><oleItem name="'"/></oleItems></oleLink></externalLink>""", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject");
+    private static readonly Link Ole = new("data.docx", """<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><oleLink xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1" progId="Word.Document.12"><oleItems><oleItem name="'" /></oleItems></oleLink></externalLink>""", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject");
 
     private static readonly Link BookB = new("b.xlsx", GetBook(
         "",
@@ -647,14 +649,18 @@ public class ExternalLinkCopyTests
                 Assert.AreEqual("[3]!Item+[2]!Item", sheet.Cell("A3").FormulaA1);
             }
 
-            target.SaveAs(stream, validate: true);
+            target.SaveAs(stream);
 
             // The next save has the links in its source.
-            target.Save(validate: true);
+            target.Save();
+
+            // The validation writes the links in a different form, so it has its own file.
+            using var validated = new MemoryStream();
+            target.SaveAs(validated, validate: true);
         }
 
         CollectionAssert.AreEqual(new[] { "a.xlsx", "", "data.docx" }, GetFiles(stream));
-        CollectionAssert.AreEqual(new[] { Dde.Content, Ole.Content }, ReadLinks(stream).Skip(1));
+        CollectionAssert.AreEqual(new[] { XmlStart + Dde.Content, XmlStart + Ole.Content }, ReadLinks(stream).Skip(1));
 
         // The links of the file are equal to the links of the source.
         using var loaded = new XLWorkbook(stream);
@@ -811,7 +817,11 @@ public class ExternalLinkCopyTests
     private static List<string> ReadLinks(Stream stream)
     {
         using var document = SpreadsheetDocument.Open(stream, false);
-        return GetLinkParts(document).Select(static part => part.RootElement!.OuterXml).ToList();
+        return GetLinkParts(document).Select(static part =>
+        {
+            using var reader = new StreamReader(part.GetStream());
+            return reader.ReadToEnd();
+        }).ToList();
     }
 
     private static IEnumerable<OpenXmlPart> GetLinkParts(SpreadsheetDocument document)
