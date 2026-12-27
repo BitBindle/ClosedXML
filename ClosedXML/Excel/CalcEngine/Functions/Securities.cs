@@ -68,65 +68,73 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (rate <= 0 || par <= 0 || !TryGetFrequency(frequency, out var couponsPerYear))
                 return XLError.NumberInvalid;
 
-            var (issueDate, settlementDate, dayCount) = term;
-            var firstInterestDate = GetDate(ctx, firstInterest);
-
             // The interest of the last period starts one period before the first interest date, also if the settlement is
             // before that date. Then the number of days is negative, and it corrects the full periods below.
-            var schedule = new CouponSchedule(firstInterestDate, couponsPerYear);
-            var lastPeriod = -1;
-            if (fromIssue && settlementDate > firstInterestDate)
+            var (issueDate, settlementDate, dayCount) = term;
+            var firstInterestDate = GetDate(ctx, firstInterest);
+            var isEndOfMonth = firstInterestDate == firstInterestDate.EndOfMonth();
+            var periodBeforeFirst = AddPeriods(firstInterestDate, -1);
+
+            // The start of the period can be before 1900 only if Excel does not count the days from it.
+            var isAfterFirst = fromIssue && settlementDate > firstInterestDate;
+            if (firstInterestDate == DateParts.Epoch1900 || (periodBeforeFirst.Year < MinYear && (dayCount.IsActualPerActual || !isAfterFirst)))
+                return XLError.NumberInvalid;
+
+            var lastPeriodStart = periodBeforeFirst;
+            if (isAfterFirst)
             {
-                lastPeriod = schedule.GetIndex(settlementDate);
-                if (schedule.GetDate(lastPeriod) == settlementDate)
-                    lastPeriod--;
+                lastPeriodStart = firstInterestDate;
+                var next = AddPeriods(lastPeriodStart, 1);
+                while (settlementDate > next)
+                {
+                    ctx.ThrowIfCancelled();
+                    lastPeriodStart = next;
+                    next = AddPeriods(lastPeriodStart, 1);
+                }
+
+                if (next.Year > MaxYear)
+                    return XLError.NumberInvalid;
             }
 
             // Excel uses the length of the period before the first interest date also for a later period.
-            var lastPeriodStart = schedule.GetDate(lastPeriod);
-            if (lastPeriodStart.Year < MinYear)
-                return XLError.NumberInvalid;
-
             var start = issueDate > lastPeriodStart ? issueDate : lastPeriodStart;
-            var periods = dayCount.GetDays(start, settlementDate) / dayCount.GetPeriodLength(schedule.GetDate(-1), firstInterestDate, couponsPerYear);
-            var coupon = Multiply(par, Divide(rate, couponsPerYear));
-            if (lastPeriodStart > issueDate)
+            var periods = dayCount.GetDays(start, settlementDate) / dayCount.GetPeriodLength(periodBeforeFirst, firstInterestDate, couponsPerYear);
+
+            // Excel adds the periods from the last one to the first one, and this order has an effect on the rounding errors.
+            for (var end = lastPeriodStart; end > issueDate; end = start)
             {
-                var firstPeriod = schedule.GetIndex(issueDate);
-                var firstPeriodStart = schedule.GetDate(firstPeriod);
-                if (firstPeriodStart.Year < MinYear)
+                ctx.ThrowIfCancelled();
+                start = AddPeriods(end, -1);
+                if (start.Year < MinYear)
                     return XLError.NumberInvalid;
 
-                var isFirstPeriodFull = !(issueDate > firstPeriodStart);
-
-                // Excel does not count the full periods if calc_method is FALSE. Its documentation says something different.
-                // It adds the periods from the last one to the first one, and this order has an effect on the rounding errors.
-                var fullPeriods = fromIssue ? lastPeriod - firstPeriod - (isFirstPeriodFull ? 0 : 1) : 0;
-                for (var i = 0; i < fullPeriods; i++)
-                {
-                    ctx.ThrowIfCancelled();
-                    periods += 1;
-                }
-
-                if (!isFirstPeriodFull)
-                {
-                    var firstPeriodEnd = schedule.GetDate(firstPeriod + 1);
-                    periods += dayCount.GetDays(issueDate, firstPeriodEnd) / dayCount.GetQuasiPeriodLength(firstPeriodStart, firstPeriodEnd, couponsPerYear);
-                }
+                if (issueDate > start)
+                    periods += dayCount.GetDays(issueDate, end) / dayCount.GetIssuePeriodLength(start, end, couponsPerYear);
+                else if (fromIssue)
+                    periods += 1; // Excel does not count the full periods if calc_method is FALSE. Its documentation says something different.
             }
 
+            var coupon = Multiply(par, Divide(rate, couponsPerYear));
             return ToZeroIfNotNormal(RegisterMath.Multiply(coupon, periods));
+
+            // Excel gets each date from the previous one, so the day of the month does not grow again after a short month.
+            DateParts AddPeriods(DateParts date, int count)
+            {
+                var next = date.AddMonths(count * 12 / couponsPerYear);
+                return isEndOfMonth ? next.EndOfMonth() : next;
+            }
         }
 
         private static ScalarValue AccrIntM(CalcContext ctx, double issue, double settlement, double rate, double par, double basis)
         {
-            if (!Term.Create(ctx, issue, settlement, basis).TryPickT0(out var term, out var error))
-                return error;
+            var issueDate = GetDate(ctx, issue);
+            var settlementDate = GetDate(ctx, settlement);
 
-            if (rate <= 0 || par <= 0)
+            // Unlike in the other functions, the two dates can be equal. Then the interest is 0.
+            if (rate <= 0 || par <= 0 || !DayCount.TryCreate(basis, out var dayCount) || issueDate > settlementDate)
                 return XLError.NumberInvalid;
 
-            var years = RegisterMath.Divide(term.Days, term.GetYearLength(ctx));
+            var years = RegisterMath.Divide(dayCount.GetDays(issueDate, settlementDate), dayCount.GetYearLength(ctx, issueDate, settlementDate));
             return ToZeroIfNotNormal(RegisterMath.Multiply(Multiply(par, rate), years));
         }
 
@@ -887,7 +895,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 var accrued = 0.0;
                 var remaining = 0.0;
                 var start = lastInterestDate;
-                for (var period = -new CouponSchedule(maturityDate, couponsPerYear).GetIndex(lastInterestDate); period > 0; period--)
+                var schedule = new CouponSchedule(maturityDate, couponsPerYear);
+                var firstPeriod = schedule.GetIndex(lastInterestDate);
+                if (schedule.GetDate(firstPeriod).Year < MinYear)
+                    return XLError.NumberInvalid;
+
+                for (var period = -firstPeriod; period > 0; period--)
                 {
                     ctx.ThrowIfCancelled();
                     var end = start.AddMonths(12 / couponsPerYear);
