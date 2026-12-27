@@ -102,8 +102,8 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("VARPA", 1, 255, VarPA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VAR.S", 1, 255, Var, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VAR.P", 1, 255, VarP, FunctionFlags.Range, AllowRange.All);
-            ce.RegisterFunction("Z.TEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0); // Returns the one-tailed probability-value of a z-test
-            ce.RegisterFunction("ZTEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0);
+            ce.RegisterFunction("Z.TEST", 2, 3, ZTest, FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the one-tailed probability-value of a z-test
+            ce.RegisterFunction("ZTEST", 2, 3, ZTest, FunctionFlags.Range, AllowRange.Only, 0);
 
             ce.RefuseSheetRanges(XLError.CellReference, "F.TEST", "FTEST", "MODE", "MODE.MULT", "MODE.SNGL");
             ce.RefuseExternalReferences("AVERAGEIF", "AVERAGEIFS", "COUNTIF", "COUNTIFS", "MAXIFS", "MINIFS");
@@ -1046,9 +1046,6 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue PercentileExc(CalcContext ctx, AnyValue arrayParam, double k)
         {
-            if (k is <= 0 or >= 1)
-                return XLError.NumberInvalid;
-
             if (!GetNumbers(ctx, [arrayParam]).TryPickT0(out var numbers, out var error))
                 return error;
 

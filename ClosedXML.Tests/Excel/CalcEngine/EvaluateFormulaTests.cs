@@ -198,7 +198,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             var ws = wb.AddWorksheet();
             ws.Cell("A1").Value = 1;
 
-            var result = ws.EvaluateFormula("TRANSPOSE($A$1:$A$2)", "C1");
+            var result = ws.EvaluateFormula("HSTACK($A$1,$A$2)", "C1");
 
             Assert.AreEqual(new XLCellValue[,] { { 1, Blank.Value } }, result.Array);
         }

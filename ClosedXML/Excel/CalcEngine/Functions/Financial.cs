@@ -19,7 +19,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("DOLLARFR", 2, 2, WithoutOmitted(AdaptWithoutLogical(DollarFr), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a dollar price, expressed as a decimal number, into a dollar price, expressed as a fraction
             ce.RegisterFunction("EFFECT", 2, 2, WithoutOmitted(AdaptWithoutLogical(Effect), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the effective annual interest rate
             ce.RegisterFunction("FV", 3, 5, AdaptLastTwoOptional(Fv, 0, 0), FunctionFlags.Scalar); // Returns the future value of an investment
-            ce.RegisterFunction("FVSCHEDULE", 2, 2, WithoutOmitted(AdaptFvSchedule(FvSchedule), 2), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Returns the future value of an initial principal after applying a series of compound interest rates
+            ce.RegisterFunction("FVSCHEDULE", 2, 2, WithoutOmitted(AdaptFvSchedule(FvSchedule), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Returns the future value of an initial principal after applying a series of compound interest rates
             ce.RegisterFunction("IPMT", 4, 6, AdaptLastTwoOptional(Ipmt, 0, 0), FunctionFlags.Scalar); // Returns the interest payment for an investment for a given period
             ce.RegisterFunction("IRR", 1, 2, AdaptLastOptional(Irr, 0.1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0); // Returns the internal rate of return for a series of cash flows
             ce.RegisterFunction("ISPMT", 4, 4, Adapt(IsPmt), FunctionFlags.Scalar); // Calculates the interest paid during a specific period of an investment

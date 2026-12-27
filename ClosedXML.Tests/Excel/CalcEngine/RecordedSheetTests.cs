@@ -56,6 +56,27 @@ public class RecordedSheetTests
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("VLOOKUP(99,A1:C3,C1,FALSE)"));
     }
 
+    // The recorded formulas are in a row without a cell of the range.
+    [TestCase("FVSCHEDULE(1,A1:A3*1)")]
+    [TestCase("PERCENTILE.EXC(A1:A3*1,1)")]
+    [TestCase("TEXTAFTER(1,A1:A3*1)")]
+    [TestCase("TEXTBEFORE(1,A1:A3*1)")]
+    [TestCase("TEXTSPLIT(1,A1:A3*1)")]
+    [TestCase("TEXTSPLIT(1,1,A1:A3*1)")]
+    [TestCase("Z.TEST(A1:A3*1,1)")]
+    [TestCase("ZTEST(A1:A3*1,1)")]
+    [Issue("339")]
+    public void Operator_in_normal_formula_uses_the_cell_in_the_row_of_the_formula(string formula)
+    {
+        using var wb = CreateLookupWorkbook();
+        var ws = wb.Worksheet(1);
+        ws.Cell("K36").FormulaA1 = formula;
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("K36").Value);
+
+        ws.Range("K37:K37").FormulaArrayA1 = formula;
+        Assert.AreNotEqual((XLCellValue)XLError.IncompatibleValue, ws.Cell("K37").Value);
+    }
+
     [TestCase("TRANSPOSE(A1:A3)")]
     [TestCase("TRANSPOSE(A1:A3*1)")]
     [TestCase("ROWS(TRANSPOSE(A1:A3))")]
