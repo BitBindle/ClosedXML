@@ -93,7 +93,7 @@ internal sealed class LeastSquares
             return null;
 
         model.Decompose(ctx);
-        model.SetCoefficients(meanY);
+        model.SetCoefficients(ctx, meanY);
         return model;
     }
 
@@ -241,10 +241,10 @@ internal sealed class LeastSquares
             values[i] = ToFinite(RegisterMath.Subtract(values[i], Multiply(factor, vector[i])));
     }
 
-    private void SetCoefficients(double meanY)
+    private void SetCoefficients(CalcContext ctx, double meanY)
     {
         // The coefficients in the order of the steps. The first one belongs to the constant.
-        Span<double> solution = new double[_usedColumns];
+        Span<double> solution = ctx.AllocateArray<double>(_usedColumns);
         for (var row = _usedColumns - 1; row >= 0; --row)
         {
             var sum = 0d;
@@ -337,7 +337,7 @@ internal sealed class LeastSquares
         }
 
         // The steps of the variables, in the order of the arguments.
-        Span<int> steps = new int[VariableCount];
+        Span<int> steps = ctx.AllocateArray<int>(VariableCount);
         steps.Fill(-1);
         for (var step = 0; step < size; ++step)
         {
@@ -364,6 +364,7 @@ internal sealed class LeastSquares
         {
             for (var j = i + 1; j < steps.Length; ++j)
             {
+                ctx.ThrowIfCancelled();
                 if (steps[i] >= 0 && steps[j] >= 0)
                     variance = RegisterMath.Add(variance, Multiply(Multiply(2, Multiply(_means[i], _means[j])), GetCovariance(steps[i], steps[j])));
             }
@@ -379,8 +380,9 @@ internal sealed class LeastSquares
 
         double GetCovariance(int row1, int row2)
         {
+            // The items before the diagonal are zero.
             var sum = 0d;
-            for (var column = 0; column < size; ++column)
+            for (var column = Math.Max(row1, row2); column < size; ++column)
                 sum = ToFinite(RegisterMath.Add(sum, Multiply(inverse[row1, column], inverse[row2, column])));
 
             return DivideWithoutLimit(Multiply(residualSquares, sum), degreesOfFreedom);
