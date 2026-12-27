@@ -816,9 +816,11 @@ namespace ClosedXML.Excel.IO
                     context.ExtensionRulePriorities[(xlWorksheet, ruleId.ToUpperInvariant())] = extensionRule.Priority!.Value;
             }
 
+            var highestPriority = extensionRules.Select(rule => rule.Priority!.Value).DefaultIfEmpty().Max();
             context.SourceActions.Add(() =>
             {
-                foreach (var rule in xlWorksheet.ExtensionRules)
+                xlWorksheet.ExtensionRules.HighestPriorityInFile = highestPriority;
+                foreach (var rule in xlWorksheet.ExtensionRules.Concat<XLConditionalFormat>(xlWorksheet.ExtensionRules.PivotTableFormats))
                 {
                     if (rule.ExtensionRuleId is { } ruleId && context.ExtensionRulePriorities.TryGetValue((xlWorksheet, ruleId.ToUpperInvariant()), out var priority))
                         rule.Priority = priority;

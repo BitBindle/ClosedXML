@@ -22,6 +22,12 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     internal HashSet<string> LoadedIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// The highest priority of all rules in the extension list of the file. The list can have a rule that is not in this collection,
+    /// for example a rule without an id.
+    /// </summary>
+    internal int HighestPriorityInFile { get; set; }
+
+    /// <summary>
     /// The rules of the pivot tables. A change of the workbook changes their formulas. Their areas move only with their pivot
     /// table, and a copy or a clear of cells does not change them.
     /// </summary>
@@ -47,7 +53,11 @@ internal sealed class XLExtensionRules : XLConditionalFormats
         }
 
         // At an equal priority, an extension rule is after the other conditional formats.
-        var priority = Math.Max(_worksheet.ConditionalFormats.RaisePriorities(), GetOtherRules().Select(rule => rule.Priority).DefaultIfEmpty().Max());
+        var priority = GetOtherRules()
+            .Select(rule => rule.Priority)
+            .Append(HighestPriorityInFile)
+            .Append(_worksheet.ConditionalFormats.RaisePriorities())
+            .Max();
         foreach (var copy in conditionalFormats.Concat(extensionRules).OrderBy(copy => copy.Priority))
         {
             copy.Priority = ++priority;

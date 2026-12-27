@@ -192,6 +192,29 @@ public class ExtensionRuleCopyTests
     }
 
     [Test]
+    public void Copied_rules_are_after_the_other_rules_of_the_file([Values] bool isOfPivotTable)
+    {
+        // The collection of the sheet does not have a rule of a pivot table or a rule without an id.
+        var rule = GetRule("Source!$A$1=1", "J1:J9", 2, FirstId);
+        var otherRule = GetRule("Source!$A$1=2", "J1:J9", 4, SecondId);
+        otherRule = isOfPivotTable
+            ? otherRule.Replace("<x14:conditionalFormatting ", "<x14:conditionalFormatting pivot=\"1\" ")
+            : otherRule.Replace($" id=\"{SecondId}\"", string.Empty);
+        using var file = CreateFile(("Rules", rule), ("Target", otherRule));
+        using var wb = new XLWorkbook(file);
+        var target = wb.Worksheet("Target");
+        for (var i = 3; i <= 5; ++i)
+            target.Cell("J1").AddConditionalFormat().WhenEquals(i).Font.SetBold();
+
+        // The save increases the priority of the other rule.
+        Save(wb).Dispose();
+        wb.Worksheet("Rules").Cell("J1").CopyTo(target.Cell("J1"));
+        using var saved = Save(wb);
+        const string copy = "1, Source!$A$1=1, 2";
+        Assert.AreEqual("1, 2, 3, 4, 5, Source!$A$1=2, " + copy, GetRulesOfCell(saved, "Target", "J1"));
+    }
+
+    [Test]
     public void Copied_cell_has_its_rule_after_the_rules_of_a_copied_sheet()
     {
         var otherRule = CreateFormatting(Expression.Replace("A1=Source!$A$1", "Source!$B$1=1"));

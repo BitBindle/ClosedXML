@@ -24,7 +24,9 @@ internal static class ExtensionRules
     internal static void Load(WorksheetExtensionList extensions, XLWorksheet worksheet)
     {
         var otherIds = worksheet.ConditionalFormats.Select<XLConditionalFormat, string>(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var rules in extensions.Descendants<X14.ConditionalFormattingRule>().ToLookup(rule => rule.Id?.Value, StringComparer.OrdinalIgnoreCase))
+        var elements = extensions.Descendants<X14.ConditionalFormattingRule>().ToList();
+        worksheet.ExtensionRules.HighestPriorityInFile = elements.Select(rule => rule.Priority?.Value ?? 0).DefaultIfEmpty().Max();
+        foreach (var rules in elements.ToLookup(rule => rule.Id?.Value, StringComparer.OrdinalIgnoreCase))
         {
             // The save needs the id to find the rule.
             if (rules.Key is not { } id || otherIds.Contains(id) || rules.Count() > 1)
