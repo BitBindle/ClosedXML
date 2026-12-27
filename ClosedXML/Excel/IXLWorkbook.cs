@@ -21,7 +21,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Does Excel calculate the workbook before a save, if the calculation mode is manual? The default value is <c>true</c>.
         /// </summary>
-        /// <remarks>A save of ClosedXML does not use this value.</remarks>
+        /// <remarks>
+        /// ClosedXML writes this value to the file, but the value does not start a calculation in ClosedXML. To calculate before a
+        /// save, use <see cref="SaveOptions.EvaluateFormulasBeforeSaving"/>.
+        /// </remarks>
         Boolean CalculationOnSave { get; set; }
 
         /// <summary>
