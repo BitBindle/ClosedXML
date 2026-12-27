@@ -1260,9 +1260,7 @@ namespace ClosedXML.Excel.CalcEngine
             var result = 0d;
             foreach (var (x, probability) in pairs)
             {
-                if (probability is <= 0 or > 1)
-                    return XLError.NumberInvalid;
-
+                // Excel accepts a probability of zero, and also one that is negative or more than 1.
                 total = RegisterMath.Add(total, probability);
                 if (x >= lowerLimit && x <= upperLimit)
                     result = RegisterMath.Add(result, probability);
