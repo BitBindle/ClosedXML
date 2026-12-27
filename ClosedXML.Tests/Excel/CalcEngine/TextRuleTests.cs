@@ -320,7 +320,6 @@ public class TextRuleTests
     // The function does not repeat the character after * to the width of a cell.
     [TestCase(42, "#,##0*-", "42")]
     [TestCase(42, "* 0", "42")]
-    [TestCase(42, "0*", "42")]
     [TestCase(42, "0*\U0001F600", "42")]
     [TestCase(42, "0_\U0001F600", "42 ")]
     [TestCase(42, "0\\\U0001F600", "42\U0001F600")]
@@ -372,6 +371,7 @@ public class TextRuleTests
     [TestCase(5, "x/x;0", null)]
     [TestCase(0.5, "0.0 ?/?", null)]
     [TestCase(5, "0*\u3042", null)]
+    [TestCase(5, "0*", null)]
     // Excel shows the English colors and the other kinds of brackets.
     [TestCase(5, "[Red]0.0", "5.0")]
     [TestCase(5, "[Color 5]0", "5")]
@@ -654,10 +654,13 @@ public class TextRuleTests
         Assert.AreEqual(expected, Evaluate(culture, formula));
     }
 
-    // The recorded result has a different space than .NET, and the other two results are not recorded.
+    // The recorded result has a different space than .NET, and the other results are not recorded. The rules for the space are
+    // those of the recorded formats for the settings of South Africa.
     [TestCase("fr-FR", "TEXT(1234567.891,\"# ##0,00\")", "1\u202F234\u202F567,89")]
-    [TestCase("fr-FR", "TEXT(1234.5,\"# ##0 \u20AC\")", "1\u202F235 \u20AC")]
-    [TestCase("fr-FR", "TEXT(1.5,\"# ?/?\")", "1 1/2")]
+    [TestCase("fr-FR", "TEXT(1234567.891,\"# ##0 \u20AC\")", "1\u202F235\u20AC")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"# ##0,00\u00A0\u20AC\")", "1\u202F234,50\u00A0\u20AC")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"# ##0,00\"\" \u20AC\"\"\")", "1\u202F234,50 \u20AC")]
+    [TestCase("fr-FR", "TEXT(1.5,\"# ?/?\")", "#VALUE!")]
     // The minute and the month have the same rounding as the other parts.
     [TestCase("de-DE", "TEXT(59.96/86400,\"mm:ss,0\")", "01:00,0")]
     [TestCase("de-DE", "TEXT(59.94/86400,\"mm:ss,0\")", "00:59,9")]
@@ -723,10 +726,11 @@ public class TextRuleTests
     [TestCase("ja-JP", "TEXT(1.25/86400,\"[ss].00\")", "01.25")]
     [TestCase("de-DE", "TEXT(1.25/86400,\"[ss],00\")", "01,25")]
     [TestCase("fi-FI", "TEXT(1.25/86400,\"[S],0\")", "1,3")]
-    [TestCase("de-DE", "TEXT(\"abc\",\"0;0;0;m\")", "abc")]
+    [TestCase("de-DE", "TEXT(\"abc\",\"0;0;0;m\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(\"abc\",\"m\")", "abc")]
     [TestCase("de-DE", "TEXT(\"abc\",\"0;0;0;@m\")", "#VALUE!")]
-    [TestCase("tr-TR", "TEXT(\"abc\",\"0;0;0;a\")", "abc")]
-    [TestCase("en-US", "TEXT(\"abc\",\"0;0;0;m\")", "abc")]
+    [TestCase("tr-TR", "TEXT(\"abc\",\"0;0;0;a\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(\"abc\",\"0;0;0;m\")", "#VALUE!")]
     [Issue("359")]
     public void Each_part_of_a_date_has_the_same_rules(string culture, string formula, string expected)
     {
@@ -772,12 +776,15 @@ public class TextRuleTests
     [TestCase(1.25, "0;0 bb", "#VALUE!")]
     [TestCase(1.25, "[$-407]0 m", "#VALUE!")]
     [TestCase(1.25, "hh:mm.0", "06:00.0")]
+    [TestCase(1.25, "0;0;0;yyyy", "#VALUE!")]
     [TestCase(0.004, "Y.0000", "#VALUE!")]
     [TestCase(45000.5, "B1yyyy-mm-dd", "2023-03-15")]
     [TestCase(45000.5, "B2yyyy-mm-dd", "1444-08-23")]
     // These results are not recorded.
     [TestCase(0.004, "ss.000", "45.600")]
-    [TestCase(0.75, "0 AM/PM", "0 PM")]
+    [TestCase(0.75, "0 AM/PM", "#VALUE!")]
+    [TestCase(0.5, "hh\\.0", "#VALUE!")]
+    [TestCase(0.5, "\\b1yyyy", "#VALUE!")]
     [Issue("359")]
     public void Format_of_a_date_has_no_digit(double number, string format, string expected)
     {
@@ -798,6 +805,28 @@ public class TextRuleTests
         var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
         culture.NumberFormat.NumberDecimalSeparator = decimalSeparator;
         culture.NumberFormat.NumberGroupSeparator = groupSeparator;
+        Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // The recorded results of Excel for a space as the group separator, from DnaCalc/DnaCalc.
+    [TestCase("TEXT(1454693.5,\"00 -0.0,0\")", "145469-3.5,0")]
+    [TestCase("TEXT(-48282,\"0##0 ,0\")", "-4828,2")]
+    [TestCase("TEXT(3241914.6,\"## x####.0\")", "324x1914.6")]
+    [TestCase("TEXT(-7149421,\"# 0##x ##0\")", "-7 149 x 421")]
+    [TestCase("TEXT(1.5,\"0 ?/?\")", "#VALUE!")]
+    [TestCase("TEXT(4136822.7,\"#0# - ##0\")", "4136- 823")]
+    [TestCase("TEXT(1234.5678,\"0 .\")", "1.")]
+    [TestCase("TEXT(1234567.891,\"0 ,0\")", "123456,8")]
+    [TestCase("TEXT(1234567.891,\".0 a\")", "1234.6a")]
+    [TestCase("TEXT(44927.75,\"0 \"\"aaa\"\"\")", "45aaa")]
+    [TestCase("TEXT(44927.75,\"0 Aaa\")", "45Aaa")]
+    [TestCase("TEXT(1234567.891,\"#,##0\")", "1234,568")]
+    [TestCase("TEXT(2.5,\"0\"\" \"\"?/?\")", "2 1/2")]
+    [Issue("359")]
+    public void Space_after_a_digit_is_the_group_separator(string formula, string expected)
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
+        culture.NumberFormat.NumberGroupSeparator = " ";
         Assert.AreEqual(expected, Evaluate(culture, formula));
     }
 
