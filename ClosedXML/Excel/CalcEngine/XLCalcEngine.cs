@@ -125,6 +125,22 @@ namespace ClosedXML.Excel.CalcEngine
         /// <inheritdoc cref="_isRecalculating"/>
         internal bool IsRecalculating => _isRecalculating;
 
+        /// <summary>
+        /// The culture for the text of a number. The minus sign is always a hyphen, because .NET has other signs for some cultures,
+        /// e.g. in Hebrew.
+        /// </summary>
+        internal CultureInfo NumberTextCulture => field ??= GetNumberTextCulture(_culture);
+
+        private static CultureInfo GetNumberTextCulture(CultureInfo culture)
+        {
+            if (culture.NumberFormat.NegativeSign == "-")
+                return culture;
+
+            var result = (CultureInfo)culture.Clone();
+            result.NumberFormat.NegativeSign = "-";
+            return result;
+        }
+
         /// <param name="culture">The culture of the conversions in formulas.</param>
         /// <param name="wrongArgumentCountAsErrorValue">See <see cref="LoadOptions.WrongArgumentCountAsErrorValue"/>.</param>
         public XLCalcEngine(CultureInfo culture, bool wrongArgumentCountAsErrorValue = false)

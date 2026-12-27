@@ -314,6 +314,11 @@ The conversion of a number to a text keeps at most 15 significant digits, e.g.
 or less. This applies to ``&`` and to each text argument of a function, e.g.
 ``CONCAT`` or ``LEN``.
 
+The minus sign in the result of a formula is a hyphen in each culture. Some
+cultures of .NET have a different sign, e.g. ``sv-SE``. The methods
+``XLCellValue.ToString`` and ``IXLCell.GetFormattedString`` use the sign of the
+culture.
+
 Hidden rows in SUBTOTAL and AGGREGATE
 =====================================
 

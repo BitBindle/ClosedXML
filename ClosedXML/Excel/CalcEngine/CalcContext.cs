@@ -23,8 +23,6 @@ internal sealed class CalcContext
 
     private long _allocatedBytes;
 
-    private CultureInfo? _numberTextCulture;
-
     public CalcContext(XLCalcEngine calcEngine, CultureInfo culture, XLCell cell)
         : this(calcEngine, culture, cell.Worksheet.Workbook, cell.Worksheet, cell.Address)
     {
@@ -129,21 +127,8 @@ internal sealed class CalcContext
     /// </summary>
     public CultureInfo Culture { get; }
 
-    /// <summary>
-    /// The culture for the text of a number. The minus sign is always a hyphen, because .NET has other signs for some cultures,
-    /// e.g. in Hebrew.
-    /// </summary>
-    internal CultureInfo NumberTextCulture => _numberTextCulture ??= GetNumberTextCulture(Culture);
-
-    private static CultureInfo GetNumberTextCulture(CultureInfo culture)
-    {
-        if (culture.NumberFormat.NegativeSign == "-")
-            return culture;
-
-        var result = (CultureInfo)culture.Clone();
-        result.NumberFormat.NegativeSign = "-";
-        return result;
-    }
+    /// <inheritdoc cref="XLCalcEngine.NumberTextCulture"/>
+    internal CultureInfo NumberTextCulture => CalcEngine.NumberTextCulture;
 
     /// <summary>
     /// The clock of the calculation (e.g. for <c>TODAY</c> or a date text without a year).
