@@ -509,9 +509,10 @@ The number format of ``TEXT`` has these rules:
 * For the same result in each culture, set the culture of the calculation, e.g.
   ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
 * The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.
-  The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German, Japanese and Turkish.
+  The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German and Japanese.
+  In Turkish, Excel reads the letters of ``General`` one by one.
 * The function does not write the fill character after ``*``.
-* These formats give ``#VALUE!``: the letter ``n`` without quotes, an unknown name in brackets, more than 127 decimal
+* These formats give ``#VALUE!``: the letter ``n`` without quotes if it is not a part of a date in the language, an unknown name in brackets, more than 127 decimal
   places, a slash without digits or a part of a date, and a fraction with a decimal point.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.

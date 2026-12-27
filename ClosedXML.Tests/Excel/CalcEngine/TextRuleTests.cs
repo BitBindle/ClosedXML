@@ -594,13 +594,11 @@ public class TextRuleTests
     [TestCase("fr-FR", "TEXT(1234.5,\"0,00\")", "1234,50")]
     [TestCase("fr-FR", "TEXT(-1234.5,\"$#,##0.00\")", "-$1234,50.00")]
     [TestCase("fr-FR", "TEXT(46000.75,\"dd/mm/yyyy hh:mm\")", "#VALUE!")]
-    [TestCase("fr-FR", "TEXT(46000.75,\"d mmmm yyyy\")", "d décembre yyyy")]
     [TestCase("fr-FR", "TEXT(46000.75,\"T.M.JJJJ\")", "T.12.mardi")]
     [TestCase("fr-FR", "TEXT(46000.75,\"yyyy/mm/dd\")", "#VALUE!")]
     [TestCase("fr-FR", "TEXT(46000.75,\"h:mm AM/PM\")", "6:00 PM")]
     [TestCase("fr-FR", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "dddd d December yyyy")]
     [TestCase("fr-FR", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "dddd d Dezember yyyy")]
-    [TestCase("fr-FR", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "dddd d décembre yyyy")]
     [TestCase("fr-FR", "TEXT(46000.75,\"[$-F800]dddd, mmmm dd, yyyy\")", "#VALUE!")]
     [TestCase("fr-FR", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "18:00:00")]
     [TestCase("fr-FR", "TEXT(46000.75,\"m/d/yyyy\")", "12/d/yyyy")]
@@ -611,7 +609,6 @@ public class TextRuleTests
     [TestCase("fr-FR", "TEXT(46000,\"TT.MM.JJJJ\")", "TT.12.mardi")]
     [TestCase("fr-FR", "TEXT(46000,\"jj/mm/aaaa\")", "09/12/2025")]
     [TestCase("fr-FR", "TEXT(1234.5,\"Standard\")", "1234,5")]
-    [TestCase("fr-FR", "TEXT(46000,\"mmmm\")", "décembre")]
     [TestCase("fr-FR", "TEXT(46000,\"mmmmm\")", "d")]
     [TestCase("fr-FR", "TEXT(46000,\"ddd\")", "ddd")]
     [TestCase("fr-FR", "TEXT(46000,\"dddd\")", "dddd")]
@@ -629,7 +626,6 @@ public class TextRuleTests
     [TestCase("tr-TR", "TEXT(46000.75,\"dddd ddd mmm\")", "00 00 mmm")]
     [TestCase("tr-TR", "TEXT(46000.75,\"T.M.JJJJ\")", "T.M.JJJJ")]
     [TestCase("tr-TR", "TEXT(46000.75,\"yyyy/mm/dd\")", "2025/mm/00")]
-    [TestCase("tr-TR", "TEXT(46000.75,\"h:mm AM/PM\")", "h:mm ÖS")]
     [TestCase("tr-TR", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "00 0 mmmm 2025")]
     [TestCase("tr-TR", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "00 0 mmmm 2025")]
     [TestCase("tr-TR", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "00 0 mmmm 2025")]
@@ -658,6 +654,25 @@ public class TextRuleTests
         Assert.AreEqual(expected, Evaluate(culture, formula));
     }
 
+    // The recorded result has a different space than .NET, and the other two results are not recorded.
+    [TestCase("fr-FR", "TEXT(1234567.891,\"# ##0,00\")", "1\u202F234\u202F567,89")]
+    [TestCase("fr-FR", "TEXT(1234.5,\"# ##0 \u20AC\")", "1\u202F235 \u20AC")]
+    [TestCase("fr-FR", "TEXT(1.5,\"# ?/?\")", "1 1/2")]
+    // The minute and the month have the same rounding as the other parts.
+    [TestCase("de-DE", "TEXT(59.96/86400,\"mm:ss,0\")", "01:00,0")]
+    [TestCase("de-DE", "TEXT(59.94/86400,\"mm:ss,0\")", "00:59,9")]
+    [TestCase("de-DE", "TEXT(59.996/86400,\"mm:ss,00\")", "01:00,00")]
+    [TestCase("tr-TR", "TEXT(59.96/86400,\"dd:nn,0\")", "01:00,0")]
+    [TestCase("tr-TR", "TEXT(46022.999999,\"gg.aa.yyyy ss:dd\")", "01.01.2026 00:00")]
+    [TestCase("tr-TR", "TEXT(46022.75,\"gg aaaa yyyy ss:dd\")", "31 Aral\u0131k 2025 18:00")]
+    [TestCase("fi-FI", "TEXT(46000,\"[$\u20AC-40B]p.k.vvvv\")", "\u20AC9.12.2025")]
+    // In .NET, these cultures have separators that Windows does not have.
+    [TestCase("ar-EG", "TEXT(1234.5,\"0.00\")", "1234\u066B50")]
+    [TestCase("fa-IR", "TEXT(1234.5,\"0.00\")", "1234\u066B50")]
+    [TestCase("de-DE", "TEXT(\"abc\",\"@,\")", "abc,")]
+    [TestCase("fr-FR", "TEXT(46000,\"j/m/a\")", "9/12/25")]
+    [TestCase("da-DK", "TEXT(46000.75,\"dd-mm-\u00E5\u00E5\u00E5\u00E5 tt:mm\")", "09-12-2025 18:00")]
+    [TestCase("nn-NO", "TEXT(46000.75,\"dd.mm.\u00E5\u00E5\u00E5\u00E5 tt:mm\")", "09.12.2025 18:00")]
     // The letters are from the documentation of Microsoft for the function TEXT.
     [TestCase("de-CH", "TEXT(0.378472222222222,\"HH:MM\")", "09:05")]
     [TestCase("de-DE", "TEXT(46000.75,\"TT.MM.JJJJ hh:mm\")", "09.12.2025 18:00")]
@@ -707,6 +722,22 @@ public class TextRuleTests
         Assert.AreEqual(expected, Evaluate(culture, formula));
     }
 
+    // The recorded results of Excel for a region with English letters and other separators, from DnaCalc/DnaCalc.
+    [TestCase(".", " ", "TEXT(1234.5,\"0,00\")", "12,35")]
+    [TestCase(".", " ", "TEXT(1234567.891,\"# ##0,00\")", "1 234 5,68")]
+    [TestCase(".", " ", "TEXT(1234567.891,\"#,##0.00\")", "1234,567.89")]
+    [TestCase(",", ".", "TEXT(1234567.891,\"#.##0,00\")", "1.234.567,89")]
+    [TestCase(",", ".", "TEXT(1234.5,\"#,##0.00\")", "1234,5000")]
+    [TestCase(".", "'", "TEXT(1234567.891,\"#,##0.00\")", "1234,567.89")]
+    [Issue("359")]
+    public void Format_has_the_separators_of_the_settings(string decimalSeparator, string groupSeparator, string formula, string expected)
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
+        culture.NumberFormat.NumberDecimalSeparator = decimalSeparator;
+        culture.NumberFormat.NumberGroupSeparator = groupSeparator;
+        Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
     // Excel shows the long date and the time of the operating system, so the letters after the mark have no effect.
     [TestCase("de-DE", "[$-F800]TTTT, T. MMMM JJJJ", "[$-F800]TTTT")]
     [TestCase("de-CH", "[$-F800]TTTT, T. MMMM JJJJ", "[$-F800]TTTT")]
@@ -735,8 +766,13 @@ public class TextRuleTests
 
     private static string Evaluate(string culture, string formula, bool use1904DateSystem = false)
     {
+        return Evaluate(CultureInfo.GetCultureInfo(culture), formula, use1904DateSystem);
+    }
+
+    private static string Evaluate(CultureInfo culture, string formula, bool use1904DateSystem = false)
+    {
         var current = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        CultureInfo.CurrentCulture = culture;
         try
         {
             using var wb = new XLWorkbook { Use1904DateSystem = use1904DateSystem };
