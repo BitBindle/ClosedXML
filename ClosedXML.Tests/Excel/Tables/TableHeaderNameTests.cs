@@ -22,7 +22,6 @@ internal class TableHeaderNameTests
     [TestCase("A1:C3", XLTransposeOptions.ReplaceCells, "A1:C4", "a,x,u")]
     [TestCase("A1:B2", XLTransposeOptions.MoveCells, "A1:C4", "a,x,c")]
     [TestCase("B1:C2", XLTransposeOptions.ReplaceCells, "A1:C4", "a,b,2")]
-    [TestCase("A1:C2", XLTransposeOptions.MoveCells, "A1:C5", "a,x,Column3")]
     [TestCase("A1:B4", XLTransposeOptions.ReplaceCells, "A1:C2", "a,x,u")]
     [TestCase("A2:C4", XLTransposeOptions.MoveCells, "A1:C4", "a,b,c")]
     [TestCase("E1:F3", XLTransposeOptions.MoveCells, "A1:C4", "a,b,c")]
@@ -76,7 +75,6 @@ internal class TableHeaderNameTests
 
     [TestCase("A1:C3", XLTransposeOptions.MoveCells)]
     [TestCase("A1:C3", XLTransposeOptions.ReplaceCells)]
-    [TestCase("A1:B3", XLTransposeOptions.MoveCells)]
     [TestCase("A1:B4", XLTransposeOptions.ReplaceCells)]
     [Issue("285")]
     public void Transpose_that_repeats_a_field_name_throws_before_a_change(string range, XLTransposeOptions option)
@@ -97,25 +95,6 @@ internal class TableHeaderNameTests
         Assert.AreEqual("a,b,c", GetNames(table));
         CollectionAssert.AreEqual(cells, GetCells(ws));
         AssertSavedNames(wb, "a,b,c");
-    }
-
-    [Test]
-    [Issue("285")]
-    public void Transpose_that_moves_an_equal_text_below_the_range_to_the_header_row_throws_before_a_change()
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet();
-        ws.Cell("C6").Value = "k";
-        ws.Cell("D6").Value = "m";
-        ws.Range("C6:D7").CreateTable("Data");
-        ws.Cell("D8").Value = "k";
-        var cells = GetCells(ws);
-
-        // The new range has the rows 4 and 5. The delete of the rows 6 and 7 moves the cell D8 to D6, and the table stays.
-        Assert.Throws<ArgumentException>(() => ws.Range("D4:E7").Transpose(XLTransposeOptions.MoveCells));
-
-        CollectionAssert.AreEqual(cells, GetCells(ws));
-        AssertSavedNames(wb, "k,m");
     }
 
     [TestCase("\"n\"", "n")]

@@ -14,15 +14,16 @@ using static ClosedXML.Excel.XLWorkbook;
 namespace ClosedXML.Excel.IO;
 
 /// <summary>
-/// A writer for the parts with the values of different workbooks. The file of the workbook already has the parts of the load. So the
-/// writer only writes the books that a copy of formulas added or changed.
+/// A writer for the parts with the values of different workbooks and the links to data of a different program. The
+/// file of the workbook already has the parts of the load. So the writer only writes the links that a copy of formulas added or
+/// changed.
 /// </summary>
 internal static class ExternalLinkWriter
 {
     private static readonly XNamespace Main = OpenXmlConst.Main2006SsNs;
     private static readonly XNamespace Relationships = OpenXmlConst.RelationshipsNs;
 
-    internal static void Write(WorkbookPart workbookPart, IReadOnlyList<XLExternalBook?> books, SaveContext context)
+    internal static void Write(WorkbookPart workbookPart, IReadOnlyList<XLExternalBook?> books, IReadOnlyDictionary<int, XLProgramLink> programLinks, SaveContext context)
     {
         var workbook = workbookPart.Workbook!;
         var references = workbook.ExternalReferences?.Elements<ExternalReference>().ToList() ?? [];
@@ -30,24 +31,46 @@ internal static class ExternalLinkWriter
         {
             // A formula has the position of the reference. So the writer can't write a book after a missing one.
             var book = books[i];
-            if (i >= references.Count && book?.File is null)
+            var programLink = programLinks.GetValueOrDefault(i + 1);
+            if (i >= references.Count && book?.File is null && programLink is null)
                 return;
 
-            if (i >= references.Count)
+            if (i >= references.Count && programLink is not null)
             {
-                var part = workbookPart.AddNewPart<ExternalWorkbookPart>(context.RelIdGenerator.GetNext(RelType.Workbook));
+                WriteProgramLink(AddPart(workbookPart, context), programLink);
+            }
+            else if (i >= references.Count)
+            {
+                var part = AddPart(workbookPart, context);
                 var file = part.AddExternalRelationship(book!.File!.RelationshipType, book.File.Path);
                 var root = new XElement(Main + "externalLink", new XElement(Main + "externalBook", new XAttribute(Relationships + "id", file.Id)));
                 WriteContent(part, root, book);
-
-                workbook.ExternalReferences ??= new ExternalReferences();
-                workbook.ExternalReferences.AppendChild(new ExternalReference { Id = workbookPart.GetIdOfPart(part) });
             }
             else if (book is { Version: > 0 } && workbookPart.GetPartById(references[i].Id!.Value!) is ExternalWorkbookPart part)
             {
                 WriteContent(part, Load(part), book);
             }
         }
+    }
+
+    private static ExternalWorkbookPart AddPart(WorkbookPart workbookPart, SaveContext context)
+    {
+        var id = context.RelIdGenerator.GetNext(RelType.Workbook);
+        var part = workbookPart.AddNewPart<ExternalWorkbookPart>(id);
+        var workbook = workbookPart.Workbook!;
+        workbook.ExternalReferences ??= new ExternalReferences();
+        workbook.ExternalReferences.AppendChild(new ExternalReference { Id = id });
+        return part;
+    }
+
+    private static void WriteProgramLink(ExternalWorkbookPart part, XLProgramLink link)
+    {
+        foreach (var (id, file) in link.Files)
+            part.AddExternalRelationship(file.RelationshipType, file.Path, id);
+
+        using var writer = new StreamWriter(part.GetStream(FileMode.Create), XLHelper.NoBomUTF8);
+        writer.Write("""<?xml version="1.0" encoding="utf-8"?>""");
+        writer.Write(link.Content);
     }
 
     private static XElement Load(ExternalWorkbookPart part)
