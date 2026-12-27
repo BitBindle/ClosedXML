@@ -285,8 +285,10 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   ``#NUM!`` for a number near zero, for example ``BESSELJ(1E-200,3)``. ``BESSELK`` gives ``0`` for a number above 705.4.
 * ``SIN``, ``COS``, ``TAN``, ``COT``, ``SEC`` and ``CSC``. Excel for Windows has pi with 64 bits, so the error grows with the
   angle. For example, ``SIN(1E8)`` is ``0.9316390271103062``, and ``0.931639027109726`` in Excel for Mac.
-* The binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, the error functions, the variance and the
-  standard deviation, ``LINEST``, ``LOGEST``, ``TREND``, ``GROWTH`` and ``FISHER``. For example, ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
+* The binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions. For example,
+  ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
+* The error functions, ``CHISQ.TEST``, ``GAMMALN`` and ``FISHER``. The variance and the standard deviation. ``LINEST``,
+  ``LOGEST``, ``TREND`` and ``GROWTH``.
 
 Rounding
 ========
