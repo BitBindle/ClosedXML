@@ -45,17 +45,19 @@ internal sealed class JoinDelimiters
     internal static bool TryCreate(CalcContext ctx, in AnyValue value, out JoinDelimiters delimiters, out XLError error)
     {
         delimiters = new JoinDelimiters();
-        if (value.TryPickReference(out var reference, out _))
+        if (value.TryPickReference(out var reference, out _) && !reference.IsSingleCell())
         {
-            if (reference.IsUnion)
+            // IF and CHOOSE do not return a reference to more than one sheet.
+            var isSheetsResult = reference is { IsThreeDimensional: true, IsFunctionResult: true };
+            if (reference.IsUnion || isSheetsResult)
             {
-                error = XLError.IncompatibleValue;
+                error = isSheetsResult && !ctx.IsArrayFormula ? XLError.CellReference : XLError.IncompatibleValue;
                 return false;
             }
 
             foreach (var area in reference.Areas)
             {
-                if (!delimiters.TryAdd(ctx, new ReferenceArray(area, ctx), out error))
+                if (!delimiters.TryAdd(ctx, area, out error))
                     return false;
             }
 
@@ -68,24 +70,52 @@ internal sealed class JoinDelimiters
             : delimiters.TryAdd(ctx, array, out error);
     }
 
-    private bool TryAdd(CalcContext ctx, Array array, out XLError error)
+    private bool TryAdd(CalcContext ctx, XLRangeAddress address, out XLError error)
     {
-        // All cells after the used size are blank, and a blank cell is an empty text.
-        for (var row = 0; row < array.UsedHeight; ++row)
+        var sheet = address.Worksheet ?? ctx.Worksheet;
+        var area = Area.FromRangeAddress(address);
+
+        // The other cells are blank, and a blank cell is an empty text.
+        var cells = ctx.GetUsedCells(sheet, area);
+        while (cells.MoveNext())
         {
             ctx.ThrowIfCancelled();
-            for (var column = 0; column < array.UsedWidth; ++column)
-            {
-                if (!array[row, column].ToText(ctx.Culture).TryPickT0(out var text, out error))
-                    return false;
+            var point = cells.Current;
+            var position = (long)(point.Row - area.TopRow) * area.Width + point.Column - area.LeftColumn;
+            if (!TryAdd(ctx, ctx.GetCellValue(sheet, point.Row, point.Column), position, out error))
+                return false;
+        }
 
-                if (text.Length > 0)
-                    (_texts ??= []).Add(_count + (long)row * array.Width + column, text);
+        _count += (long)area.Height * area.Width;
+        error = default;
+        return true;
+    }
+
+    private bool TryAdd(CalcContext ctx, Array array, out XLError error)
+    {
+        for (var row = 0; row < array.Height; ++row)
+        {
+            ctx.ThrowIfCancelled();
+            for (var column = 0; column < array.Width; ++column)
+            {
+                if (!TryAdd(ctx, array[row, column], (long)row * array.Width + column, out error))
+                    return false;
             }
         }
 
-        _count += (long)array.Height * array.Width;
+        _count = (long)array.Height * array.Width;
         error = default;
+        return true;
+    }
+
+    private bool TryAdd(CalcContext ctx, ScalarValue value, long position, out XLError error)
+    {
+        if (!value.ToText(ctx.Culture).TryPickT0(out var text, out error))
+            return false;
+
+        if (text.Length > 0)
+            (_texts ??= []).Add(_count + position, text);
+
         return true;
     }
 }

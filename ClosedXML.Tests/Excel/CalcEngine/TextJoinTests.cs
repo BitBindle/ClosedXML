@@ -42,6 +42,53 @@ public class TextJoinTests
         var ws = wb.AddWorksheet();
         ws.Cell("C5").FormulaA1 = formula;
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("C5").Value);
+
+        // The results of an array formula are not recorded.
+        ws.Range("D5:D5").FormulaArrayA1 = formula;
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("D5").Value);
+    }
+
+    // The results are not recorded. In Excel, IF does not return a reference to more than one sheet.
+    [TestCase("TEXTJOIN(IF(TRUE,Ja:Ma!A1),1,\"a\",\"b\")", XLError.CellReference, XLError.IncompatibleValue)]
+    [TestCase("CHOOSECOLS(1,IF(TRUE,Ja:Ma!A1))", XLError.IncompatibleValue, XLError.IncompatibleValue)]
+    [Issue("460")]
+    public void Reference_to_sheets_from_a_function_is_an_error(string formula, XLError normal, XLError dynamic)
+    {
+        using var wb = new XLWorkbook();
+        foreach (var name in new[] { "Ja", "Fe", "Ma" })
+            wb.AddWorksheet(name).Cell("A1").Value = 1;
+
+        var ws = wb.AddWorksheet();
+        ws.Cell("C5").FormulaA1 = formula;
+        Assert.AreEqual(normal, ws.Cell("C5").Value);
+        ws.Cell("C6").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(dynamic, ws.Cell("C6").Value);
+    }
+
+    [Test]
+    [Issue("460")]
+    public void List_of_delimiters_and_list_of_switches_give_two_texts()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1("TEXTJOIN({\",\",\";\"},{TRUE,FALSE},\"a\",\"\",\"b\")");
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual("a,b", ws.Cell("A1").Value);
+        Assert.AreEqual("a,;b", ws.Cell("B1").Value);
+    }
+
+    [Test]
+    [CancelAfter(20_000)]
+    [Issue("460")]
+    public void Delimiters_of_a_sheet_do_not_need_the_blank_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var sheet = wb.AddWorksheet("Large");
+        sheet.Cell("B1").Value = "x";
+        sheet.Cell("A1048576").Value = "y";
+        sheet.Cell("XFD1").Value = "z";
+        Assert.AreEqual("abxc", ws.Evaluate("TEXTJOIN(Large!1:1048576,TRUE,\"a\",\"b\",\"c\")"));
     }
 
     [Test]
@@ -99,6 +146,9 @@ public class TextJoinTests
     [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,A8,1/0)", XLError.DivisionByZero)]
+    [TestCase("TEXTJOIN(A5,TRUE,\"a\")", XLError.DivisionByZero)]
+    [TestCase("TEXTJOIN(A5:A8,TRUE,\"a\",A8)", XLError.DivisionByZero)]
+    [TestCase("TEXTJOIN(\",\",A8,1/0)", XLError.NoValueAvailable)]
     [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2,F1))", 32767)]
     [TestCase("LEN(CONCAT(F1,A2,\"\"))", 32767)]
     [Issue("460")]

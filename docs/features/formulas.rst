@@ -422,7 +422,7 @@ The functions read their arguments as Excel does:
   ``DEC2OCT``, ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``,
   ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and
   ``XIRR``.
-* The delimiter of ``TEXTJOIN`` can be a range or an array. The function uses the delimiters one after the other, and then
+* The delimiter of ``TEXTJOIN`` can be a range, a range of sheets or an array. The function uses the delimiters one after the other, and then
   it starts again with the first one. For example, ``TEXTJOIN({",",";"},TRUE,"a","b","c","d")`` is ``a,b;c,d``.
 * ``CONCAT`` and ``TEXTJOIN`` give ``#CALC!`` if the result has more than 32,767 characters.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
@@ -436,7 +436,8 @@ The functions read their arguments as Excel does:
 * Some functions do not accept a range of sheets, e.g. ``Jan:Mar!A1``. The result is ``#VALUE!`` in ``HLOOKUP``,
   ``IRR``, ``ISFORMULA``, ``LOOKUP``, ``MATCH``, ``N``, ``PHONETIC``, ``SUBTOTAL``, ``T``, ``VLOOKUP`` and the functions that Excel had
   in the Analysis ToolPak. The result is ``#REF!`` in ``ARRAYTOTEXT``, ``EXPAND``, ``F.TEST``, ``FTEST``, ``MODE``,
-  ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``UNIQUE``, ``WRAPCOLS`` and ``WRAPROWS``.
+  ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``TEXTAFTER``, ``TEXTBEFORE``, ``TEXTSPLIT``, ``UNIQUE``, ``WRAPCOLS`` and
+  ``WRAPROWS``. The numbers of ``CHOOSECOLS`` and ``CHOOSEROWS`` also give ``#REF!``.
 * Functions such as ``SUM``, ``MAX``, ``NPV`` and ``AND`` read the single values before the arrays and the references. So
   ``SUM(B2,"a")`` is ``#VALUE!``, also if ``B2`` has a different error. ``MODE`` also reads a single cell before a larger
   range. If the single cell is blank, the result is ``#VALUE!``. A single cell with a text or a logical value has no effect.

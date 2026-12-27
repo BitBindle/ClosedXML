@@ -1027,7 +1027,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Join the texts. An error value has the order: the delimiter, the switch for empty texts, the texts. The errors of cells
-        /// come after them.
+        /// in the delimiter and in the texts come after them.
         /// </summary>
         private static AnyValue TextJoin(CalcContext ctx, Span<AnyValue> args)
         {

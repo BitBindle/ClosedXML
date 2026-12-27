@@ -52,9 +52,9 @@ internal static class ArrayShape
         var count = 0L;
         for (var i = 0; i < numbers.Length; ++i)
         {
-            // Excel uses one cell for the numbers, and a reference to more than one sheet has no such cell.
+            // Excel uses implicit intersection for a reference to more than one sheet, and this reference has no intersection.
             if (args[i + 1].TryPickReference(out var reference, out _) && reference.IsThreeDimensional)
-                return XLError.CellReference;
+                return reference.AreasError;
 
             // Excel converts each single value to a number, and then it compares the numbers with the size.
             if (!TryGetArray(args[i + 1], ctx, out numbers[i], out error) ||
