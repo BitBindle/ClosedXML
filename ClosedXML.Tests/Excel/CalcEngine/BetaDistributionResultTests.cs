@@ -57,6 +57,7 @@ public class BetaDistributionResultTests
     [TestCase("CONFIDENCE.T", 0.14440175718167708, 0.30189153596387835, 0.9059232722442223, 43)]
     [TestCase("CONFIDENCE.T", 2.8520917278349787, 0.16707564377582873, 5.232867811326647, 8)]
     [TestCase("CONFIDENCE.T", 0.2841968554957298, 0.05, 1, 50)]
+    [TestCase("F.INV", 2.225074042610545E-308, 2.2250738585072014E-308, 2, 10000000000)]
     [TestCase("FDIST", 0.99402986062724, 0.005999999999999999, 2, 3)]
     [TestCase("FDIST", 0.2553646730249498, 1.5786943138513574, 3, 10)]
     [TestCase("FDIST", 0.4751910723210826, 1.0269115156281272, 9, 11)]
@@ -400,6 +401,14 @@ public class BetaDistributionResultTests
     public void Function_has_the_error_of_Excel(string function, XLError expected, params object[] arguments)
     {
         Assert.AreEqual(expected, Evaluate(function, arguments).GetError());
+    }
+
+    // The results come from the steps of Excel. They are not recorded results.
+    [TestCase("F.DIST.RT(100,2,200002)", 0, 0)]
+    [TestCase("F.INV.RT(1E-100,5,200002)", 39916, 0.5)]
+    public void F_distribution_has_the_rounding_errors_of_the_steps(string formula, double expected, double tolerance)
+    {
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula), tolerance);
     }
 
     // An empty upper bound is 1, but a blank cell is 0.
