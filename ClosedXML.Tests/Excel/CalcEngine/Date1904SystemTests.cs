@@ -116,8 +116,6 @@ public class Date1904SystemTests
 
     // These functions convert the serial date of the 1900 date system as EDATE does, so the result can be before 1904.
     [TestCase("EOMONTH(DATE(1904,1,1),-1)", -1)]
-    [TestCase("WORKDAY(DATE(1904,1,1),-1)", -1)]
-    [TestCase("WORKDAY.INTL(DATE(1904,1,1),-1,\"1111000\")", -5)]
     [TestCase("COUPPCD(DATE(1904,1,1),DATE(1904,6,15),1)", -200)]
     [Issue("333")]
     public void Result_before_1904_is_a_negative_serial_date(string formula, double expected)
@@ -125,6 +123,18 @@ public class Date1904SystemTests
         using var wb = CreateWorkbook();
 
         Assert.AreEqual(expected, wb.Evaluate(formula).GetNumber());
+    }
+
+    [TestCase("WORKDAY(DATE(1904,1,1),-1)")]
+    [TestCase("WORKDAY(DATE(1904,1,4),-2)")] // Only the days of the weekend move the result before 1904
+    [TestCase("WORKDAY.INTL(DATE(1904,1,1),-1,\"1111000\")")]
+    [TestCase("WORKDAY.INTL(1,-2,\"abc\")")]
+    [Issue("336")]
+    public void Workday_before_1904_is_an_error(string formula)
+    {
+        using var wb = CreateWorkbook();
+
+        Assert.AreEqual(XLError.NumberInvalid, wb.Evaluate(formula).GetError());
     }
 
     // The text has the same number in each date system.

@@ -207,21 +207,46 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         internal delegate ScalarValue NumbersFunction(CalcContext ctx, ReadOnlySpan<double> args);
 
         /// <summary>
+        /// Is a number valid? The function checks it before it reads the next argument. A number that is not valid gives
+        /// <c>#NUM!</c>.
+        /// </summary>
+        /// <param name="ctx">The context of the calculation.</param>
+        /// <param name="index">The index of the argument.</param>
+        /// <param name="args">The arguments. An argument that the function did not read is 0.</param>
+        internal delegate bool ArgumentCheck(CalcContext ctx, int index, ReadOnlySpan<double> args);
+
+        /// <summary>
         /// Adapt a function that does not convert logical to number. An optional argument that is not in the formula is 0.
         /// </summary>
-        public static CalcEngineFunction AdaptWithoutLogical(int maxArgs, NumbersFunction f)
+        /// <param name="maxArgs">The maximum number of arguments.</param>
+        /// <param name="f">The function.</param>
+        /// <param name="check">The check of each argument. The order of the checks decides which of two errors is the result.</param>
+        /// <param name="readsLastFirst">Does the function read the last argument before the other ones?</param>
+        public static CalcEngineFunction AdaptWithoutLogical(int maxArgs, NumbersFunction f, ArgumentCheck? check = null, bool readsLastFirst = false)
         {
             return (ctx, args) =>
             {
                 Span<double> numbers = stackalloc double[maxArgs];
                 numbers.Clear();
-                for (var i = 0; i < args.Length; i++)
+                var count = args.Length;
+                if (readsLastFirst && count == maxArgs && TryRead(--count, args, numbers) is { } lastError)
+                    return lastError;
+
+                for (var i = 0; i < count; i++)
                 {
-                    if (!ToNumberWithoutLogical(args[i], ctx).TryPickT0(out numbers[i], out var error))
+                    if (TryRead(i, args, numbers) is { } error)
                         return error;
                 }
 
                 return f(ctx, numbers).ToAnyValue();
+
+                XLError? TryRead(int index, Span<AnyValue> args, Span<double> numbers)
+                {
+                    if (!ToNumberWithoutLogical(args[index], ctx).TryPickT0(out numbers[index], out var error))
+                        return error;
+
+                    return check is null || check(ctx, index, numbers) ? null : XLError.NumberInvalid;
+                }
             };
         }
 
@@ -985,10 +1010,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             return (ctx, args) =>
             {
-                // An error value is the result, but the function can have a different result for the error of a cell.
-                if (args.Length > 2 && args[2].TryPickError(out var errorValue))
-                    return errorValue;
-
                 var arg0Converted = ToScalarValue(args[0], ctx);
                 if (!arg0Converted.TryPickT0(out var arg0, out var err0))
                     return err0;
@@ -1215,13 +1236,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 // This can skip blank values, because blank doesn't increase nominator
                 // and doesn't change denominator due to 0! = 1
                 var scalarCollections = new List<IEnumerable<ScalarValue>>(args.Length);
+                var hasOnlyBlankCells = true;
                 foreach (var arg in args)
                 {
                     if (arg.IsUnion)
                         return XLError.IncompatibleValue;
 
+                    hasOnlyBlankCells &= arg.TryPickSingleOrMultiValue(out var single, out _, ctx) && single.IsBlank;
                     scalarCollections.Add(GetNonBlankScalars(arg, ctx));
                 }
+
+                // The result is an error if each argument is one blank cell. A range can have only blank cells.
+                if (hasOnlyBlankCells)
+                    return XLError.IncompatibleValue;
 
                 return f(ctx, scalarCollections).ToAnyValue();
             };
@@ -1644,11 +1671,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// Adapt ACCRINT.
         /// </summary>
-        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, double, double, bool, ScalarValue> f)
+        public static CalcEngineFunction AdaptAccruedInterest(Func<CalcContext, double, double, double, double, double, double, double, bool, ScalarValue> f, ArgumentCheck check)
         {
             const int calcMethodIndex = 7;
-            var adapted = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], true));
-            var adaptedWithoutIssue = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], false));
+            var adapted = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], true), check);
+            var adaptedWithoutIssue = AdaptWithoutLogical(calcMethodIndex, (ctx, x) => f(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6], false), check);
             return (ctx, args) =>
             {
                 // Only an omitted argument is blank. The argument for a blank cell is an array.

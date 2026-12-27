@@ -135,9 +135,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        public void Irr_PropagatesErrorInValues()
+        public void Irr_DoesNotReturnTheErrorOfAnItem()
         {
-            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("IRR({-100,#DIV/0!,110})"));
+            Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr("IRR({-100,#DIV/0!,110})"));
         }
 
         [TestCase("NPER(0.12/12,-100,-1000,10000,1)", 59.673865674294571)]

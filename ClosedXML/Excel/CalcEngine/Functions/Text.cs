@@ -884,14 +884,17 @@ namespace ClosedXML.Excel.CalcEngine
             if (!SignatureAdapter.ToText(args[0], ctx).TryPickT0(out var text, out var error))
                 return error;
 
-            // The delimiters need the other arguments, but the error of the first argument with an error is the result.
-            var hasInstance = DynamicArrays.TryGetNumber(args, 2, 1, ctx, out var instance, out var instanceError);
+            // Excel reads all arguments, and then it checks the numbers. The error in a list of delimiters is after the
+            // errors of the other arguments.
+            if (args[1].TryPickSingleError(ctx, out error) ||
+                !DynamicArrays.TryGetNumber(args, 2, 1, ctx, out var instance, out error) ||
+                !DynamicArrays.TryGetNumber(args, 3, 0, ctx, out _, out error) ||
+                !DynamicArrays.TryGetNumber(args, 4, 0, ctx, out _, out error))
+                return error;
+
             var hasMode = TryGetSwitch(ctx, args, 3, out var ignoresCase, out var modeError);
             if (!TextDelimiters.TryCreate(ctx, args[1], ignoresCase, instance < 0, out var delimiters, out error))
                 return error;
-
-            if (!hasInstance)
-                return instanceError;
 
             if (!hasMode)
                 return modeError;

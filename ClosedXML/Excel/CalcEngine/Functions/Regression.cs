@@ -28,9 +28,11 @@ internal static class Regression
 
     private static AnyValue GetParameters(CalcContext ctx, Span<AnyValue> args, bool isExponential)
     {
-        if (!TryGetLogical(ctx, args, 2, true, out var hasConstant, out var error) ||
+        if (!TryCheckValues(ctx, args, 2, out var error) ||
+            !TryGetSamples(ctx, args, out var samples, out error) ||
+            !TryGetLogical(ctx, args, 2, true, out var hasConstant, out error) ||
             !TryGetLogical(ctx, args, 3, false, out var hasStatistics, out error) ||
-            !TryGetPoints(ctx, args, isExponential, out var points, out error))
+            !TryGetPoints(ctx, samples, hasConstant, isExponential, out var points, out error))
             return error;
 
         var model = CreateModel(ctx, points, hasConstant, isExponential);
@@ -71,29 +73,38 @@ internal static class Regression
 
     private static AnyValue GetValues(CalcContext ctx, Span<AnyValue> args, bool isExponential)
     {
-        if (!TryGetLogical(ctx, args, 3, true, out var hasConstant, out var error) ||
-            !TryGetPoints(ctx, args, isExponential, out var points, out error))
+        if (!TryCheckValues(ctx, args, 3, out var error) ||
+            !TryGetSamples(ctx, args, out var samples, out error) ||
+            !TryGetLogical(ctx, args, 3, true, out var hasConstant, out error) ||
+            !TryGetPoints(ctx, samples, hasConstant, isExponential, out var points, out error))
             return error;
 
-        var newX = points.X;
-        if (HasArgument(args, 2) && !TryGetNumbers(ctx, args[2], out newX, out error))
-            return error;
+        // Excel reads the new values after the fit.
+        var model = CreateModel(ctx, points, hasConstant, isExponential);
+        if (model is null)
+            return XLError.NumberInvalid;
 
         // The new values have the same direction as the known values. One variable can have any shape.
         var variableCount = points.VariableCount;
+        var newX = points.X;
+        if (HasArgument(args, 2))
+        {
+            var newValues = GetArray(ctx, args[2]);
+            if (args[2].IsUnion ||
+                (points.Layout == Layout.Columns && newValues.Width != variableCount) ||
+                (points.Layout == Layout.Rows && newValues.Height != variableCount))
+                return XLError.CellReference;
+
+            if (!TryGetNumbers(ctx, newValues, false, out newX, out error))
+                return error;
+        }
+
         var (rows, columns) = points.Layout switch
         {
             Layout.Columns => (newX.GetLength(0), 1),
             Layout.Rows => (1, newX.GetLength(1)),
             _ => (newX.GetLength(0), newX.GetLength(1))
         };
-        if ((points.Layout == Layout.Columns && newX.GetLength(1) != variableCount) ||
-            (points.Layout == Layout.Rows && newX.GetLength(0) != variableCount))
-            return XLError.CellReference;
-
-        var model = CreateModel(ctx, points, hasConstant, isExponential);
-        if (model is null)
-            return XLError.NumberInvalid;
 
         var result = ctx.AllocateArray<ScalarValue>(rows, columns);
         for (var row = 0; row < rows; ++row)
@@ -132,7 +143,10 @@ internal static class Regression
         var width = points.Y.GetLength(1);
         var y = ctx.AllocateArray<double>(points.Y.Length);
         for (var i = 0; i < y.Length; ++i)
-            y[i] = points.Y[i / width, i % width];
+        {
+            var value = points.Y[i / width, i % width];
+            y[i] = isExponential ? ElementaryMath.Log(value) : value;
+        }
 
         var columns = ctx.AllocateArray<double>(points.VariableCount + (hasConstant ? 1 : 0), y.Length);
         for (var j = 0; j < points.VariableCount; ++j)
@@ -160,31 +174,126 @@ internal static class Regression
 
     private static bool HasArgument(Span<AnyValue> args, int index) => index < args.Length && !args[index].IsBlank;
 
+    /// <summary>
+    /// Check the values that are in the formula. The first one that is not valid gives the result, before Excel reads a cell.
+    /// </summary>
+    /// <param name="ctx">The context of the calculation.</param>
+    /// <param name="args">The arguments of the function.</param>
+    /// <param name="firstLogical">The index of the first argument that is a logical value.</param>
+    /// <param name="error">The error of the argument.</param>
+    private static bool TryCheckValues(CalcContext ctx, Span<AnyValue> args, int firstLogical, out XLError error)
+    {
+        error = XLError.IncompatibleValue;
+        if (args[0].IsBlank)
+            return false;
+
+        for (var i = 0; i < args.Length; ++i)
+        {
+            if (args[i].TryPickError(out error))
+                return false;
+
+            if (i >= firstLogical && args[i].IsText && !CoerceToLogical(args[i], ctx).TryPickT0(out _, out error))
+                return false;
+        }
+
+        return true;
+    }
+
     private static bool TryGetLogical(CalcContext ctx, Span<AnyValue> args, int index, bool defaultValue, out bool value, out XLError error)
     {
         value = defaultValue;
-        error = default;
-        if (!HasArgument(args, index) || CoerceToLogical(args[index], ctx).TryPickT0(out value, out _))
+
+        // Excel does not return the error of a cell.
+        error = XLError.IncompatibleValue;
+        return !HasArgument(args, index) || CoerceToLogical(args[index], ctx).TryPickT0(out value, out _);
+    }
+
+    private static Array GetArray(CalcContext ctx, in AnyValue arg)
+    {
+        return arg.TryPickSingleOrMultiValue(out var scalar, out var multi, ctx) ? new ScalarArray(scalar, 1, 1) : multi;
+    }
+
+    /// <summary>
+    /// Get the known values of the function. Excel compares their sizes before it checks if they are numbers.
+    /// </summary>
+    private static bool TryGetSamples(CalcContext ctx, Span<AnyValue> args, out Samples samples, out XLError error)
+    {
+        samples = default;
+        error = XLError.CellReference;
+        if (args[0].IsUnion || (HasArgument(args, 1) && args[1].IsUnion))
+            return false;
+
+        var y = GetArray(ctx, args[0]);
+        if (!HasArgument(args, 1))
+        {
+            samples = new Samples(y, null, Layout.OneVariable, 1);
             return true;
+        }
 
-        // Excel returns an error value, but not the error of a cell.
-        if (!args[index].TryPickError(out error))
-            error = XLError.IncompatibleValue;
+        var x = GetArray(ctx, args[1]);
+        if (x.Height == y.Height && x.Width == y.Width)
+            samples = new Samples(y, x, Layout.OneVariable, 1);
+        else if (y.Width == 1 && x.Height == y.Height)
+            samples = new Samples(y, x, Layout.Columns, x.Width);
+        else if (y.Height == 1 && x.Width == y.Width)
+            samples = new Samples(y, x, Layout.Rows, x.Height);
+        else
+            return false;
 
-        return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Get the numbers of the known values.
+    /// </summary>
+    private static bool TryGetPoints(CalcContext ctx, Samples samples, bool hasConstant, bool isExponential, out Points points, out XLError error)
+    {
+        // This is the largest number of coefficients in Excel.
+        const int maxCoefficients = 65;
+        points = default;
+        error = XLError.CellReference;
+        var (yValues, xValues, layout, variableCount) = samples;
+        if (variableCount + (hasConstant ? 1 : 0) > maxCoefficients)
+            return false;
+
+        double[,] x;
+        if (xValues is null)
+        {
+            // The default values are 1, 2, 3, ... Allocate their memory after the check of the y-values.
+            x = new double[0, 0];
+        }
+        else if (!TryGetNumbers(ctx, xValues, false, out x, out error))
+        {
+            return false;
+        }
+
+        if (!TryGetNumbers(ctx, yValues, isExponential, out var y, out error))
+            return false;
+
+        if (xValues is null)
+        {
+            var width = yValues.Width;
+            x = ctx.AllocateArray<double>(yValues.Height, width);
+            for (var i = 0; i < x.Length; ++i)
+                x[i / width, i % width] = i + 1;
+        }
+
+        points = new Points(y, x, layout, variableCount);
+        return true;
     }
 
     /// <summary>
     /// Get all numbers of an argument. Unlike other functions, a regression does not skip a value that is not a number.
     /// </summary>
-    private static bool TryGetNumbers(CalcContext ctx, AnyValue arg, out double[,] numbers, out XLError error)
+    /// <param name="ctx">The context of the calculation.</param>
+    /// <param name="array">The values of the argument.</param>
+    /// <param name="isPositive">Is a number that is not positive an error?</param>
+    /// <param name="numbers">The numbers of the argument.</param>
+    /// <param name="error">The error of the first value that is not valid.</param>
+    private static bool TryGetNumbers(CalcContext ctx, Array array, bool isPositive, out double[,] numbers, out XLError error)
     {
-        var array = arg.TryPickSingleOrMultiValue(out var scalar, out var multi, ctx)
-            ? new ScalarArray(scalar, 1, 1)
-            : multi;
         numbers = new double[0, 0];
-        if (arg.TryPickError(out error))
-            return false;
+        error = default;
 
         // Allocate the memory only if the values are numbers. A full column usually has blank cells.
         for (var pass = 0; pass < 2; ++pass)
@@ -202,6 +311,12 @@ internal static class Regression
                         return false;
                     }
 
+                    if (isPositive && number <= 0)
+                    {
+                        error = XLError.NumberInvalid;
+                        return false;
+                    }
+
                     if (pass == 1)
                         numbers[row, column] = number;
                 }
@@ -209,71 +324,6 @@ internal static class Regression
 
             if (pass == 0)
                 numbers = ctx.AllocateArray<double>(array.Height, array.Width);
-        }
-
-        return true;
-    }
-
-    private static bool TryGetPoints(CalcContext ctx, Span<AnyValue> args, bool isExponential, out Points points, out XLError error)
-    {
-        points = default;
-        if (!TryGetNumbers(ctx, args[0], out var y, out error))
-            return false;
-
-        var height = y.GetLength(0);
-        var width = y.GetLength(1);
-        if (isExponential)
-        {
-            for (var row = 0; row < height; ++row)
-            {
-                for (var column = 0; column < width; ++column)
-                {
-                    if (y[row, column] <= 0)
-                    {
-                        error = XLError.NumberInvalid;
-                        return false;
-                    }
-
-                    y[row, column] = ElementaryMath.Log(y[row, column]);
-                }
-            }
-        }
-
-        double[,] x;
-        if (!HasArgument(args, 1))
-        {
-            // The default values are 1, 2, 3, ...
-            x = ctx.AllocateArray<double>(height, width);
-            for (var i = 0; i < x.Length; ++i)
-                x[i / width, i % width] = i + 1;
-        }
-        else if (args[1].TryPickSingleOrMultiValue(out var single, out _, ctx) && !args[1].IsError && (single.IsBlank || args[1].TryPickSingleError(ctx, out _)))
-        {
-            // A blank cell or a cell with an error has no x-values, so their size is different from the size of the y-values.
-            error = XLError.CellReference;
-            return false;
-        }
-        else if (!TryGetNumbers(ctx, args[1], out x, out error))
-        {
-            return false;
-        }
-
-        if (x.GetLength(0) == height && x.GetLength(1) == width)
-        {
-            points = new Points(y, x, Layout.OneVariable, 1);
-        }
-        else if (width == 1 && x.GetLength(0) == height)
-        {
-            points = new Points(y, x, Layout.Columns, x.GetLength(1));
-        }
-        else if (height == 1 && x.GetLength(1) == width)
-        {
-            points = new Points(y, x, Layout.Rows, x.GetLength(0));
-        }
-        else
-        {
-            error = XLError.CellReference;
-            return false;
         }
 
         return true;
@@ -299,6 +349,11 @@ internal static class Regression
         /// </summary>
         Rows
     }
+
+    /// <summary>
+    /// The known values before the check of the numbers. <c>X</c> is <c>null</c> if the argument is not in the formula.
+    /// </summary>
+    private readonly record struct Samples(Array Y, Array? X, Layout Layout, int VariableCount);
 
     private readonly record struct Points(double[,] Y, double[,] X, Layout Layout, int VariableCount);
 }

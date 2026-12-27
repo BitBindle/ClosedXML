@@ -18,6 +18,24 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private const int MaxPeriods = 100_000;
 
+        /// <summary>
+        /// Check an argument of <c>AMORLINC</c> and <c>AMORDEGRC</c>. Excel checks a date before it reads the next argument, and
+        /// the other arguments before it reads the basis.
+        /// </summary>
+        internal static bool CheckArgument(CalcContext ctx, int index, ReadOnlySpan<double> args)
+        {
+            const int rateIndex = 5;
+            if (index is 1 or 2)
+                return TryGetDate(ctx, args[index], out int _);
+
+            if (index != rateIndex)
+                return true;
+
+            var (cost, purchased, firstPeriodEnd) = (args[0], args[1], args[2]);
+            var (salvage, period, rate) = (args[3], args[4], args[5]);
+            return cost > 0 && salvage >= 0 && salvage <= cost && period >= 0 && rate > 0 && Math.Truncate(purchased) <= Math.Truncate(firstPeriodEnd);
+        }
+
         internal static AnyValue Db(double cost, double salvage, double life, double period, double month)
         {
             month = XLMath.ToLowerWholeNumber(month);
@@ -152,7 +170,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         internal static ScalarValue AmorDegrc(CalcContext ctx, double cost, double purchased, double firstPeriodEnd, double salvage, double period, double rate, double basis)
         {
-            if (!GetFirstYearFraction(ctx, cost, purchased, firstPeriodEnd, salvage, period, rate, basis).TryPickT0(out var yearFraction, out var error))
+            if (!GetFirstYearFraction(ctx, purchased, firstPeriodEnd, basis).TryPickT0(out var yearFraction, out var error))
                 return error;
 
             // Excel calculates an asset life between 2 and 3 years and between 4 and 5 years. Its documentation has the
@@ -225,7 +243,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         internal static ScalarValue AmorLinc(CalcContext ctx, double cost, double purchased, double firstPeriodEnd, double salvage, double period, double rate, double basis)
         {
-            if (!GetFirstYearFraction(ctx, cost, purchased, firstPeriodEnd, salvage, period, rate, basis).TryPickT0(out var yearFraction, out var error))
+            if (!GetFirstYearFraction(ctx, purchased, firstPeriodEnd, basis).TryPickT0(out var yearFraction, out var error))
                 return error;
 
             var available = RegisterMath.Subtract(cost, salvage);
@@ -527,12 +545,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// Get the part of a year from the purchase to the end of the first period. It is negative for the days from 1900-02-28
         /// to 1900-02-29, because the 30/360 day count moves the first one to the end of the month.
         /// </summary>
-        private static OneOf<double, XLError> GetFirstYearFraction(CalcContext ctx, double cost, double purchased, double firstPeriodEnd, double salvage, double period, double rate, double basis)
+        private static OneOf<double, XLError> GetFirstYearFraction(CalcContext ctx, double purchased, double firstPeriodEnd, double basis)
         {
             if (!TryGetDate(ctx, purchased, out int startDate) || !TryGetDate(ctx, firstPeriodEnd, out int endDate))
-                return XLError.IncompatibleValue;
-
-            if (startDate > endDate || cost <= 0 || salvage < 0 || salvage > cost || period < 0 || rate <= 0)
                 return XLError.NumberInvalid;
 
             if (!DayCount.TryCreate(basis, out var dayCount) || dayCount.IsActualPer360)

@@ -85,7 +85,17 @@ internal static class DynamicArrays
 
     private static AnyValue Sort(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetArrayWithoutError(args[0], ctx, out var array, out var error) || !TryGetLogical(args, 3, ctx, out var byColumn, out error))
+        // Excel returns the first error of the arguments, and then it checks their values.
+        if (!TryGetArrayWithoutError(args[0], ctx, out var array, out var error))
+            return error;
+
+        foreach (var arg in args[1..])
+        {
+            if (arg.TryPickSingleError(ctx, out error))
+                return error;
+        }
+
+        if (!TryGetLogical(args, 3, ctx, out var byColumn, out error))
             return error;
 
         var indexes = GetOptionalArray(args, 1, ctx);
@@ -101,6 +111,11 @@ internal static class DynamicArrays
 
         // The array has the sorted lines in rows, so the code is the same for both directions.
         var lines = byColumn ? new TransposedArray(array) : array;
+
+        // A repeated index also counts. The error of an item in a list is not the result.
+        if (keyCount > lines.Width || HasError(ctx, indexes) || HasError(ctx, orders))
+            return XLError.IncompatibleValue;
+
         var hasKey = ctx.AllocateArray<bool>(lines.Width);
         var keys = new List<SortKey>();
         for (var i = 0; i < keyCount; ++i)
@@ -137,6 +152,18 @@ internal static class DynamicArrays
         }
 
         static ScalarValue GetItem(Array vector, int index) => vector.Width == 1 ? vector[index, 0] : vector[0, index];
+
+        static bool HasError(CalcContext ctx, Array vector)
+        {
+            foreach (var item in vector)
+            {
+                ctx.ThrowIfCancelled();
+                if (item.IsError)
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     private static AnyValue SortBy(CalcContext ctx, Span<AnyValue> args)

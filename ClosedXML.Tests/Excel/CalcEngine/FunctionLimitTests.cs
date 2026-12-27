@@ -240,7 +240,7 @@ public class FunctionLimitTests
     [TestCase("PERCENTRANK(B1,5)", XLError.NumberInvalid)]
     [TestCase("LINEST({1;2;4},A1)", XLError.CellReference)]
     [TestCase("TREND({1;2;4},A1)", XLError.CellReference)]
-    [TestCase("LINEST({1;2;4},B1)", XLError.IncompatibleValue)]
+    [TestCase("LINEST({1;2;4},B1)", XLError.CellReference)]
     [TestCase("MODE(4,B1,4)", XLError.IncompatibleValue)]
     [TestCase("RANK(4,C1:C2,\"1\")", XLError.IncompatibleValue)]
     [TestCase("RANK.EQ(4,C1:C2,\"1\")", XLError.IncompatibleValue)]

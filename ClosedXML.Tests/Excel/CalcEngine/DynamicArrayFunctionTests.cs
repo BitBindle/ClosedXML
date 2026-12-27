@@ -63,7 +63,7 @@ public class DynamicArrayFunctionTests
     [TestCase("SORT({1;2},\"a\")", "#VALUE!")]
     [TestCase("SORT({1;2},1,2)", "#VALUE!")]
     [TestCase("SORT({1;2},1,\"a\")", "#VALUE!")]
-    [TestCase("SORT({3,1;1,2;3,0},{1,1,2},{-1,1,1})", "3,0;3,1;1,2")] // The second key repeats the first one
+    [TestCase("SORT({3,1,9;1,2,9;3,0,9},{1,1,2},{-1,1,1})", "3,0,9;3,1,9;1,2,9")] // The second key repeats the first one
     [TestCase("SORT({1,2;3,4},{1,2},{1,1,1})", "#VALUE!")]
     [TestCase("SORT({1,2;3,4},{1,2;1,2})", "#VALUE!")]
     [TestCase("SORT({1,2;3,4},{1,2},{1,1;1,1})", "#VALUE!")]

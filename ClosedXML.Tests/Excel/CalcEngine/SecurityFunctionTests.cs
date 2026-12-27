@@ -539,8 +539,8 @@ public class SecurityFunctionTests
                 var date = DateTime.FromOADate(double.Parse(arguments[i], CultureInfo.InvariantCulture));
                 Assert.AreEqual(expected, ws.Evaluate(With(i, $"\"{date:yyyy-MM-dd}\"")), "Text of a date");
                 Assert.AreEqual(expected, ws.Evaluate(With(i, arguments[i] + ".9")), "The time of a day has no effect");
-                Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate(With(i, "-1")));
-                Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate(With(i, "2958466")));
+                Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate(With(i, "-1")));
+                Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate(With(i, "2958466")));
             }
         }
 

@@ -374,22 +374,21 @@ the other date system also keeps the numbers. In both cases, a cell with a
 
 The functions have these rules in the 1904 date system. They agree with recorded
 results of Excel, except for ``DATE``, ``WORKDAY``, ``WORKDAY.INTL`` and
-``COUPPCD``. For a date before 1904-01-01 in these four functions, there is no
-recorded result. ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` have no recorded result
-for a negative serial date and for a text without a date.
+``COUPPCD``. For a date before 1904-01-01 in these functions, there is no recorded
+result. ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` have no recorded result for a
+negative serial date and for a text without a date.
 
 * A text with a date before 1904-01-01 is not a date, e.g.
   ``=DATEVALUE("1903-12-31")`` gives ``#VALUE!``.
-* ``DATE`` doesn't give a date before 1904-01-01. ``=DATE(1903,12,31)`` gives
-  ``#NUM!``.
-* ``EDATE``, ``EOMONTH``, ``WORKDAY``, ``WORKDAY.INTL`` and ``COUPPCD`` give a
-  negative serial date for a date before 1904-01-01, e.g.
-  ``=WORKDAY(DATE(1904,1,1),-1)`` gives ``-1``. The lowest result is ``-1462``.
-  An earlier date is ``#NUM!``.
+* ``DATE``, ``WORKDAY`` and ``WORKDAY.INTL`` don't give a date before 1904-01-01.
+  ``=DATE(1903,12,31)`` gives ``#NUM!``.
+* ``EDATE``, ``EOMONTH`` and ``COUPPCD`` give a negative serial date for a date
+  before 1904-01-01, e.g. ``=EOMONTH(DATE(1904,1,1),-1)`` gives ``-1``. The lowest
+  result is ``-1462``. An earlier date is ``#NUM!``.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` also accept these negative serial dates.
-  The other date functions, e.g. ``YEAR`` and ``WORKDAY``, give ``#NUM!``. The
-  financial functions with a date, e.g. ``COUPPCD`` and ``XIRR``, give
-  ``#VALUE!``.
+  The other date functions, e.g. ``YEAR`` and ``WORKDAY``, the functions for
+  securities, e.g. ``COUPPCD``, ``AMORLINC`` and ``AMORDEGRC`` give ``#NUM!``.
+  ``XIRR`` and ``XNPV`` give ``#VALUE!``.
 * ``TEXT`` formats a negative serial date with a minus sign, e.g.
   ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` use the date that is 1462 days before the

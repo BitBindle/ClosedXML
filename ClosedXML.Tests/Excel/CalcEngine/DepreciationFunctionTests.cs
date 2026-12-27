@@ -221,8 +221,8 @@ public class DepreciationFunctionTests
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(-2400,39679,39813,300,1,0.15,1)"));
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(2400,39679,39813,-300,1,0.15,1)"));
         Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(300,39679,39813,2400,1,0.15,1)"));
-        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,-1,39813,300,1,0.15,1)"));
-        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,39679,2958466,300,1,0.15,1)"));
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(2400,-1,39813,300,1,0.15,1)"));
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr($"{function}(2400,39679,2958466,300,1,0.15,1)"));
         Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,39679,39813,300,TRUE,0.15,1)"));
         Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"{function}(2400,\"text\",39813,300,1,0.15,1)"));
         Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr($"{function}(2400,39679,39813,300,1,1/0,1)"));
