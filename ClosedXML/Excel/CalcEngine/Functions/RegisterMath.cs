@@ -42,6 +42,61 @@ internal static class RegisterMath
     }
 
     /// <summary>
+    /// The natural logarithm of <c>1+x</c>. Excel uses the series of the inverse hyperbolic tangent for a small number.
+    /// </summary>
+    internal static double LogOnePlus(double x)
+    {
+        const double epsilon = 1d / (1L << 52);
+        const double maxSeries = 0.375;
+        var size = Math.Abs(x);
+        if (double.IsSubnormal(x))
+            return 0;
+
+        if (size <= 2 * epsilon)
+            return Multiply(x, Subtract(1, x / 2));
+
+        if (size >= maxSeries)
+            return Math.Log(Add(1, x));
+
+        // ln(1+x) is 2*atanh(x/(2+x)).
+        var ratio = Divide(x, Add(2, x));
+        return 2 * Add(ratio, GetInverseTangentTail(ratio));
+    }
+
+    /// <summary>
+    /// The terms <c>x^3/3 + x^5/5 + ...</c> of the inverse hyperbolic tangent. They do not include the first term.
+    /// </summary>
+    internal static double GetInverseTangentTail(double x)
+    {
+        var square = Multiply(x, x);
+        var term = x;
+        var tail = 0d;
+        for (var i = 1; ; i++)
+        {
+            term = Multiply(term, Multiply(square, (2d * i - 1) / (2d * i + 1)));
+            var next = Add(tail, term);
+            if (next == tail)
+                return tail;
+
+            tail = next;
+        }
+    }
+
+    /// <summary>
+    /// The value of <c>exp(x)-1</c>. The quotient with the logarithm removes the rounding error of the exponential function.
+    /// </summary>
+    internal static double ExpMinusOne(double x)
+    {
+        const double epsilon = 1d / (1L << 52);
+        if (Math.Abs(x) <= epsilon)
+            return x;
+
+        var exponential = Math.Exp(x);
+        var difference = Subtract(exponential, 1);
+        return Math.Abs(x) < 1 ? Divide(Multiply(difference, x), Math.Log(exponential)) : difference;
+    }
+
+    /// <summary>
     /// Get the result of the two roundings.
     /// </summary>
     /// <param name="rounded">The nearest double of the exact value. For the middle of two numbers, it is the even one.</param>

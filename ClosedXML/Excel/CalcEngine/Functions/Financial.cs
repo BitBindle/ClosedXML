@@ -10,13 +10,8 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>The maximum number of iterations of IRR.</summary>
         private const int MaxIterations = 20;
 
-        /// <summary>The accuracy of the rate for IRR and of the future value for RATE.</summary>
+        /// <summary>The accuracy of the rate for IRR.</summary>
         private const double Accuracy = 1e-7;
-
-        /// <summary>
-        /// RATE uses a series for a rate that is nearer to zero than this value.
-        /// </summary>
-        private const double MinSeriesRate = 1e-9;
 
         public static void Register(FunctionRegistry ce)
         {
@@ -61,36 +56,19 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static ScalarValue SumPeriods(double rate, double numberOfPayments, double presentValue, double startPeriod, double endPeriod, double type, bool principal)
         {
-            numberOfPayments = Math.Truncate(numberOfPayments);
-            startPeriod = Math.Truncate(startPeriod);
-            endPeriod = Math.Truncate(endPeriod);
-            if (rate <= 0 || numberOfPayments <= 0 || presentValue <= 0)
+            if (rate <= 0 || presentValue <= 0)
                 return XLError.NumberInvalid;
 
             if (startPeriod < 1 || startPeriod > endPeriod || endPeriod > numberOfPayments || type is not (0 or 1))
                 return XLError.NumberInvalid;
 
-            // The principal part of a payment is payment / (1 + rate)^(numberOfPayments - period + 1), so the parts are
-            // a geometric series. The sum has no loop, because the number of periods has no limit.
-            var discount = 1 / (1 + rate);
-            var payment = -presentValue * rate / (1 - Math.Pow(discount, numberOfPayments));
-            var principalSum = 0.0;
-            var seriesStart = startPeriod;
-            if (type != 0)
-            {
-                payment *= discount;
-                if (startPeriod == 1)
-                {
-                    // The first payment is at the start of the first period, so all of it is principal.
-                    principalSum = payment;
-                    seriesStart = 2;
-                }
-            }
+            // The sum has only the whole periods in the interval.
+            startPeriod = Math.Ceiling(startPeriod);
+            endPeriod = Math.Floor(endPeriod);
 
-            if (seriesStart <= endPeriod)
-                principalSum += payment * (Math.Pow(discount, numberOfPayments - endPeriod) - Math.Pow(discount, numberOfPayments - seriesStart + 1)) / rate;
-
-            return principal ? principalSum : payment * (endPeriod - startPeriod + 1) - principalSum;
+            return principal
+                ? Annuity.GetPrincipalSum(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type != 0)
+                : Annuity.GetInterestSum(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type != 0);
         }
 
         private static AnyValue Db(double cost, double salvage, double life, double period, double month)
@@ -183,21 +161,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Fv(double rate, double numberOfPayments, double pmt, double presentValue, double type)
         {
-            if (numberOfPayments == 0)
-                return -presentValue;
-
-            return FvInternal(rate, numberOfPayments, pmt, presentValue, type);
-        }
-
-        private static double FvInternal(double rate, double numberOfPayments, double pmt, double presentValue, double type)
-        {
-            if (rate == 0.0)
-                return -(pmt * numberOfPayments + presentValue);
-
-            if (type != 0.0)
-                pmt *= (1 + rate);
-
-            return -(pmt * (Math.Pow(1 + rate, numberOfPayments) - 1) / rate + presentValue * Math.Pow(1 + rate, numberOfPayments));
+            return Annuity.GetFutureValue(rate, numberOfPayments, pmt, presentValue, type != 0).ToAnyValue();
         }
 
         private static ScalarValue FvSchedule(CalcContext ctx, double principal, AnyValue schedule)
@@ -217,30 +181,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Ipmt(double rate, double period, double numberOfPayments, double presentValue, double futureValue, double type)
         {
-            if (numberOfPayments <= 0 || rate <= -1)
-                return XLError.NumberInvalid;
-
-            numberOfPayments = Math.Ceiling(numberOfPayments);
-
-            if (period < 1 || period > numberOfPayments)
-                return XLError.NumberInvalid;
-
-            var payment = PmtInternal(rate, numberOfPayments, presentValue, futureValue, type);
-            return IpmtInternal(rate, period, payment, presentValue, type);
-        }
-
-        private static double IpmtInternal(double rate, double period, double payment, double presentValue, double type)
-        {
-            if (type != 0.0)
-            {
-                // The first payment is at the start of the first period, so there is no interest yet.
-                if (period <= 1)
-                    return 0;
-
-                return FvInternal(rate, period - 1, payment, presentValue, type) * rate / (1 + rate);
-            }
-
-            return FvInternal(rate, period - 1, payment, presentValue, type) * rate;
+            return Annuity.GetInterestPayment(rate, period, numberOfPayments, presentValue, futureValue, type != 0).ToAnyValue();
         }
 
         private static AnyValue Irr(CalcContext ctx, AnyValue values, double guess)
@@ -370,139 +311,24 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Pmt(double rate, double numberOfPayments, double presentValue, double futureValue, double type)
         {
-            if (numberOfPayments == 0 || rate <= -1)
-                return XLError.NumberInvalid;
-
-            return PmtInternal(rate, numberOfPayments, presentValue, futureValue, type);
-        }
-
-        private static double PmtInternal(double rate, double numberOfPayments, double presentValue, double futureValue, double type)
-        {
-            if (rate == 0.0)
-                return -(presentValue + futureValue) / numberOfPayments;
-
-            const int paymentAtTheEndOfPeriod = 0;
-            const int paymentAtTheBeginningOfPeriod = 1;
-            var timingOffset = type != 0.0 ? paymentAtTheBeginningOfPeriod : paymentAtTheEndOfPeriod;
-
-            return (-futureValue - presentValue * Math.Pow(1.0 + rate, numberOfPayments)) /
-               (1 + rate * timingOffset) / ((Math.Pow(1.0 + rate, numberOfPayments) - 1) / rate);
+            return Annuity.GetPayment(rate, numberOfPayments, presentValue, futureValue, type != 0).ToAnyValue();
         }
 
         private static AnyValue Ppmt(double rate, double period, double numberOfPayments, double presentValue, double futureValue, double type)
         {
-            if (numberOfPayments <= 0 || rate <= -1)
-                return XLError.NumberInvalid;
-
-            numberOfPayments = Math.Ceiling(numberOfPayments);
-
-            if (period < 1 || period > numberOfPayments)
-                return XLError.NumberInvalid;
-
-            var payment = PmtInternal(rate, numberOfPayments, presentValue, futureValue, type);
-            return payment - IpmtInternal(rate, period, payment, presentValue, type);
+            return Annuity.GetPrincipalPayment(rate, period, numberOfPayments, presentValue, futureValue, type != 0).ToAnyValue();
         }
 
         private static AnyValue Pv(double rate, double numberOfPayments, double pmt, double futureValue, double type)
         {
-            if (rate <= -1)
-                return XLError.NumberInvalid;
-
-            if (rate == 0.0)
-                return -(futureValue + pmt * numberOfPayments);
-
-            if (type != 0.0)
-                pmt *= (1 + rate);
-
-            // A growth that is too small for a double is a divisor of zero.
-            var growth = Math.Pow(1 + rate, numberOfPayments);
-            if (growth == 0)
-                return XLError.DivisionByZero;
-
-            var presentValue = -(futureValue + pmt * (growth - 1) / rate) / growth;
-            if (double.IsNaN(presentValue) || double.IsInfinity(presentValue))
-                return XLError.NumberInvalid;
-
-            return presentValue;
+            return Annuity.GetPresentValue(rate, numberOfPayments, pmt, futureValue, type != 0).ToAnyValue();
         }
 
         private static AnyValue Rate(CalcContext ctx, double numberOfPayments, double pmt, double presentValue, double futureValue, double type, double guess)
         {
-            if (guess <= -1)
-                return XLError.IncompatibleValue;
-
-            if (numberOfPayments <= 0)
-                return XLError.NumberInvalid;
-
-            // Amounts with the same sign can't have the sum zero for a rate greater than -1.
-            var hasPositiveAmount = pmt > 0 || presentValue > 0 || futureValue > 0;
-            var hasNegativeAmount = pmt < 0 || presentValue < 0 || futureValue < 0;
-            if (!hasPositiveAmount || !hasNegativeAmount)
-                return XLError.NumberInvalid;
-
-            // Without a value for the guess, the secant method can't start or continue.
-            var timing = type != 0.0 ? 1 : 0;
-            var size = Math.Max(Math.Abs(pmt), Math.Max(Math.Abs(presentValue), Math.Abs(futureValue)));
-            if (!TryFindRateBySecants(ctx, guess, GetFutureValue, Accuracy * Math.Min(1, size), out var result))
-            {
-                // The equation of the present value has the same roots and the same signs, but its values are not large
-                // for a positive rate.
-                result = FindRateNearGuess(ctx, guess, rate =>
-                {
-                    var (first, second, third) = GetTerms(rate);
-
-                    // The terms are zero only when they are too small for a double. So their sum has no sign.
-                    return first == 0 && second == 0 && third == 0 ? double.NaN : first + second + third;
-                });
-            }
-
-            return IsRoot(result) ? result.ToAnyValue() : XLError.NumberInvalid;
-
-            // pv * (1 + rate)^nper + pmt * (1 + rate * type) * ((1 + rate)^nper - 1) / rate + fv
-            double GetFutureValue(double rate)
-            {
-                if (Math.Abs(rate) < MinSeriesRate)
-                {
-                    // The perpetuity is too large here, so the difference has no digits of the rate.
-                    var valueAtZero = presentValue + pmt * numberOfPayments + futureValue;
-                    var derivativeAtZero = presentValue * numberOfPayments + pmt * (numberOfPayments * (numberOfPayments - 1) / 2 + timing * numberOfPayments);
-                    return valueAtZero + derivativeAtZero * rate;
-                }
-
-                var growth = Math.Pow(1 + rate, numberOfPayments);
-                var perpetuity = pmt * (1 + rate * timing) / rate;
-                return growth * (presentValue + perpetuity) - perpetuity + futureValue;
-            }
-
-            // The terms of the present value, the payments and the future value.
-            (double, double, double) GetTerms(double rate)
-            {
-                if (rate < -MinSeriesRate)
-                {
-                    var growth = Math.Pow(1 + rate, numberOfPayments);
-                    return (presentValue * growth, pmt * (1 + rate * timing) * (growth - 1) / rate, futureValue);
-                }
-
-                // The quotient loses all its digits for a rate near zero, so use the first terms of its series.
-                var discount = Math.Pow(1 + rate, -numberOfPayments);
-                var annuity = rate < MinSeriesRate
-                    ? numberOfPayments - numberOfPayments * (numberOfPayments + 1) / 2 * rate
-                    : (1 - discount) / rate;
-                return (presentValue, pmt * (1 + rate * timing) * annuity, futureValue * discount);
-            }
-
-            // The terms of a root cancel out. If a term is too small for a double, the sign changes, but the other terms
-            // stay.
-            bool IsRoot(ScalarValue value)
-            {
-                if (!value.TryPickNumber(out var rate))
-                    return false;
-
-                const double maxError = 0.001;
-                var (first, second, third) = GetTerms(rate);
-                var size = Math.Abs(first) + Math.Abs(second) + Math.Abs(third);
-                return size > 0 && Math.Abs(first + second + third) <= maxError * size;
-            }
+            return guess > -1
+                ? Annuity.FindRate(ctx, numberOfPayments, pmt, presentValue, futureValue, type != 0, guess).ToAnyValue()
+                : XLError.IncompatibleValue;
         }
 
         private static ScalarValue Rri(CalcContext ctx, double numberOfPeriods, double presentValue, double futureValue)
@@ -738,51 +564,6 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return XLError.NumberInvalid;
-        }
-
-        /// <summary>
-        /// Find a root of a function by the secant method, as RATE does in Excel. The path of the search determines which
-        /// root Excel finds and when it finds none.
-        /// </summary>
-        /// <param name="ctx">Calculation context.</param>
-        /// <param name="guess">The first estimate of the rate.</param>
-        /// <param name="function">The function.</param>
-        /// <param name="accuracy">The search ends when the value of the function is nearer to zero than this value.</param>
-        /// <param name="result">The rate, or <c>#NUM!</c> when the search ends without a root.</param>
-        /// <returns><c>false</c> when a value of the function is too large for a double.</returns>
-        private static bool TryFindRateBySecants(CalcContext ctx, double guess, Func<double, double> function, double accuracy, out ScalarValue result)
-        {
-            // The documentation has 20 iterations. Excel finds rates that need more.
-            const int maxIterations = 200;
-            const double firstStep = 1e-3;
-
-            // The value of a function with large terms can stay above the accuracy. Then the rate does not change.
-            const double minStep = 1e-10;
-
-            result = XLError.NumberInvalid;
-            var previousRate = guess;
-            var previousValue = function(previousRate);
-            var rate = previousValue > 0 ? guess - firstStep : guess + firstStep;
-            for (var iteration = 0; iteration < maxIterations; iteration++)
-            {
-                ctx.ThrowIfCancelled();
-                if (rate <= -1)
-                    return true;
-
-                var value = double.IsFinite(rate) ? function(rate) : double.NaN;
-                if (!double.IsFinite(previousValue) || !double.IsFinite(value))
-                    return false;
-
-                if (iteration > 0 && (Math.Abs(value) < accuracy || Math.Abs(rate - previousRate) < minStep))
-                {
-                    result = rate;
-                    return true;
-                }
-
-                (previousRate, previousValue, rate) = (rate, value, (previousRate * value - rate * previousValue) / (value - previousValue));
-            }
-
-            return true;
         }
 
         /// <summary>

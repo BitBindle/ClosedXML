@@ -19,10 +19,10 @@ public class FunctionsTests
     }
 
     // A cell can't have a value that is infinite or not a number
-    [TestCase("PMT(12,360,1000)")]
-    [TestCase("IPMT(12,1,360,1000,0,0)")]
-    [TestCase("PPMT(12,1,360,1000)")]
-    [TestCase("PPMT(0.1,1,10000,1000)")]
+    [TestCase("PMT(1E+200,360,1E+200)")]
+    [TestCase("IPMT(1E+200,1,360,1E+200,0,0)")]
+    [TestCase("PPMT(0,1,1E-300,1E+300)")]
+    [TestCase("PPMT(-0.9,1,10000,1000)")]
     [TestCase("SLN(1E+308,-1E+308,1)")]
     [TestCase("CONVERT(1E+300,\"Ym\",\"ym\")")]
     [TestCase("NORMDIST(0,0,EXP(-714),FALSE)")]

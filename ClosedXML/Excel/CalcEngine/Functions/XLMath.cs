@@ -357,7 +357,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// The result has the rounding errors of Excel, e.g. <c>8^(1/3)</c> is <c>1.9999999999999998</c>. Recorded results of Excel
         /// for Mac agree with these steps to the last digit. Excel for Windows has a different last digit for some powers.
         /// </remarks>
-        internal static OneOf<double, XLError> Pow(double value, double power)
+        internal static OneOf<double, XLError> Pow(double value, double power) => Pow(value, power, usesRegister: false);
+
+        /// <inheritdoc cref="Pow(double, double)"/>
+        /// <param name="value">The base.</param>
+        /// <param name="power">The exponent.</param>
+        /// <param name="usesRegister">Round each step two times, as Excel for Windows does. See <see cref="RegisterMath"/>.</param>
+        internal static OneOf<double, XLError> Pow(double value, double power, bool usesRegister)
         {
             if (value == 0 && power <= 0)
                 return power == 0 ? XLError.NumberInvalid : XLError.DivisionByZero;
@@ -367,46 +373,51 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var size = Math.Abs(power);
             var positivePower = value == 10 && size == Math.Truncate(size) && size < uint.MaxValue
                 ? ToZeroIfSubnormal(Math.Pow(value, unchecked((int)(uint)size)))
-                : PowPositive(value, size);
+                : PowPositive(value, size, usesRegister);
             if (power > 0)
                 return ToFinite(positivePower);
 
-            return positivePower == 0 ? XLError.DivisionByZero : ToFinite(ToZeroIfSubnormal(1 / positivePower));
+            return positivePower == 0 ? XLError.DivisionByZero : ToFinite(ToZeroIfSubnormal(usesRegister ? RegisterMath.Divide(1, positivePower) : 1 / positivePower));
 
             static OneOf<double, XLError> ToFinite(double number) => double.IsFinite(number) ? number : XLError.NumberInvalid;
         }
 
         /// <returns>The power, or <c>NaN</c> if there is no real result.</returns>
-        private static double PowPositive(double value, double power)
+        private static double PowPositive(double value, double power, bool usesRegister)
         {
             // A larger whole number has the steps of a fraction. A negative number then has no real result.
             if (power == Math.Truncate(power) && power < uint.MaxValue)
-                return PowBySquares(value, (uint)power);
+                return PowBySquares(value, (uint)power, usesRegister);
 
             if (value < 0)
             {
                 // The reciprocal has the 15 digits of a number in a formula, e.g. it is 3 for 0.333333333333333.
                 var root = RoundToDigits(1 / power, "G15");
-                return root % 2 == 1 ? -PowPositive(-value, power) : double.NaN;
+                return root % 2 == 1 ? -PowPositive(-value, power, usesRegister) : double.NaN;
             }
 
             // Excel does not change a very small result of the logarithm to zero.
-            return power == 0.5 ? Math.Sqrt(value) : Math.Exp(power * Math.Log(value));
+            if (power == 0.5)
+                return usesRegister ? RegisterMath.Sqrt(value) : Math.Sqrt(value);
+
+            return Math.Exp(Multiply(power, Math.Log(value), usesRegister));
         }
 
-        private static double PowBySquares(double value, uint power)
+        private static double PowBySquares(double value, uint power, bool usesRegister)
         {
             var result = 1.0;
-            for (var square = value; ; square = ToZeroIfSubnormal(square * square))
+            for (var square = value; ; square = ToZeroIfSubnormal(Multiply(square, square, usesRegister)))
             {
                 if ((power & 1) == 1)
-                    result = ToZeroIfSubnormal(result * square);
+                    result = ToZeroIfSubnormal(Multiply(result, square, usesRegister));
 
                 power >>= 1;
                 if (power == 0)
                     return result;
             }
         }
+
+        private static double Multiply(double x, double y, bool usesRegister) => usesRegister ? RegisterMath.Multiply(x, y) : x * y;
 
         /// <summary>
         /// Remove the fraction of an argument that is a whole number, e.g. a count. Excel uses the next whole number if the
