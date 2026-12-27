@@ -97,7 +97,8 @@ internal class Criteria
                     recorder.Locale();
             }
 
-            var operand = IsEuroBeforeNumber(operandText) ? operandText : ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
+            // VALUE reads a number with the symbol of the euro, but a criterion does not.
+            var operand = operandText.Contains('\u20AC') ? operandText : ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
             return new Criteria(comparison, operand, culture, timeProvider, use1904DateSystem);
         }
 
@@ -206,15 +207,6 @@ internal class Criteria
         // The text of a criterion has only 15 digits, e.g. "="&A1 with 1/3 in the cell A1. The operators = and > also
         // compare two numbers at 15 digits.
         return Compare(XLMath.CompareWithCriterion(number, actual));
-    }
-
-    /// <summary>
-    /// Has the text the symbol of the euro before the number? A criterion does not read this number, but <c>VALUE</c> does.
-    /// </summary>
-    private static bool IsEuroBeforeNumber(string text)
-    {
-        var index = text.IndexOf('\u20AC');
-        return index >= 0 && text.AsSpan(0, index).IndexOfAnyInRange('0', '9') < 0;
     }
 
     private bool CompareText(ScalarValue value, string actual)

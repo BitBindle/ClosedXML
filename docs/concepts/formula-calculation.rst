@@ -281,6 +281,8 @@ overload with records to find the formula cells that use such an operation:
 * ``NUMBERVALUE`` without the third argument, if the text has no letter, e.g.
   ``,,``.
 * ``ARRAYTOTEXT`` of an array with more than one item.
+* ``FORMULATEXT`` of a cell with a formula.
+* ``SEARCH``, if both texts have ``i``, ``I``, ``ı`` or ``İ``.
 * A text of ``GROUPBY`` and ``PIVOTBY`` for a total or for a generated header.
 * ``UPPER``, ``LOWER`` and ``PROPER`` of a text with ``i``, ``I``, ``ı`` or
   ``İ``.
