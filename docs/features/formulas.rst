@@ -279,6 +279,8 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   or too small for a number can give ``#NUM!`` or ``0``.
 * The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
   ``ODDFYIELD``. ``RATE``, ``IRR`` and ``YIELD`` give ``#NUM!`` if the search of Excel does not find a result.
+* The binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, the error functions, the variance and the
+  standard deviation, ``LINEST``, ``LOGEST``, ``TREND``, ``GROWTH`` and ``FISHER``. For example, ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
 
 Rounding
 ========

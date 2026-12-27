@@ -25,6 +25,9 @@ ClosedXML uses these parts of DnaCalc:
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
   recorded results and a part of a different workbook.
 
+Some coefficients of the gamma distribution are from the published algorithms 451 and 654 of the ACM. The algorithm 654 is also
+in the NSWC Library of Mathematics Subroutines, a work of the government of the United States.
+
 The C# code is a new implementation of the rules. The rules and the names are in these files of the directory
 `ClosedXML/Excel/CalcEngine/Functions`:
 
