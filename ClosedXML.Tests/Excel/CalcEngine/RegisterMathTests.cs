@@ -64,6 +64,7 @@ public class RegisterMathTests
             var y = 1 + random.NextDouble();
             Assert.AreEqual(Math.ScaleB(RegisterMath.Multiply(x, y), exponent), RegisterMath.Multiply(Math.ScaleB(x, exponent), y));
             Assert.AreEqual(Math.ScaleB(RegisterMath.Divide(x, y), exponent), RegisterMath.Divide(Math.ScaleB(x, exponent), y));
+            Assert.AreEqual(RegisterMath.Divide(x, y), RegisterMath.Divide(Math.ScaleB(x, exponent), Math.ScaleB(y, exponent)));
             Assert.AreEqual(Math.ScaleB(RegisterMath.Sqrt(x), exponent / 2), RegisterMath.Sqrt(Math.ScaleB(x, exponent)));
         }
     }
