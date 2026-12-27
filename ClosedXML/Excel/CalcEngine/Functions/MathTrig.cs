@@ -1547,9 +1547,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 foreach (var area in areas)
                 {
-                    foreach (var value in area)
+                    foreach (var value in ctx.GetNonBlankValues(area))
                     {
-                        ctx.ThrowIfCancelled();
                         if (value.TryPickError(out error))
                             return true;
                     }

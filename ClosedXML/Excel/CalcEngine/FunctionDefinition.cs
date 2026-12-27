@@ -152,9 +152,10 @@ namespace ClosedXML.Excel.CalcEngine
         public bool IsLambdaParameter(int paramIndex, int argCount) => paramIndex == (LambdaParameter == LastParameter ? argCount - 1 : LambdaParameter);
 
         /// <summary>
-        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>.
+        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>. Excel calculates
+        /// the body of a <c>LAMBDA</c> as an array formula, also in a normal formula.
         /// </summary>
-        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula;
+        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula && ctx.LambdaDepth == 0;
 
         /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
