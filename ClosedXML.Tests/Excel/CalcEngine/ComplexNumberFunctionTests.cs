@@ -417,6 +417,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMPRODUCT(\"1e200+1e200i\",\"1e200-1e200i\")", XLError.IncompatibleValue)]
     [TestCase("IMPRODUCT(1E-300,1E-10,1E300)", "0")]
     [TestCase("IMPRODUCT(Z1,1E300,1E300)", "0")]
+    [TestCase("IMPRODUCT(-(2^-1023))", "0")] // The factor 1 changes a very small number to zero
     [TestCase("IMSUM(9E307,9E307,#N/A)", XLError.NumberInvalid)]
     [TestCase("IMSUM(9E307,\"9E307\")", XLError.IncompatibleValue)]
     [TestCase("IMSUM(\"9E307\",9E307)", XLError.NumberInvalid)]
@@ -457,6 +458,22 @@ public class ComplexNumberFunctionTests
     [TestCase("IMLN(\"1E+300i\")", "690.775527898214+1.5707963267949i")]
     [TestCase("IMPOWER(\"1e-160+1e-160i\",-1)", XLError.NumberInvalid)]
     [TestCase("IMPOWER(\"1E+300i\",-1)", "-1E-300i")]
+    [TestCase("IMPOWER(-1E155,1)", XLError.NumberInvalid)] // The square of a negative real number is too large
+    [TestCase("IMPOWER(\"-1E+155\",0.5)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"1E+155+1i\",-0.025)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"1E+155\",1)", "1E+155")] // A positive real number has no square
+    [TestCase("IMPOWER(\"1E-160\",1)", "1E-160")]
+    [TestCase("IMPOWER(\"-1E-154\",1)", "0")]
+    [TestCase("IMPOWER(\"-i\",3)", "-1.83772268236293E-16+i")]
+    [TestCase("IMPOWER(\"1E-160i\",1)", "6.1257422745431E-177+1E-160i")]
+    [TestCase("IMPOWER(-1.3E154,1)", "-1.3E+154+1.59269299138121E+138i")]
+    [TestCase("IMEXP(\"1e-5+2e5i\")", "0.997454021377453-0.0714526097350478i")]
+    [TestCase("IMPOWER(\"-1E-154\",-1)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"-1E-160\",0)", XLError.NumberInvalid)]
+    [TestCase("IMPOWER(\"-2.2250738585072014E-308\",1)", "0")]
+    [TestCase("IMPOWER(\"1E-155-1E-200i\",1)", "0")]
+    [TestCase("IMPOWER(\"-1E-151+1E-154i\",1)", "-9.99999500000375E-152+9.99999500000604E-155i")] // One square is zero
+    [TestCase("IMPOWER(\"-1E-151+1E-154i\",-1)", "-9.99999500000375E+150-9.99999500000604E+147i")]
     [TestCase("IMPOWER(-0.49,-1E+308)", "0")] // The angle is too large
     [TestCase("IMPOWER(-0.49,1E+308)", XLError.NumberInvalid)]
     [TestCase("IMPOWER(\"-1e-200+1e-200i\",-(2^1023))", "0")] // The distance from zero is also zero

@@ -393,7 +393,8 @@ internal readonly struct ComplexNumber
         if ((Imaginary == 0 && Real > 0 ? 0 : Argument) is not { } argument)
             return null;
 
-        var modulus = ModulusOfSquares;
+        // Only a positive real number and a number without a real part have no square.
+        var modulus = Imaginary == 0 && Real < 0 ? RegisterMath.Sqrt(Product(Real, Real)) : ModulusOfSquares;
         if (!double.IsFinite(modulus))
             return null;
 
@@ -438,7 +439,7 @@ internal readonly struct ComplexNumber
 
     /// <summary>
     /// The distance from zero as the square root of the sum of the squares. A square can be too small or too large, although
-    /// the <see cref="Modulus"/> is not. A number with only one part has no square.
+    /// the <see cref="Modulus"/> is not. A number with only one part has no square here.
     /// </summary>
     private double ModulusOfSquares => Real == 0 || Imaginary == 0
         ? Math.Abs(Real + Imaginary)
