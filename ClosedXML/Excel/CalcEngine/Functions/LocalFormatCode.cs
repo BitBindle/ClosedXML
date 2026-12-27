@@ -29,11 +29,6 @@ internal sealed class LocalFormatCode
     private const char Minute = 'N';
 
     /// <summary>
-    /// The start of the marks <c>[$-F800]</c> for the long date and <c>[$-F400]</c> for the time of the operating system.
-    /// </summary>
-    private const string SystemLanguage = "[$-F";
-
-    /// <summary>
     /// The end of a month in the format of a <see cref="DatePart"/>. The characters after it are not a part of the result.
     /// </summary>
     internal const char EndOfMonth = '\uF8FF';
@@ -105,7 +100,7 @@ internal sealed class LocalFormatCode
     {
         var names = TextFormatNames.Get(culture);
         var letters = GetLetters(culture);
-        if (letters == EnglishLetters && names == TextFormatNames.English && GetSeparators(culture) is ('.', ',') && !text.Contains(SystemLanguage, StringComparison.OrdinalIgnoreCase))
+        if (letters == EnglishLetters && names == TextFormatNames.English && GetSeparators(culture) is ('.', ','))
             return (text, []);
 
         var code = new LocalFormatCode(text, culture, names, letters);
@@ -140,8 +135,11 @@ internal sealed class LocalFormatCode
         // For some languages, e.g. Arabic, .NET has separators that the settings of Windows do not have.
         var format = culture.NumberFormat;
         return format.NumberDecimalSeparator[0] is '.' or ','
-            ? (format.NumberDecimalSeparator[0], format.NumberGroupSeparator is [var groupSeparator, ..] ? groupSeparator : default)
+            ? (format.NumberDecimalSeparator[0], GetGroupSeparator(format.NumberGroupSeparator))
             : ('.', ',');
+
+        // If the settings of Windows have a no-break space, Excel uses the usual space. A no-break space in the format is a text.
+        static char GetGroupSeparator(string separator) => separator.Length == 0 ? default : separator[0] == '\u00A0' ? ' ' : separator[0];
     }
 
     private bool TryAddSection(ReadOnlySpan<char> section)
@@ -152,9 +150,7 @@ internal sealed class LocalFormatCode
         var hasTime = false;
         var fractionDigits = 0;
         var firstPart = _parts.Count;
-        var start = _result.Length;
         var language = "";
-        var condition = "";
         for (int i = 0, length; i < section.Length; i += length)
         {
             length = GetTokenLength(section[i..]);
@@ -172,12 +168,8 @@ internal sealed class LocalFormatCode
                     language = token.ToString();
 
                 hasTime |= isPart;
-                var position = _result.Length;
                 if (!TryAddBracket(token))
                     return false;
-
-                if (TextFormat.IsCondition(token))
-                    condition = _result.ToString(position, _result.Length - position);
             }
             else if (IsSign(token))
             {
@@ -230,16 +222,6 @@ internal sealed class LocalFormatCode
             {
                 _result.Append(token);
             }
-        }
-
-        // Excel shows the long date or the time of the operating system in place of a section for a number.
-        var isLongDate = language.Equals("[$-F800]", StringComparison.OrdinalIgnoreCase);
-        if (!hasText && (isLongDate || language.Equals("[$-F400]", StringComparison.OrdinalIgnoreCase)))
-        {
-            _parts.RemoveRange(firstPart, _parts.Count - firstPart);
-            _result.Length = start;
-            _result.Append(condition).Append(language).Append(isLongDate ? "yyyy" : "h:mm:ss");
-            return true;
         }
 
         if (firstPart == _parts.Count)
@@ -427,10 +409,10 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Is the character the space that separates groups of digits? Excel uses the usual space, also if the settings of Windows have
-    /// a no-break space.
+    /// Is the character the usual space that separates groups of digits? In French, .NET has a narrow no-break space. There, Excel
+    /// accepts both spaces.
     /// </summary>
-    private bool IsGroupSpace(char c) => c == ' ' && _groupSeparator is ' ' or '\u00A0' or '\u202F';
+    private bool IsGroupSpace(char c) => c == ' ' && _groupSeparator is ' ' or '\u202F';
 
     /// <summary>
     /// A part of a date that the library for number formats can't show. For the library, the letter <c>m</c> beside an hour is

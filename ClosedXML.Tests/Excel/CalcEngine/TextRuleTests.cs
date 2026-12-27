@@ -661,6 +661,11 @@ public class TextRuleTests
     [TestCase("fr-FR", "TEXT(1234.5,\"# ##0,00\u00A0\u20AC\")", "1\u202F234,50\u00A0\u20AC")]
     [TestCase("fr-FR", "TEXT(1234.5,\"# ##0,00\"\" \u20AC\"\"\")", "1\u202F234,50 \u20AC")]
     [TestCase("fr-FR", "TEXT(1.5,\"# ?/?\")", "#VALUE!")]
+    // A no-break space is not a separator, also if .NET has it in the culture.
+    [TestCase("cs-CZ", "TEXT(1234.5,\"0,00\u00A0K\u010D\")", "1234,50\u00A0K\u010D")]
+    [TestCase("sv-SE", "TEXT(0.25,\"0\u00A0%\")", "25\u00A0%")]
+    [TestCase("pl-PL", "TEXT(1234567,\"# ##0\")", "1\u00A0234\u00A0567")]
+    [TestCase("pl-PL", "TEXT(1234567,\"# ##0 \")", "1\u00A0235")]
     // The minute and the month have the same rounding as the other parts.
     [TestCase("de-DE", "TEXT(59.96/86400,\"mm:ss,0\")", "01:00,0")]
     [TestCase("de-DE", "TEXT(59.94/86400,\"mm:ss,0\")", "00:59,9")]
@@ -828,6 +833,43 @@ public class TextRuleTests
         var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
         culture.NumberFormat.NumberGroupSeparator = " ";
         Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // Excel shows the long date or the time for the first four formats, and an error for a negative number. The other formats are
+    // not recorded.
+    [TestCase("TEXT(45000.75,\"[$-1F800]dddd\")", "Wednesday, March 15, 2023")]
+    [TestCase("TEXT(45000.75,\"[$-F800]0\")", "Wednesday, March 15, 2023")]
+    [TestCase("TEXT(45000.75,\"\"\"a\"\"[$-F800]dddd\")", "Wednesday, March 15, 2023")]
+    [TestCase("TEXT(45000.75,\"[$-F400]0.00\")", "6:00:00 PM")]
+    [TestCase("TEXT(45000.75,\"[$-F800]@\")", "45000.75")]
+    [TestCase("TEXT(45000.75,\"[$-x-sysdate]dddd\")", "Wednesday, March 15, 2023")]
+    [TestCase("TEXT(45000.75,\"[$-x-systime]0\")", "6:00:00 PM")]
+    [TestCase("TEXT(45000.75,\"[$-F800]\")", "Wednesday, March 15, 2023")]
+    [TestCase("TEXT(-46000.25,\"[$-F800];[$-F400]\")", "#VALUE!")]
+    [TestCase("TEXT(45000.75,\"[>5][$-F400]0/5;0\")", "6:00:00 PM")]
+    [TestCase("TEXT(45000.75,\"[$-F800]0 mmm\")", "#VALUE!")]
+    [Issue("359")]
+    public void Language_can_select_the_pattern_of_the_operating_system(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(CultureInfo.GetCultureInfo("en-US"), formula));
+    }
+
+    // Only the first result is recorded.
+    [TestCase("TEXT(0,\" e-\")", " 1900-")]
+    [TestCase("TEXT(45000,\"e-mm\")", "2023-03")]
+    [Issue("359")]
+    public void Small_letter_e_before_a_sign_is_the_year(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(CultureInfo.GetCultureInfo("en-US"), formula));
+    }
+
+    // These results are not recorded.
+    [TestCase("TEXT(5,\"[$EUR ]0\")", "EUR 5")]
+    [TestCase("TEXT(5,\"[Red ]0\")", "5")]
+    [Issue("359")]
+    public void Currency_symbol_keeps_the_space_at_its_end(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(CultureInfo.GetCultureInfo("en-US"), formula));
     }
 
     // Excel shows the long date and the time of the operating system, so the letters after the mark have no effect.
