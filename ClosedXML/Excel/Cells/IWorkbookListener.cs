@@ -1,4 +1,6 @@
-﻿namespace ClosedXML.Excel;
+﻿using ClosedXML.Excel.CalcEngine.Visitors;
+
+namespace ClosedXML.Excel;
 
 /// <summary>
 /// Listener for components that need to be notified about structural changes of a workbook
@@ -20,8 +22,8 @@ internal interface IWorkbookListener
     /// The workbook deletes a sheet. Each component changes its references to the sheet to <c>#REF!</c>. The workbook does
     /// not call the method for the components of the deleted sheet.
     /// </summary>
-    /// <param name="sheetName">The name of the deleted sheet.</param>
-    void OnSheetDeleted(string sheetName);
+    /// <param name="visitor">The visitor that changes the formulas. It has the name of the deleted sheet.</param>
+    void OnSheetDeleted(DeletedSheetVisitor visitor);
 
     /// <summary>
     /// The user gave a new name to a table or to its fields. Each component changes the structured references of its formulas.
