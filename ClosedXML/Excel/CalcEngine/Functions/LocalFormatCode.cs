@@ -59,6 +59,7 @@ internal sealed class LocalFormatCode
     private static readonly (string Local, string English) EnglishLetters = ("dmyhs", "dmyhs");
 
     private readonly string _text;
+    private readonly CultureInfo _culture;
     private readonly TextFormatNames _names;
     private readonly (string Local, string English) _letters;
     private readonly char _decimalSeparator;
@@ -72,20 +73,15 @@ internal sealed class LocalFormatCode
     private readonly List<DatePart> _parts = [];
     private char _placeholder = '\uE000';
 
-    private LocalFormatCode(string text, CultureInfo culture)
+    private LocalFormatCode(string text, CultureInfo culture, TextFormatNames names, (string Local, string English) letters)
     {
         _text = text;
-        _names = TextFormatNames.Get(culture);
-        var language = culture.TwoLetterISOLanguageName;
-        var hasLetters = Letters.TryGetValue(language, out _letters);
-
-        // It is not known if the other countries with this language have the letter a or the letter y, so both are valid.
-        if (!hasLetters || (language == "es" && culture.Name is not ("es" or "es-ES" or "es-MX")))
-            _letters = EnglishLetters;
-
+        _culture = culture;
+        _names = names;
+        _letters = letters;
         _decimalSeparator = culture.NumberFormat.NumberDecimalSeparator[0];
         _groupSeparator = culture.NumberFormat.NumberGroupSeparator is [var separator, ..] ? separator : default;
-        _hasDateSlash = !hasLetters || culture.DateTimeFormat.DateSeparator == "/";
+        _hasDateSlash = !Letters.ContainsKey(culture.TwoLetterISOLanguageName) || culture.DateTimeFormat.DateSeparator == "/";
         _result = new StringBuilder(text.Length + 8);
     }
 
@@ -98,10 +94,12 @@ internal sealed class LocalFormatCode
     /// </returns>
     internal static (string Text, IReadOnlyList<DatePart> Parts)? Read(string text, CultureInfo culture)
     {
-        var code = new LocalFormatCode(text, culture);
-        if (code._letters == EnglishLetters && code._decimalSeparator == '.' && code._groupSeparator == ',' && code._names == TextFormatNames.English)
-            return (text, code._parts);
+        var names = TextFormatNames.Get(culture);
+        var letters = GetLetters(culture);
+        if (letters == EnglishLetters && names == TextFormatNames.English && culture.NumberFormat is { NumberDecimalSeparator: ['.', ..], NumberGroupSeparator: [',', ..] })
+            return (text, []);
 
+        var code = new LocalFormatCode(text, culture, names, letters);
         for (var start = 0; start < text.Length;)
         {
             var end = start;
@@ -120,6 +118,14 @@ internal sealed class LocalFormatCode
         return (code._result.ToString(), code._parts);
     }
 
+    private static (string Local, string English) GetLetters(CultureInfo culture)
+    {
+        // It is not known if the other countries with Spanish have the letter a or the letter y, so both are valid.
+        var language = culture.TwoLetterISOLanguageName;
+        var hasBothLetters = language == "es" && culture.Name is not ("es" or "es-ES" or "es-MX");
+        return !hasBothLetters && Letters.TryGetValue(language, out var letters) ? letters : EnglishLetters;
+    }
+
     private bool TryAddSection(ReadOnlySpan<char> section)
     {
         var (isDate, hasSlash) = GetKind(section);
@@ -133,6 +139,7 @@ internal sealed class LocalFormatCode
         {
             length = GetTokenLength(section[i..]);
             var token = section.Slice(i, length);
+            hasPart |= IsDatePart(token);
             if (IsGeneral(token))
             {
                 _result.Append(TextFormatNames.English.General);
@@ -142,7 +149,8 @@ internal sealed class LocalFormatCode
                 if (token.StartsWith("[$"))
                     language = token.ToString();
 
-                hasPart |= AddBracket(token);
+                hasSecond |= GetElapsedLetter(token) is 's' or 'S';
+                AddBracket(token);
             }
             else if (IsSign(token))
             {
@@ -150,7 +158,6 @@ internal sealed class LocalFormatCode
             }
             else if (GetLetter(token[0]) is { } letter)
             {
-                hasPart = true;
                 hasSecond |= letter == 's';
                 if (letter is Month or Minute)
                     AddPart(letter, length);
@@ -195,11 +202,12 @@ internal sealed class LocalFormatCode
         }
 
         // Excel shows the long date or the time of the operating system in place of the format.
-        if (language.Equals("[$-F800]", StringComparison.OrdinalIgnoreCase) || language.Equals("[$-F400]", StringComparison.OrdinalIgnoreCase))
+        var isLongDate = language.Equals("[$-F800]", StringComparison.OrdinalIgnoreCase);
+        if (isLongDate || language.Equals("[$-F400]", StringComparison.OrdinalIgnoreCase))
         {
             _parts.RemoveRange(firstPart, _parts.Count - firstPart);
             _result.Length = start;
-            _result.Append(section);
+            _result.Append(language).Append(isLongDate ? "yyyy" : "h:mm:ss");
             return true;
         }
 
@@ -223,11 +231,25 @@ internal sealed class LocalFormatCode
             length = GetTokenLength(section[i..]);
             var token = section.Slice(i, length);
             hasSlash |= token[0] == '/';
-            if (!IsGeneral(token) && !IsSign(token))
-                isDate |= token[0] == '[' ? GetElapsedLetter(token) is not null : GetLetter(token[0]) is not null || token[0] is 'e' or 'E' or 'b' or 'B' || token is "aaa" or "aaaa";
+            isDate |= IsDatePart(token);
         }
 
         return (isDate, hasSlash);
+    }
+
+    /// <summary>
+    /// Is the token a part of a date or of a time? The letters <c>b</c> and <c>e</c> are a year in each language, and <c>g</c> is an
+    /// era if it has no other meaning.
+    /// </summary>
+    private bool IsDatePart(ReadOnlySpan<char> token)
+    {
+        if (IsGeneral(token) || IsSign(token))
+            return false;
+
+        if (token[0] == '[')
+            return GetElapsedLetter(token) is not null;
+
+        return GetLetter(token[0]) is not null || token[0] is 'b' or 'B' or 'e' or 'E' or 'g' or 'G' || TextFormat.IsDateLetterA(token, _culture);
     }
 
     private int GetTokenLength(ReadOnlySpan<char> text)
@@ -278,13 +300,12 @@ internal sealed class LocalFormatCode
     /// <summary>
     /// Add a text in brackets.
     /// </summary>
-    /// <returns>Is the text an elapsed time?</returns>
-    private bool AddBracket(ReadOnlySpan<char> token)
+    private void AddBracket(ReadOnlySpan<char> token)
     {
         if (GetElapsedLetter(token) is { } letter)
         {
             _result.Append('[').Append(letter, token.Length - 2).Append(']');
-            return true;
+            return;
         }
 
         // The number of a condition has the decimal separator of the language, e.g. [>1,5].
@@ -292,8 +313,6 @@ internal sealed class LocalFormatCode
             _result.Append(token).Replace(_decimalSeparator, '.', _result.Length - token.Length, token.Length);
         else
             _result.Append(token);
-
-        return false;
     }
 
     private void AddPart(char letter, int length)

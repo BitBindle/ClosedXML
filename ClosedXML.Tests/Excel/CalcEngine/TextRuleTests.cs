@@ -456,7 +456,64 @@ public class TextRuleTests
         Assert.AreEqual(expected, TextFormat.TryCreate(format, cultureInfo)?.Format(-5d, cultureInfo, use1904DateSystem: false));
     }
 
-    // The recorded results of Excel for nine regions in the repository DnaCalc/DnaCalc.
+    // The recorded results of Excel for six regions in the repository DnaCalc/DnaCalc.
+    [TestCase("en-US", "TEXT(1234.5,\"#,##0.00\")", "1,234.50")]
+    [TestCase("en-US", "TEXT(1234.5,\"0,00\")", "1,235")]
+    [TestCase("en-US", "TEXT(1234567.891,\"# ##0,00\")", "1,2 34,568")]
+    [TestCase("en-US", "TEXT(-1234.5,\"$#,##0.00\")", "-$1,234.50")]
+    [TestCase("en-US", "TEXT(46000.75,\"dd/mm/yyyy hh:mm\")", "09/12/2025 18:00")]
+    [TestCase("en-US", "TEXT(46000.75,\"d mmmm yyyy\")", "9 December 2025")]
+    [TestCase("en-US", "TEXT(46000.75,\"dddd ddd mmm\")", "Tuesday Tue Dec")]
+    [TestCase("en-US", "TEXT(46000.75,\"yyyy/mm/dd\")", "2025/12/09")]
+    [TestCase("en-US", "TEXT(46000.75,\"h:mm AM/PM\")", "6:00 PM")]
+    [TestCase("en-US", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "Tuesday 9 December 2025")]
+    [TestCase("en-US", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "Dienstag 9 Dezember 2025")]
+    [TestCase("en-US", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "mardi 9 d\u00E9cembre 2025")]
+    [TestCase("en-US", "TEXT(46000.75,\"[$-F800]dddd, mmmm dd, yyyy\")", "Tuesday, December 9, 2025")]
+    [TestCase("en-US", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "6:00:00 PM")]
+    [TestCase("en-US", "TEXT(46000.75,\"m/d/yyyy\")", "12/9/2025")]
+    [TestCase("en-US", "TEXT(1234.5,\"General\")", "1234.5")]
+    [TestCase("en-US", "TEXT(0.00001234,\"General\")", "0.00001234")]
+    [TestCase("en-US", "TEXT(1234567.891,\"#.##0,00\")", "1234567.89100")]
+    [TestCase("en-US", "TEXT(1234567.891,\"#,##0.00\")", "1,234,567.89")]
+    [TestCase("en-US", "TEXT(46000,\"mmm\")", "Dec")]
+    [TestCase("en-US", "TEXT(46000,\"mmmm\")", "December")]
+    [TestCase("en-US", "TEXT(46000,\"mmmmm\")", "D")]
+    [TestCase("en-US", "TEXT(46000,\"ddd\")", "Tue")]
+    [TestCase("en-US", "TEXT(46000,\"dddd\")", "Tuesday")]
+    [TestCase("en-US", "TEXT(46000,\"dd/mmm/yy\")", "09/Dec/25")]
+    [TestCase("en-US", "TEXT(1234.5,\"$#,##0.00;($#,##0.00)\")", "$1,234.50")]
+    [TestCase("en-US", "TEXT(12345678.9,\"#,##0\")", "12,345,679")]
+    [TestCase("en-US", "TEXT(\"1,5\",\"0.00\")", "1,5")]
+    [TestCase("en-US", "TEXT(\"3/4/2026\",\"yyyy-mm-dd\")", "2026-03-04")]
+    [TestCase("ja-JP", "TEXT(1234.5,\"#,##0.00\")", "1,234.50")]
+    [TestCase("ja-JP", "TEXT(1234.5,\"0,00\")", "1,235")]
+    [TestCase("ja-JP", "TEXT(1234567.891,\"# ##0,00\")", "1,2 34,568")]
+    [TestCase("ja-JP", "TEXT(-1234.5,\"$#,##0.00\")", "-$1,234.50")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"dd/mm/yyyy hh:mm\")", "09/12/2025 18:00")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"d mmmm yyyy\")", "9 12\u6708 2025")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"yyyy/mm/dd\")", "2025/12/09")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"h:mm AM/PM\")", "6:00 \u5348\u5F8C")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"[$-409]dddd d mmmm yyyy\")", "Tuesday 9 December 2025")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"[$-407]dddd d mmmm yyyy\")", "Dienstag 9 Dezember 2025")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "mardi 9 d\u00E9cembre 2025")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "18:00:00")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"m/d/yyyy\")", "12/9/2025")]
+    [TestCase("ja-JP", "TEXT(1234567.891,\"#.##0,00\")", "1234567.89100")]
+    [TestCase("ja-JP", "TEXT(1234567.891,\"#,##0.00\")", "1,234,567.89")]
+    [TestCase("ja-JP", "TEXT(46000,\"mmmm\")", "12\u6708")]
+    [TestCase("ja-JP", "TEXT(46000,\"mmmmm\")", "1")]
+    [TestCase("ja-JP", "TEXT(46000,\"ddd\")", "\u706B")]
+    [TestCase("ja-JP", "TEXT(46000,\"dddd\")", "\u706B\u66DC\u65E5")]
+    [TestCase("ja-JP", "TEXT(1234.5,\"$#,##0.00;($#,##0.00)\")", "$1,234.50")]
+    [TestCase("ja-JP", "TEXT(12345678.9,\"#,##0\")", "12,345,679")]
+    [TestCase("ja-JP", "TEXT(\"1,5\",\"0.00\")", "1,5")]
+    [TestCase("ja-JP", "TEXT(\"3/4/2026\",\"yyyy-mm-dd\")", "3/4/2026")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"d mmmm yyyy\")", "d d\u00E9cembre yyyy")]
+    [TestCase("fr-FR", "TEXT(46000.75,\"[$-40C]dddd d mmmm yyyy\")", "dddd d d\u00E9cembre yyyy")]
+    [TestCase("fr-FR", "TEXT(46000,\"mmmm\")", "d\u00E9cembre")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"h:mm AM/PM\")", "h:mm \u00D6S")]
+    [TestCase("tr-TR", "TEXT(46000.75,\"[$-F800]dddd, mmmm dd, yyyy\")", "9 Aral\u0131k 2025 Sal\u0131")]
     [TestCase("en-US", "TEXT(46000.75,\"T.M.JJJJ\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(46000,\"TT.MM.JJJJ\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(46000,\"jj/mm/aaaa\")", "#VALUE!")]
@@ -630,10 +687,46 @@ public class TextRuleTests
         Assert.AreEqual(expected, Evaluate(culture, formula));
     }
 
+    // The results are not recorded. The rules are those of the recorded formats.
+    [TestCase("ja-JP", "TEXT(46000,\"[$-411]ge.m.d\")", "R7.12.9")]
+    [TestCase("zh-TW", "TEXT(46000,\"e.m.d\")", "2025.12.9")]
+    [TestCase("zh-CN", "TEXT(46000,\"aaa.m.d\")", "\u5468\u4E8C.12.9")]
+    [TestCase("es-MX", "TEXT(46284,\"aaaa.mm.dd\")", "2026.09.19")]
+    [TestCase("fr-CA", "TEXT(46000,\"aaaa/mm/jj\")", "2025/12/09")]
+    [TestCase("de-DE", "TEXT(46000,\"JJJJ/MM/TT\")", "2025/12/09")]
+    [TestCase("ja-JP", "TEXT(1.25/86400,\"[ss].00\")", "01.25")]
+    [TestCase("de-DE", "TEXT(1.25/86400,\"[ss],00\")", "01,25")]
+    [TestCase("fi-FI", "TEXT(1.25/86400,\"[S],0\")", "1,3")]
+    [TestCase("de-DE", "TEXT(\"abc\",\"0;0;0;m\")", "abc")]
+    [TestCase("de-DE", "TEXT(\"abc\",\"0;0;0;@m\")", "#VALUE!")]
+    [TestCase("tr-TR", "TEXT(\"abc\",\"0;0;0;a\")", "abc")]
+    [TestCase("en-US", "TEXT(\"abc\",\"0;0;0;m\")", "abc")]
+    [Issue("359")]
+    public void Each_part_of_a_date_has_the_same_rules(string culture, string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // Excel shows the long date and the time of the operating system, so the letters after the mark have no effect.
+    [TestCase("de-DE", "[$-F800]TTTT, T. MMMM JJJJ", "[$-F800]TTTT")]
+    [TestCase("de-CH", "[$-F800]TTTT, T. MMMM JJJJ", "[$-F800]TTTT")]
+    [TestCase("fi-FI", "[$-F800]pppp p. kkkk vvvv", "[$-F800]pppp")]
+    [TestCase("nl-NL", "[$-F400]uu:mm:ss", "[$-F400]u")]
+    [Issue("359")]
+    public void Letters_after_a_mark_of_the_operating_system_have_no_effect(string culture, string format, string otherFormat)
+    {
+        var text = Evaluate(culture, $"TEXT(46000.75,\"{format}\")");
+        Assert.AreEqual(Evaluate(culture, $"TEXT(46000.75,\"{otherFormat}\")"), text);
+        StringAssert.Contains(format.Contains("F800") ? "2025" : "18", text);
+    }
+
     // Excel does not know the English letters in these languages.
     [TestCase("de-DE", "TEXT(-1,\"yyyy/m/d\")", "#VALUE!")]
-    [TestCase("de-DE", "TEXT(-1.25,\"mm\")", "00")]
     [TestCase("nl-NL", "TEXT(-1,\"h:mm:ss\")", "-h:00:00")]
+    // The results of the next formats are not recorded. The sign is the same as for the other parts.
+    [TestCase("de-DE", "TEXT(-1.25,\"mm\")", "-00")]
+    [TestCase("de-DE", "TEXT(-1.25,\"h:mm\")", "-6:00")]
+    [TestCase("de-DE", "TEXT(-1.25,\"0;mm\")", "00")]
     [Issue("359")]
     public void Format_of_a_negative_date_has_the_letters_of_the_language(string culture, string formula, string expected)
     {
