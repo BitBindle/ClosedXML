@@ -44,7 +44,13 @@ namespace ClosedXML.Excel
             var deletedRanges = _ranges.Where(c => c.RangeAddress.IsValid).Select(c => c.GetDeletedRange()).ToList();
             using (ArrayFormulaShiftCheck.BeginDeleteOfParts(deletedRanges, rows: false, byFirstLineNumber: false))
             using (XLDeleteCollector.Begin(_ranges))
+            {
+                foreach (var fullColumns in deletedRanges.Where(range => range.IsEntireColumn()).GroupBy(range => range.Worksheet))
+                    fullColumns.Key.Internals.ColumnsCollection.RemoveTailBeforeDelete(fullColumns.Select(range => range.RangeAddress.FirstAddress.ColumnNumber));
+
                 _ranges.OrderByDescending(c => c.ColumnNumber()).ForEach(r => r.Delete());
+            }
+
             _ranges.Clear();
         }
 

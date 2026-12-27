@@ -45,6 +45,11 @@ internal class FormulaReferences
 
     internal HashSet<(string Table, string Column, string Symbol)> StructuredReferences { get; } = new();
 
+    /// <summary>
+    /// The names of the tables in structured references.
+    /// </summary>
+    private HashSet<string> Tables { get; } = new(XLTables.NameComparer);
+
     internal static FormulaReferences ForFormula(string formula)
     {
         var references = new FormulaReferences(formula);
@@ -58,6 +63,8 @@ internal class FormulaReferences
     /// Is the sheet the first or the last sheet of a 3D reference?
     /// </summary>
     internal bool ContainsSheetRangeEnd(string worksheetName) => SheetRangeEnds.Contains(worksheetName);
+
+    internal bool ContainsAnyTable(IReadOnlySet<string> tables) => Tables.Overlaps(tables);
 
     internal XLRanges GetExternalRanges(XLWorkbook workbook, Point anchor)
     {
@@ -130,10 +137,13 @@ internal class FormulaReferences
         public override object? StructureReference(FormulaReferences context, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area,
             ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
         {
+            var tableName = table.ToString();
+            context.Tables.Add(tableName);
+
             // TODO: Temporary placeholder, extract range detection from CalculationVisitor
             // The first column is empty for a reference to the whole table.
             if (!firstColumn.IsEmpty)
-                context.StructuredReferences.Add((table.ToString(), firstColumn.ToString(), context._formula.Substring(range.Start, range.End - range.Start)));
+                context.StructuredReferences.Add((tableName, firstColumn.ToString(), context._formula.Substring(range.Start, range.End - range.Start)));
 
             return base.StructureReference(context, range, table, area, firstColumn, lastColumn);
         }

@@ -1162,8 +1162,8 @@ namespace ClosedXML.Excel
             ShiftFormulaReferences(new ReferenceShiftOnInsertRefModVisitor(new SheetArea(Worksheet.Name, insertedColumns), shiftDown: false));
 
             Worksheet.Internals.CellsCollection.InsertAreaAndShiftRight(insertedRange);
-            if (!areColumnsMoved)
-                InsertedCellFormats.KeepMovedRight(Worksheet, insertedRange);
+            if (!areColumnsMoved && insertedRange.RightColumn < XLHelper.MaxColumnNumber)
+                ShiftedCellFormats.KeepMovedColumns(Worksheet, insertedRange.RightRange(), numberOfColumns);
 
             Int32 firstRowReturn = RangeAddress.FirstAddress.RowNumber;
             Int32 lastRowReturn = RangeAddress.LastAddress.RowNumber;
@@ -1175,9 +1175,9 @@ namespace ClosedXML.Excel
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
             if (formatFromLeft && insertedRange.LeftColumn > XLHelper.MinColumnNumber)
-                InsertedCellFormats.CopyFromLeft(Worksheet, insertedRange, areColumnsMoved);
+                ShiftedCellFormats.CopyFromLeft(Worksheet, insertedRange, areColumnsMoved);
             else if (formatFromLeft && !areColumnsMoved)
-                InsertedCellFormats.SetSheetFormat(Worksheet, insertedRange);
+                ShiftedCellFormats.SetSheetFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }
@@ -1288,8 +1288,8 @@ namespace ClosedXML.Excel
 
             // The new rows get their heights after this move.
             Worksheet.Internals.CellsCollection.InsertAreaAndShiftDown(insertedRange, areRowsMoved);
-            if (!areRowsMoved)
-                InsertedCellFormats.KeepMovedDown(Worksheet, insertedRange);
+            if (!areRowsMoved && insertedRange.BottomRow < XLHelper.MaxRowNumber)
+                ShiftedCellFormats.KeepMovedRows(Worksheet, insertedRange.BelowRange(), numberOfRows);
 
             Int32 firstRowReturn = RangeAddress.FirstAddress.RowNumber;
             Int32 lastRowReturn = RangeAddress.FirstAddress.RowNumber + numberOfRows - 1;
@@ -1301,9 +1301,9 @@ namespace ClosedXML.Excel
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
             if (formatFromAbove && insertedRange.TopRow > XLHelper.MinRowNumber)
-                InsertedCellFormats.CopyFromAbove(Worksheet, insertedRange, areRowsMoved);
+                ShiftedCellFormats.CopyFromAbove(Worksheet, insertedRange, areRowsMoved);
             else if (formatFromAbove && !areRowsMoved)
-                InsertedCellFormats.SetSheetFormat(Worksheet, insertedRange);
+                ShiftedCellFormats.SetSheetFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }
@@ -1370,16 +1370,6 @@ namespace ClosedXML.Excel
 
         public void Delete(XLShiftDeletedCells shiftDeleteCells)
         {
-            Delete(shiftDeleteCells, areRowsMoved: false);
-        }
-
-        /// <param name="shiftDeleteCells">The direction of the move.</param>
-        /// <param name="areRowsMoved">Does the caller also move the rows with their heights?</param>
-        internal void Delete(XLShiftDeletedCells shiftDeleteCells, Boolean areRowsMoved)
-        {
-            int numberOfRows = RowCount();
-            int numberOfColumns = ColumnCount();
-
             if (!RangeAddress.IsValid) return;
 
             ThrowIfDeleteSplitsArrayFormula(shiftDeleteCells);
@@ -1391,28 +1381,31 @@ namespace ClosedXML.Excel
             var deletedArea = new SheetArea(Worksheet.Name, Area.FromRangeAddress(RangeAddress));
             ShiftFormulaReferences(new ReferenceShiftOnDeleteRefModVisitor(deletedArea, shiftDeleteCells));
 
-            // Range to shift...
-            Int32 columnModifier = 0;
-            Int32 rowModifier = 0;
+            // The shift can change the address of this range, so the rest of the method uses the area.
             var range = Area.FromRangeAddress(RangeAddress);
-            switch (shiftDeleteCells)
-            {
-                case XLShiftDeletedCells.ShiftCellsLeft:
-                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftLeft(range);
-                    columnModifier = ColumnCount();
-                    break;
-
-                case XLShiftDeletedCells.ShiftCellsUp:
-                    Worksheet.Internals.CellsCollection.DeleteAreaAndShiftUp(range, areRowsMoved);
-                    rowModifier = RowCount();
-                    break;
-            }
-
-            var shiftedRange = AsRange();
             if (shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp)
-                Worksheet.NotifyRangeShiftedRows(shiftedRange, rowModifier * -1, areRowsMoved);
+            {
+                // The rows below full rows move with their heights and their other properties.
+                var areRowsMoved = range.HasFullRowWidth;
+                Worksheet.Internals.CellsCollection.DeleteAreaAndShiftUp(range, areRowsMoved);
+                if (!areRowsMoved && range.BottomRow < XLHelper.MaxRowNumber)
+                    ShiftedCellFormats.KeepMovedRows(Worksheet, new Area(range.TopRow, range.LeftColumn, XLHelper.MaxRowNumber - range.Height, range.RightColumn), -range.Height);
+
+                Worksheet.NotifyRangeShiftedRows(AsRange(), -range.Height, areRowsMoved);
+                if (areRowsMoved)
+                    Worksheet.DeleteRows(range.TopRow, range.Height);
+            }
             else
-                Worksheet.NotifyRangeShiftedColumns(shiftedRange, columnModifier * -1);
+            {
+                var areColumnsMoved = range.HasFullColumnHeight;
+                Worksheet.Internals.CellsCollection.DeleteAreaAndShiftLeft(range);
+                if (!areColumnsMoved && range.RightColumn < XLHelper.MaxColumnNumber)
+                    ShiftedCellFormats.KeepMovedColumns(Worksheet, new Area(range.TopRow, range.LeftColumn, range.BottomRow, XLHelper.MaxColumnNumber - range.Width), -range.Width);
+
+                Worksheet.NotifyRangeShiftedColumns(AsRange(), -range.Width);
+                if (areColumnsMoved)
+                    Worksheet.Internals.ColumnsCollection.DeleteColumns(range.LeftColumn, range.Width);
+            }
         }
 
         public override string ToString()
