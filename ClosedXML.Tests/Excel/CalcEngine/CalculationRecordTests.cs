@@ -59,6 +59,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("NUMBERVALUE(\",,\",\".\")", Locale)]
         [TestCase("NUMBERVALUE(\",,\",\".\",\",\")")]
         [TestCase("NUMBERVALUE(\" \")")]
+        [TestCase("NUMBERVALUE(\"\u00A0\")", Locale)]
+        [TestCase("NUMBERVALUE(\"\u202F\")", Locale)]
         [TestCase("NUMBERVALUE(\"\u200E-5\",\".\",\",\")", Locale)]
         [TestCase("NUMBERVALUE(\"\u00A05\",\".\",\",\")")]
         [TestCase("IFERROR(NUMBERVALUE(\"abc\"),0)")]
@@ -139,6 +141,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         // A label of a database function, when the label and a column both have the letter i. A text criterion with a
         // ~ at the end.
         [TestCase("DCOUNTA(D1:D2,\"KIWI\",A1:A3)", Locale)]
+        [TestCase("DCOUNTA({\"pear\";TRUE},\"pear\",VSTACK(\"pear\",\"\"))")]
+        [TestCase("DCOUNTA({\"pear\";TRUE},\"pear\",VSTACK(\"pear\",\"x\"))", Locale)]
         [TestCase("DCOUNTA({\"pear\";1},\"pear\",{\"pear\";\"a~\"})", Engine)]
         // Each kind once for each cell, in the order of the kinds.
         [TestCase("\"1\"+\"2\"+LEN(1)+COUNTIF(A1:A3,\"a~b\")+DCOUNTA(A1:A3,1,VSTACK(A1,REPT(\"a\",256)))", Locale, Engine)]

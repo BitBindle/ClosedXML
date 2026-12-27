@@ -276,7 +276,11 @@ uses repeated squares, a different power uses a logarithm, and a negative power 
 A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
 power that uses a logarithm can be smaller. A number below this limit in the text of a formula is also ``0``.
 The operator ``/`` gives ``#DIV/0!`` for a divisor below this limit, and ``QUOTIENT`` gives ``#NUM!``.
+``CEILING.MATH``, ``FLOOR.MATH``, ``CEILING.PRECISE``, ``FLOOR.PRECISE`` and ``ISO.CEILING`` give ``#DIV/0!`` for such a
+significance.
+
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
+``^`` and ``POWER`` also do this for the exponent 0, so the result is ``#NUM!``.
 
 Functions with the steps of Excel
 =================================

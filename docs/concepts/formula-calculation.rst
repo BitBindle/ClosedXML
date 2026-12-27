@@ -296,6 +296,7 @@ overload with records to find the formula cells that use such an operation:
   pattern of .NET.
 * A text whose search with one of these functions needs too much time.
 * A criterion of a database function longer than 255 characters, e.g. of ``DSUM``.
+* A criterion of a database function that is a formula below an unknown or empty label.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
 * A criterion of a database function with a ``~`` at the end and without a comparison such as ``=`` or ``<>``.
 * Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``.
