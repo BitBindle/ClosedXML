@@ -35,7 +35,7 @@ internal static class RegisterMath
     internal static double Divide(double x, double y)
     {
         var quotient = x / y;
-        if (IsErrorTooSmall(quotient))
+        if (IsErrorTooSmall(quotient) || IsErrorTooSmall(x))
             return Math.ScaleB(Divide(Math.ScaleB(x, ScaleOfSmallResult), y), -ScaleOfSmallResult);
 
         return RoundAgain(quotient, Math.FusedMultiplyAdd(-quotient, y, x) / y);
@@ -221,12 +221,12 @@ internal static class RegisterMath
     private const int ScaleOfSmallResult = 200;
 
     /// <summary>
-    /// Is the error of a product or a quotient not a normal number?
+    /// Is the error of a number not a normal number? A quotient has its error from the dividend.
     /// </summary>
-    private static bool IsErrorTooSmall(double result)
+    private static bool IsErrorTooSmall(double number)
     {
-        const double minResult = 1E-290;
-        return Math.Abs(result) < minResult && result != 0;
+        const double minNumber = 1E-290;
+        return Math.Abs(number) < minNumber && number != 0;
     }
 
     /// <summary>
