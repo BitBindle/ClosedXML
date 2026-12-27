@@ -355,6 +355,11 @@ has no such cell, the result is ``#REF!``.
 A range in an argument of one value is still the cell in the same row or
 column.
 
+A reference without ``$`` in the formula of a defined name is relative to the cell ``A1``. In a cell formula, it moves with
+the cell and continues at the other side of the sheet. For example, a name with the formula ``Sheet1!$A1`` is ``Sheet1!A4``
+in a formula of row 4, and ``Sheet1!XFD1`` is the cell to the left. Use ``Sheet1!$A$1`` for a fixed cell. The property
+``IXLDefinedName.Ranges`` gives the ranges of the text and does not move them.
+
 ``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
 Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.
 

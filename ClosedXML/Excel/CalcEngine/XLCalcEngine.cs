@@ -28,7 +28,7 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly CalculationVisitor _visitor;
         private DependencyTree? _dependencyTree;
         private XLCalculationChain? _chain;
-        private HashSet<(XLWorksheet? Scope, string Formula)> _evaluatedNames = new();
+        private HashSet<(XLWorksheet? Scope, string Formula, Point Anchor)> _evaluatedNames = new();
 
         /// <summary>
         /// The nodes of the formulas of defined names. A lambda that calls itself evaluates its name for each call.
@@ -842,7 +842,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             // The evaluation of a name can calculate the workbook. A cell can use the same name without a cycle.
             var outerEvaluatedNames = _evaluatedNames;
-            _evaluatedNames = new HashSet<(XLWorksheet? Scope, string Formula)>();
+            _evaluatedNames = new HashSet<(XLWorksheet? Scope, string Formula, Point Anchor)>();
             try
             {
                 var dynamicFormulaCount = wb.WorksheetsInternal.Sum<XLWorksheet>(x => x.Internals.CellsCollection.FormulaSlice.Spills.Count);
@@ -1308,7 +1308,7 @@ namespace ClosedXML.Excel.CalcEngine
         internal ValueNode ParseNameFormula(string nameFormula)
         {
             // The parser accepted the formula when the name got it.
-            return _parser.GetAst(nameFormula, isA1: true, isValid: true).AstRoot;
+            return _parser.GetAst(nameFormula, isA1: true, isValid: true, isNameFormula: true).AstRoot;
         }
 
         /// <param name="nameFormula">The formula of the name.</param>
@@ -1319,8 +1319,9 @@ namespace ClosedXML.Excel.CalcEngine
             FormulaParser.EnsureSufficientStack();
 
             // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula in a scope
-            // always gives same result, so a repeated formula is a cycle that would overflow the stack.
-            if (!_evaluatedNames.Add((nameScope, nameFormula)))
+            // always gives the same result for a cell, so a repeated formula is a cycle that would overflow the stack.
+            var anchor = formulaContext.ReferenceAnchor;
+            if (!_evaluatedNames.Add((nameScope, nameFormula, anchor)))
                 throw new InvalidOperationException($"Name formula '{nameFormula}' is part of a cycle.");
 
             try
@@ -1329,7 +1330,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
             finally
             {
-                _evaluatedNames.Remove((nameScope, nameFormula));
+                _evaluatedNames.Remove((nameScope, nameFormula, anchor));
             }
         }
 

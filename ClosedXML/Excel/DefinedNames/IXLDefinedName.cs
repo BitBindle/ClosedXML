@@ -66,6 +66,8 @@ namespace ClosedXML.Excel
         /// The value can't be empty and it must be a valid formula.
         /// </summary>
         /// <remarks>
+        /// A reference without <c>$</c>, e.g. <c>Sheet5!A4</c>, is relative to the cell <c>A1</c>, as in a file. In a cell formula,
+        /// it moves with the cell. So the cell <c>B2</c> uses <c>Sheet5!B5</c> for this name. Use <c>Sheet5!$A$4</c> for a fixed cell.
         /// A new formula marks each cell formula that uses the name as dirty. The name of a table in the formula gets the
         /// brackets of a file, e.g. <c>SUM(T)</c> becomes <c>SUM(T[])</c>.
         /// </remarks>

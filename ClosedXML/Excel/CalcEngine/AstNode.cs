@@ -401,10 +401,10 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue GetReference(CalcContext ctx)
         {
             if (Prefix is null)
-                return new Reference(GetNormalAddress(null));
+                return new Reference(GetNormalAddress(null, ctx.ReferenceAnchor));
 
             if (Prefix.File is not null)
-                return Prefix.GetExternalBook(ctx.Workbook).GetReference(this);
+                return Prefix.GetExternalBook(ctx.Workbook).GetReference(this, ctx.ReferenceAnchor);
 
             if (Prefix is { FirstSheet: not null, LastSheet: not null })
             {
@@ -414,7 +414,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return XLError.CellReference;
 
                 // Excel changes a range of one sheet to a normal reference.
-                var areas = sheets.Select(GetNormalAddress).ToList();
+                var areas = sheets.Select(sheet => GetNormalAddress(sheet, ctx.ReferenceAnchor)).ToList();
                 return new Reference(areas) { IsThreeDimensional = areas.Count > 1 };
             }
 
@@ -422,15 +422,17 @@ namespace ClosedXML.Excel.CalcEngine
                 return err;
 
             // TODO: XLRangeAddress can parse all types of reference item type, utilize known type for faster parsing + cache
-            return new Reference(GetNormalAddress((XLWorksheet)ws!));
+            return new Reference(GetNormalAddress((XLWorksheet)ws!, ctx.ReferenceAnchor));
         }
 
         /// <summary>
         /// The formula keeps the text of the user, for example <c>B1:A3</c>. The calculation uses the area <c>A1:B3</c>.
         /// </summary>
-        internal XLRangeAddress GetNormalAddress(XLWorksheet? sheet)
+        /// <param name="sheet">The sheet of the reference.</param>
+        /// <param name="anchor">The cell of a relative reference in the formula of a defined name.</param>
+        internal XLRangeAddress GetNormalAddress(XLWorksheet? sheet, Point anchor)
         {
-            return new XLRangeAddress(sheet, Address).Normalize();
+            return IsA1 ? new XLRangeAddress(sheet, Address).Normalize() : new XLReference(ReferenceArea).ToRangeAddress(sheet, anchor);
         }
     }
 
@@ -467,7 +469,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Prefix?.File is not null)
             {
                 context.Workbook.ThrowIfBlockedName(null, Name);
-                return Prefix.GetExternalBook(context.Workbook).GetName(Prefix.Sheet, Name, context.CalcEngine);
+                return Prefix.GetExternalBook(context.Workbook).GetName(Prefix.Sheet, Name, context.CalcEngine, context.ReferenceAnchor);
             }
 
             var ctxWs = context.Worksheet;

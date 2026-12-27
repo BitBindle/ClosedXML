@@ -103,7 +103,9 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
     /// <summary>
     /// Get the reference to cells of the book.
     /// </summary>
-    internal AnyValue GetReference(ReferenceNode node)
+    /// <param name="node">The reference.</param>
+    /// <param name="anchor">The cell of a relative reference in the formula of a defined name.</param>
+    internal AnyValue GetReference(ReferenceNode node, Point anchor)
     {
         var prefix = node.Prefix!;
         var sheets = prefix.FirstSheet is null
@@ -115,7 +117,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
         var areas = new List<XLRangeAddress>(sheets.Count);
         foreach (var sheet in sheets)
         {
-            var area = node.GetNormalAddress(sheet.Worksheet);
+            var area = node.GetNormalAddress(sheet.Worksheet, anchor);
             switch (sheet.State)
             {
                 case ExternalSheetState.NoValues or ExternalSheetState.Unreadable:
@@ -136,8 +138,9 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
     /// <param name="sheetName">The sheet of the name in the formula, or <c>null</c>.</param>
     /// <param name="name">The name.</param>
     /// <param name="engine">The engine that reads the reference.</param>
+    /// <param name="anchor">The cell that uses the name.</param>
     /// <exception cref="NotImplementedException">The name does not refer to one range, or the file does not have the name or the sheet.</exception>
-    internal AnyValue GetName(string? sheetName, string name, XLCalcEngine engine)
+    internal AnyValue GetName(string? sheetName, string name, XLCalcEngine engine, Point anchor)
     {
         var sheetIndex = _sheets.FindIndex(x => XLHelper.SheetComparer.Equals(x.Worksheet.Name, sheetName));
         if (sheetName is not null && sheetIndex == -1)
@@ -150,7 +153,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
             .FirstOrDefault();
         return (found is null ? null : Parse(found)) switch
         {
-            ReferenceNode { Prefix: { File: null } } reference => GetReference(reference),
+            ReferenceNode { Prefix: { File: null } } reference => GetReference(reference, anchor),
             ScalarNode { Value.IsError: true } error => error.Value.ToAnyValue(),
             _ => throw new NotImplementedException($"The file does not have a reference to one range for the name '{name}' of a different workbook.")
         };
@@ -159,7 +162,7 @@ internal sealed class XLExternalBook(IXLGraphicEngine? graphicEngine, XLExternal
         {
             try
             {
-                return engine.Parse(text).AstRoot;
+                return engine.ParseNameFormula(text);
             }
             catch (ExpressionParseException)
             {
