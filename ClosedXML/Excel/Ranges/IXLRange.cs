@@ -407,8 +407,8 @@ namespace ClosedXML.Excel
         /// <exception cref="ArgumentException">Two fields of a table would get the same name. The method does not change the sheet.</exception>
         /// <exception cref="InvalidOperationException">
         /// The method would move a table over a different table or over the autofilter of the sheet. Or it would move an array
-        /// formula or a data table with more than one cell into a table. Or a table would lose its last data row. Or the range has
-        /// cells of an array formula. The method does not change the sheet.
+        /// formula or a data table with more than one cell into a table. Or a table would lose its last data row. Or the method would
+        /// move only some cells of a table. Or the range has cells of an array formula. The method does not change the sheet.
         /// </exception>
         void Transpose(XLTransposeOptions transposeOption);
 
@@ -426,7 +426,7 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
         /// A range with one row gets a data row. This new row would put a table on cells of a different table or of the
-        /// autofilter of the sheet.
+        /// autofilter of the sheet. Or it would move only some cells of a different table.
         /// </exception>
         IXLTable AsTable();
 
@@ -448,7 +448,7 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
         /// A range with one row gets a data row. This new row would put a table on cells of a different table or of the
-        /// autofilter of the sheet.
+        /// autofilter of the sheet. Or it would move only some cells of a different table.
         /// </exception>
         IXLTable AsTable(String name);
 
@@ -458,7 +458,7 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
         /// A range with one row gets a data row. This new row would put a table on cells of a different table or of the
-        /// autofilter of the sheet.
+        /// autofilter of the sheet. Or it would move only some cells of a different table.
         /// </exception>
         IXLTable CreateTable();
 
@@ -472,7 +472,7 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">
         /// The range overlaps a table of the sheet, also its blank cells, or the autofilter of the sheet.
         /// A range with one row gets a data row. This new row would put a table on cells of a different table or of the
-        /// autofilter of the sheet.
+        /// autofilter of the sheet. Or it would move only some cells of a different table.
         /// </exception>
         IXLTable CreateTable(String name);
 

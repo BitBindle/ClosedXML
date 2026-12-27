@@ -636,13 +636,12 @@ namespace ClosedXML.Excel
         /// </summary>
         private Boolean ChangesRows(XLCellShift shift)
         {
+            // A shift to the right or to the left moves all rows of a table or none.
+            if (!shift.IsRowShift)
+                return false;
+
             var area = Area;
             var shiftArea = shift.Area;
-            if (!shift.IsRowShift)
-            {
-                return !IsMovedBy(shift) && shiftArea.LeftColumn <= area.RightColumn &&
-                       shiftArea.TopRow <= area.BottomRow && shiftArea.BottomRow >= area.TopRow;
-            }
 
             // An insert below the last data row can also add rows to the table.
             if (shiftArea.TopRow > area.BottomRow + 1 || shiftArea.LeftColumn > area.RightColumn || shiftArea.RightColumn < area.LeftColumn)
@@ -3186,13 +3185,16 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Check that an insert of rows does not put this table on cells of a different table or autofilter.
+        /// Check that an insert of rows does not put this table on cells of a different table or autofilter. The insert also must not
+        /// move only some cells of a different table.
         /// </summary>
         /// <param name="firstRow">The first new row.</param>
         /// <param name="rows">The number of new rows. All of them become rows of the table.</param>
         /// <param name="firstColumn">The first column of the insert.</param>
         /// <param name="lastColumn">The last column of the insert.</param>
-        /// <exception cref="InvalidOperationException">The insert puts a table on cells of a different table or autofilter.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The insert puts a table on cells of a different table or autofilter, or it moves only some cells of a different table.
+        /// </exception>
         internal void ThrowIfNewRowsOverlap(int firstRow, int rows, int firstColumn, int lastColumn)
         {
             var newArea = new Area(firstRow, firstColumn, firstRow + rows - 1, lastColumn);

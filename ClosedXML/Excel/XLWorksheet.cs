@@ -2114,8 +2114,6 @@ namespace ClosedXML.Excel
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
-            var shift = new XLCellShift(this, area, !isDelete, IsRowShift: false);
-            var changedTables = GetTablesWithChangedCells(shift);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2135,9 +2133,6 @@ namespace ClosedXML.Excel
 
             foreach (var table in Tables)
                 table.RenameRemovedFields();
-
-            foreach (var table in changedTables)
-                table.ReadFieldsAfterChange(shift.MovedArea);
         }
 
         /// <summary>
