@@ -43,7 +43,7 @@ public class AreaFormulaTests
 
         // The first cell goes away.
         yield return new("A1:A10", "$B1>5", ws => ws.Row(1).Delete(), "A1:A9 $B1>5");
-        yield return new("A3:A10", "$B3>B1", ws => ws.Rows(2, 4).Delete(), "A2:A7 $B2>#REF!");
+        yield return new("A3:A10", "$B3>B1", ws => ws.Rows(2, 4).Delete(), "A2:A2 $B2>#REF! | A3:A3 $B3>#REF! | A4:A7 $B4>B2");
         yield return new("A3:A10", "$B3>B3", ws => ws.Rows(2, 4).Delete(), "A2:A7 $B2>B2");
         yield return new("A1:E1", "A$2>5", ws => ws.Column(1).Delete(), "A1:D1 A$2>5");
         yield return new("A1:A3 C5:C6", "B1>5", ws => ws.Rows(1, 3).Delete(), "C2:C3 D2>5");
@@ -81,13 +81,13 @@ public class AreaFormulaTests
         // The shift moves the referenced cells of only one area.
         yield return new("A1:A3 A10:A12", "$H1>5", ws => ws.Range("H5:H5").InsertRowsAbove(2), "A1:A3 $H1>5 | A10:A12 $H12>5");
 
-        // Full rows move the cells and the references. Only the first row of the second area uses a row that stays.
+        // Full rows move the cells and the references. Only the first row of an area uses a row that stays.
         yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C2:C5 A21:A26 C1>5");
-        yield return new("A2:A5 A20:A25", "A1>5", ws => ws.Row(2).InsertRowsAbove(1), "A3:A6 A1>5 | A21:A26 A20>5");
+        yield return new("A2:A5 A20:A25", "A1>5", ws => ws.Row(2).InsertRowsAbove(1), "A3:A3 A1>5 | A4:A6 A21:A26 A3>5");
 
         // Only the last row of the second area uses a row that moves.
-        yield return new("C6:C10 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C6:C10 C1>5 | A21:A26 A15>5");
-        yield return new("F3:J3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "F3:J3 A3>5 | U1:Z1 O1>5");
+        yield return new("C6:C10 A20:A25", "C1>5", ws => ws.Row(20).InsertRowsAbove(1), "C6:C10 A26:A26 C1>5 | A21:A25 A15>5");
+        yield return new("F3:J3 T1:Y1", "A3>5", ws => ws.Column(20).InsertColumnsBefore(1), "F3:J3 Z1:Z1 A3>5 | U1:Y1 O1>5");
 
         // Only the first row or the first column of the second area needs another relative reference.
         yield return new("C2:C5 A20:A25", "C1>5", ws => ws.Rows(18, 20).Delete(), "C2:C5 A18:A22 C1>5");
@@ -109,6 +109,28 @@ public class AreaFormulaTests
         yield return new("A2:A10", "A2>A1", ws => ws.Row(5).InsertRowsAbove(1), "A2:A11 A2>A1");
         yield return new("A2:A10", "A2>A1", ws => ws.Row(10).InsertRowsAbove(1), "A2:A11 A2>A1");
         yield return new("B1:K1", "B1>A1", ws => ws.Column(11).InsertColumnsBefore(1), "B1:L1 B1>A1");
+        yield return new("A3:A13", "A3>A2+A1", ws => ws.Row(9).Delete(), "A3:A12 A3>A2+A1");
+        yield return new("C1:M1", "C1>B1+A1", ws => ws.Column(9).Delete(), "C1:L1 C1>B1+A1");
+        yield return new("A6:A17", "A6>AVERAGE(A1:A5)", ws => ws.Row(6).InsertRowsAbove(1), "A7:A7 A7>AVERAGE(A1:A5) | A8:A11 A8>AVERAGE(A2:A7) | A12:A18 A12>AVERAGE(A7:A11)");
+        yield return new("A6:A30", "A6>AVERAGE(A1:A5)", ws => ws.Row(15).InsertRowsAbove(1), "A6:A31 A6>AVERAGE(A1:A5)");
+
+        // Each new rule has cells with the same references.
+        yield return new("A3:A12", "A3>A2+A1", ws => ws.Row(9).Delete(), "A3:A9 A11:A11 A3>A2+A1 | A10:A10 A10>A9+#REF!");
+        yield return new("A6:A17", "A6>AVERAGE(A1:A5)", ws => ws.Row(10).InsertRowsAbove(1), "A6:A11 A16:A18 A6>AVERAGE(A1:A5) | A12:A15 A12>AVERAGE(A6:A11)");
+        yield return new("F1:Q1", "F1>AVERAGE(A1:E1)", ws => ws.Column(10).InsertColumnsBefore(1), "F1:K1 P1:R1 F1>AVERAGE(A1:E1) | L1:O1 L1>AVERAGE(F1:K1)");
+        yield return new("A1:A10", "C4>5", ws => ws.Row(5).InsertRowsAbove(1), "A1:A1 A6:A11 C4>5 | A2:A5 C6>5");
+        yield return new("A1:B10", "C1>5", ws => ws.Range("C3:C3").InsertRowsAbove(1), "A1:B2 B3:B10 C1>5 | A3:A10 C4>5");
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(2).InsertRowsAbove(1), "A3:A3 A3>A1 | A4:A11 A4>A3");
+        yield return new("A2:A10", "A2>A1", ws => ws.Row(2).Delete(), "A2:A2 A2>#REF! | A3:A9 A3>A2");
+        yield return new("A1:B2 D1:E4", "$H1>5", ws => ws.Range("A1:B1").Delete(XLShiftDeletedCells.ShiftCellsUp), "A1:B1 $H2>5 | D1:E4 $H1>5");
+
+        // The delete removes the first cell of the rule. The formula comes from a cell that has the formula of most cells.
+        yield return new("C9:F14", "J8>$K11", ws => ws.Range("C4:D9").Delete(XLShiftDeletedCells.ShiftCellsLeft), "C9:D9 C10:F14 J8>$K11");
+
+        // A reference to the last row or the last column can leave the sheet. The rule stays one rule.
+        yield return new("B1:B10 A1:A10", "A1>5", ws => ws.Column(5).InsertColumnsBefore(1), "B1:B10 A1:A10 A1>5");
+        yield return new("A2:A10 A1:A1", "A1>5", ws => ws.Row(5).InsertRowsAbove(1), "A2:A11 A1:A1 A1>5");
+
         yield return new("A2:A10", "$A2>5", ws => ws.Range("A5:A5").InsertRowsAbove(1), "A2:A11 $A2>5");
 
         // An insert or a delete does not move the first cell of full rows and full columns.
