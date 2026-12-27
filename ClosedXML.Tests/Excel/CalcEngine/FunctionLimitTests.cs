@@ -28,6 +28,9 @@ public class FunctionLimitTests
 
     [TestCase("XIRR({-100,80},{1,366},1)")] // A guess of 1 or more has no interval below 0
     [TestCase("XIRR({-100,80},{1,366},1E300)")]
+    [TestCase("XIRR({-100,-109,10},{45000,45073,45365},1.5)")] // The fifth root of a negative number is a number
+    [TestCase("XIRR({-100,50},{45000,45730},1.5)")] // The square of a negative number is positive
+    [TestCase("XIRR({-100,240,1},{1,366,292001},0.75)")] // The growth of the last amount is too large
     [TestCase("XIRR({-100,110},{1,366},-0.2)")] // A negative guess has no interval above 0
     [TestCase("XIRR({-1,1E307},{1,2})")] // The interval grows only 100 times
     [TestCase("XIRR({-1,1.0000001,1E300,-1E300},{1,10000,10000,10000},-0.99999999999)")] // The value is not a number
@@ -50,9 +53,11 @@ public class FunctionLimitTests
 
     [Test]
     [Issue("335")]
-    public void XIrr_ignores_amounts_of_zero_at_the_start()
+    public void XIrr_is_almost_zero_for_a_first_amount_of_zero()
     {
-        Assert.AreEqual(0.1, Evaluate("XIRR({0,-100,110},{1,10,375})"), 1e-8);
+        // Excel divides the interval from 0 to the guess, because no net value has a sign opposite to the first amount.
+        Assert.AreEqual(3.725290298461914E-09, Evaluate("XIRR({0,-1,3},{44000,44731,45462},1)"), 1E-22);
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("XIRR({0,1,-1},{44000,44001,44002},-0.5)"));
     }
 
     [TestCase("XNPV(0.1,A1:A3,B1:B3)")]

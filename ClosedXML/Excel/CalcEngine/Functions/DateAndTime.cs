@@ -936,6 +936,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return new DateParts(year, month, day);
             }
 
+            /// <summary>
+            /// Get the same day in a later year. February 29 becomes March 1 if the year is not a leap year.
+            /// </summary>
+            internal DateParts GetAnniversary(int years)
+            {
+                return From(new DateParts(Year + years, Month, 1).SerialDate + Day - 1);
+            }
+
             internal DateParts EndOfMonth()
             {
                 return this with { Day = DaysInMonth(Year, Month) };

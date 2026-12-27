@@ -157,12 +157,20 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expectedResult, actual, XLHelper.Epsilon);
         }
 
-        [TestCase("NPER(0,0,1000)")] // Zero interest rate and no payment
         [TestCase("NPER(0.1,-50,1000)")] // Payment is less than interest, logarithm of negative number
         [TestCase("NPER(-1,-100,1000)")] // Rate less or equal -1
         public void Nper_WithoutResultReturnsNumError(string formula)
         {
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("339")]
+        public void Nper_WithoutRateAndPaymentIsDivisionByZero()
+        {
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("NPER(0,0,1000)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("NPER(0,EXP(-709),1000)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("ISPMT(0.1,1,EXP(-709),1000)"));
         }
 
         [TestCase("NPV(10%,-10000,3000,4200,6800)", 1188.4434123352216)]
@@ -421,6 +429,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("XNPV(-0.1,{-100,110},{1,366})", XLError.NumberInvalid)]
         [TestCase("XNPV(0,{-100,110},{1,366})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},{366,1})", XLError.NumberInvalid)] // A date before the first date
+        [TestCase("XNPV(0.1,{-100,110},{0,365})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},{1,2,3})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},1)", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},{1,-1})", XLError.IncompatibleValue)]
@@ -554,6 +563,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("DOLLARFR(-1.5,20)", -1.1)]
         [TestCase("DOLLARFR(1.02,17)", 1.0034)]
         [TestCase("FVSCHEDULE(100,{0.3;-0.5;0.2;1.3;-0.2})", 143.52)]
+        [TestCase("FVSCHEDULE(1E300,{1E300,1})", 0)] // Excel gives 0 for a value that is too large.
+        [TestCase("FVSCHEDULE(2,{1E300,1E300,-1})", 0)]
         [TestCase("FVSCHEDULE(-100,{0.3;-0.5;0.2;0;-1.2})", 15.6)]
         [TestCase("FVSCHEDULE(-300,{0.3;-0.5;0.2;1.3;-0.2})", -430.56)]
         [TestCase("FVSCHEDULE(-5.4,{0.3;-0.5;0.2;1.3;-0.2})", -7.75008)]
@@ -610,7 +621,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("FVSCHEDULE(1,{0.1,#N/A})", XLError.NoValueAvailable)]
         [TestCase("FVSCHEDULE(TRUE,{0.1})", XLError.IncompatibleValue)]
         [TestCase("FVSCHEDULE(#DIV/0!,{0.1})", XLError.DivisionByZero)]
-        [TestCase("FVSCHEDULE(1E300,{1E300,1})", XLError.NumberInvalid)]
         [TestCase("ISPMT(1,2,0,3)", XLError.DivisionByZero)]
         [TestCase("ISPMT(\"hola\",2,3,4)", XLError.IncompatibleValue)]
         [TestCase("ISPMT(#N/A,1,2,3)", XLError.NoValueAvailable)]
@@ -665,9 +675,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [Test]
         [Issue("20")]
-        public void PDuration_is_exact_for_a_small_rate()
+        [Issue("339")]
+        public void PDuration_uses_the_logarithm_of_the_rounded_growth()
         {
-            Assert.AreEqual(System.Math.Log(2) / 1e-12, (double)XLWorkbook.EvaluateExpr("PDURATION(1E-12,1,2)"), 1);
+            // Excel calculates ln(1+1E-12), so the result has an error of 1E-4.
+            Assert.AreEqual(693085564849.96448, (double)XLWorkbook.EvaluateExpr("PDURATION(1E-12,1,2)"));
         }
     }
 }

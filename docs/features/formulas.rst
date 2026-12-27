@@ -277,9 +277,10 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 
 * The functions of complex numbers. For example, ``IMSQRT("1e-300-1e9i")`` is ``31622.7766016838``. A part whose square is too large
   or too small for a number can give ``#NUM!`` or ``0``.
-* The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
-  ``ODDFYIELD``. ``RATE``, ``IRR``, ``YIELD`` and ``ODDFYIELD`` give an error if the search of Excel does not find a result.
-  The error is ``#NUM!``. ``RATE`` and ``IRR`` can also give ``#DIV/0!``.
+* The financial functions. For example, ``PDURATION(1E-12,1,2)`` is ``693085564849.96448``, and the exact result is
+  ``693147180560.29``. ``ODDLPRICE`` and ``ODDLYIELD`` give ``#NUM!`` if a coupon date is after the year 9999.
+  ``RATE``, ``IRR``, ``YIELD`` and ``ODDFYIELD`` give an error if the search of Excel does not find a result. The error is
+  ``#NUM!``. ``RATE`` and ``IRR`` can also give ``#DIV/0!``.
 * The Bessel functions, for example ``BESSELJ``. They are approximations with an error of about 1E-8, so ``BESSELJ(0,0)`` is
   ``1.00000000283141``. ``BESSELI`` gives ``#NUM!`` for a number above 709.7 or below -709.7. ``BESSELJ`` and ``BESSELI`` can give
   ``#NUM!`` for a number near zero, for example ``BESSELJ(1E-200,3)``. ``BESSELK`` gives ``0`` for a number above 705.4.
