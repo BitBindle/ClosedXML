@@ -62,7 +62,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue AccrInt(CalcContext ctx, double issue, double firstInterest, double settlement, double rate, double par, double frequency, double basis, bool fromIssue)
         {
-            if (!Term.Create(ctx, issue, settlement, basis).TryPickT0(out var term, out var error))
+            if (!Term.Create(ctx, issue, settlement, basis, countsFromNextDay: false).TryPickT0(out var term, out var error))
                 return error;
 
             if (rate <= 0 || par <= 0 || !TryGetFrequency(frequency, out var couponsPerYear))
@@ -71,7 +71,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // The interest of the last period starts one period before the first interest date, also if the settlement is
             // before that date. Then the number of days is negative, and it corrects the full periods below.
             var (issueDate, settlementDate, dayCount) = term;
-            var firstInterestDate = GetDate(ctx, firstInterest);
+            var firstInterestDate = GetDate(ctx, firstInterest, countsFromNextDay: false);
             var isEndOfMonth = firstInterestDate == firstInterestDate.EndOfMonth();
             var periodBeforeFirst = AddPeriods(firstInterestDate, -1);
 
@@ -151,16 +151,38 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
                 return error;
 
+            var (dayCount, frequencyPerYear) = (period.DayCount, period.Frequency);
+            if (!dayCount.IsActualPerActual)
+                return dayCount.GetPeriodLength(period.Start, period.End, frequencyPerYear);
+
             // Excel gets each date from the next one, starting at the maturity. So the day of the month does not grow again after
             // a short month, and the length can be different from the days between COUPPCD and COUPNCD.
+            var months = 12 / frequencyPerYear;
             var end = GetDate(ctx, maturity);
-            for (var i = 1; i < period.CouponCount; i++)
+            if (end == DateParts.Feb29)
+                end = new DateParts(1900, 3, 1);
+
+            for (var previous = end.AddMonths(-months); previous > period.Settlement; previous = previous.AddMonths(-months))
             {
                 ctx.ThrowIfCancelled();
-                end = end.AddMonths(-12 / period.Frequency);
+                end = previous;
             }
 
-            return period.DayCount.GetPeriodLength(end.AddMonths(-12 / period.Frequency), end, period.Frequency);
+            // The two dates before the found date keep the end of the month. So the first one can be after the settlement. In Excel,
+            // a period does not start at the serial date 0.
+            var schedule = new CouponSchedule(end, frequencyPerYear);
+            var endDay = end.SerialDate;
+            var startDay = schedule.GetDate(-1).SerialDate;
+            var settlementDay = period.Settlement.SerialDate;
+            if (startDay < settlementDay || (startDay == settlementDay && settlementDay > 0))
+            {
+                // A period from a date before 1900 does not have the day 1900-02-29.
+                var hasDifferentCalendar = startDay <= 0 && endDay > DateParts.Feb29.SerialDate;
+                return hasDifferentCalendar ? endDay - startDay - 1 : endDay - startDay;
+            }
+
+            var previousDay = schedule.GetDate(-2).SerialDate;
+            return startDay - (startDay == 0 ? previousDay : Math.Max(previousDay, 0));
         }
 
         private static ScalarValue CoupDaysNc(CalcContext ctx, double settlement, double maturity, double frequency, double basis)
@@ -176,12 +198,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
                 return error;
 
-            return period.End.ToSerialDate(ctx).Match<ScalarValue>(static date => date, static dateError => dateError);
+            return ToCouponDate(ctx, period.End);
         }
 
         private static ScalarValue CoupNum(CalcContext ctx, double settlement, double maturity, double frequency, double basis)
         {
-            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis, needsStart: true).TryPickT0(out var period, out var error))
+            if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis, needsStart: true, countsFromNextDay: false).TryPickT0(out var period, out var error))
                 return error;
 
             return period.CouponCount;
@@ -192,7 +214,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!CouponPeriod.Create(ctx, settlement, maturity, frequency, basis).TryPickT0(out var period, out var error))
                 return error;
 
-            return period.Start.ToSerialDate(ctx).Match<ScalarValue>(static date => date, static dateError => dateError);
+            return ToCouponDate(ctx, period.Start);
         }
 
         private static ScalarValue Disc(CalcContext ctx, double settlement, double maturity, double price, double redemption, double basis)
@@ -591,8 +613,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </remarks>
         private static OneOf<int, XLError> GetTreasuryBillDays(CalcContext ctx, double settlement, double maturity)
         {
-            var settlementDate = GetDate(ctx, settlement);
-            var maturityDate = GetDate(ctx, maturity);
+            var settlementDate = GetDate(ctx, settlement, countsFromNextDay: false);
+            var maturityDate = GetDate(ctx, maturity, countsFromNextDay: false);
             if (!(maturityDate > settlementDate) || settlementDate.Year == MaxYear || maturityDate.SerialDate > settlementDate.GetAnniversary(1).SerialDate)
                 return XLError.NumberInvalid;
 
@@ -698,9 +720,26 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// Get a date. <see cref="CheckDates"/> has already checked its number.
         /// </summary>
-        private static DateParts GetDate(CalcContext ctx, double serialDateTime)
+        /// <param name="ctx">The calculation context.</param>
+        /// <param name="serialDateTime">The number of the date.</param>
+        /// <param name="countsFromNextDay">
+        /// Does the function use the next day in the 1904 date system? See <see cref="CalcContext.DayCountOffset"/>.
+        /// </param>
+        private static DateParts GetDate(CalcContext ctx, double serialDateTime, bool countsFromNextDay = true)
         {
-            return DateAndTime.TryGetDate(ctx, serialDateTime, out int serialDate) ? DateParts.From(serialDate) : default;
+            if (!DateAndTime.TryGetDate(ctx, serialDateTime, out int serialDate))
+                return default;
+
+            return DateParts.From(countsFromNextDay ? serialDate + ctx.DayCountOffset : serialDate);
+        }
+
+        /// <summary>
+        /// Get the result for a coupon date that comes from the next days in the 1904 date system.
+        /// </summary>
+        private static ScalarValue ToCouponDate(CalcContext ctx, DateParts date)
+        {
+            return DateParts.From(Math.Max(date.SerialDate - ctx.DayCountOffset, 0)).ToSerialDate(ctx)
+                .Match<ScalarValue>(static serialDate => serialDate, static error => error);
         }
 
         /// <summary>
@@ -734,7 +773,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return index switch
             {
                 < maturityIndex => DateAndTime.TryGetDate(ctx, args[index], out int _),
-                maturityIndex => DateAndTime.TryGetDate(ctx, args[index], out int maturity) && GetDate(ctx, args[0]).SerialDate < maturity,
+                maturityIndex => DateAndTime.TryGetDate(ctx, args[index], out int maturity) && GetDate(ctx, args[0], countsFromNextDay: false).SerialDate < maturity,
                 frequencyIndex => TryGetFrequency(args[index], out _),
                 _ => true
             };
@@ -745,10 +784,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private readonly record struct Term(DateParts Start, DateParts End, DayCount DayCount)
         {
-            internal static OneOf<Term, XLError> Create(CalcContext ctx, double start, double end, double basis)
+            internal static OneOf<Term, XLError> Create(CalcContext ctx, double start, double end, double basis, bool countsFromNextDay = true)
             {
-                var startDate = GetDate(ctx, start);
-                var endDate = GetDate(ctx, end);
+                var startDate = GetDate(ctx, start, countsFromNextDay);
+                var endDate = GetDate(ctx, end, countsFromNextDay);
                 if (!DayCount.TryCreate(basis, out var dayCount) || !(endDate > startDate))
                     return XLError.NumberInvalid;
 
@@ -845,9 +884,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             /// <param name="frequency">The number of coupons per year.</param>
             /// <param name="basis">The day count basis.</param>
             /// <param name="needsStart">Is a period that starts before the first date of Excel an error?</param>
-            internal static OneOf<CouponPeriod, XLError> Create(CalcContext ctx, double settlement, double maturity, double frequency, double basis, bool needsStart = false)
+            /// <param name="countsFromNextDay">Does the function use the next day in the 1904 date system?</param>
+            internal static OneOf<CouponPeriod, XLError> Create(CalcContext ctx, double settlement, double maturity, double frequency, double basis, bool needsStart = false, bool countsFromNextDay = true)
             {
-                if (!Term.Create(ctx, settlement, maturity, basis).TryPickT0(out var term, out var error))
+                if (!Term.Create(ctx, settlement, maturity, basis, countsFromNextDay).TryPickT0(out var term, out var error))
                     return error;
 
                 if (!TryGetFrequency(frequency, out var couponsPerYear))

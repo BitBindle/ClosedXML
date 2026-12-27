@@ -765,8 +765,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (startDate > endDate)
                 (startDate, endDate) = (endDate, startDate);
 
-            var start = DateParts.From(startDate);
-            var end = DateParts.From(endDate);
+            var start = DateParts.From(startDate + ctx.DayCountOffset);
+            var end = DateParts.From(endDate + ctx.DayCountOffset);
             return dayCount.GetDays(start, end) / dayCount.GetYearLength(ctx, start, end);
         }
 
@@ -898,7 +898,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             /// </summary>
             internal static readonly DateParts Epoch1900 = new(1900, 1, 0);
 
-            private static readonly DateParts Feb29 = new(1900, 2, 29);
+            internal static readonly DateParts Feb29 = new(1900, 2, 29);
 
             /// <summary>
             /// The serial date of the 1900 date system. A coupon period can also start before 1900 or end after 9999. Such
@@ -946,6 +946,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (serialDate < 60)
                     serialDate++;
 
+                // The next day of the last date of Excel is in the year 10000.
+                if (serialDate > XLHelper.Calendar1900UpperLimit - 1)
+                {
+                    var date = From(serialDate - DaysPer400Years);
+                    return date with { Year = date.Year + 400 };
+                }
+
                 return From(DateTime.FromOADate(serialDate));
             }
 
@@ -956,7 +963,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return daysToMonth[month] - daysToMonth[month - 1];
             }
 
-            private static bool IsLeapYear(int year)
+            internal static bool IsLeapYear(int year)
             {
                 return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
             }

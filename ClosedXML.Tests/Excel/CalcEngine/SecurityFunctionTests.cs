@@ -308,6 +308,8 @@ public class SecurityFunctionTests
     // the end of the month.
     [TestCase("COUPDAYS(DATE(2024,4,1),DATE(2026,8,31),2,1)", 182, 184)]
     [TestCase("COUPDAYS(DATE(2024,1,15),DATE(2026,8,30),2,1)", 184, 183)]
+    [TestCase("COUPDAYS(DATE(2002,8,29),DATE(2005,2,28),2,1)", 184, 184)]
+    [TestCase("COUPDAYS(DATE(1995,6,17),DATE(1995,11,30),4,1)", 92, 92)]
     [TestCase("COUPDAYS(DATE(2012,1,1),DATE(2016,2,29),2,1)", 184, 182)]
     public void CoupDays_can_differ_from_the_days_between_the_coupon_dates(string formula, double expected, double daysBetweenCoupons)
     {
@@ -746,7 +748,7 @@ public class SecurityFunctionTests
     }
 
     [Test]
-    public void Date_system_has_no_effect_on_the_results()
+    public void Date_system_has_no_effect_on_dates_in_the_middle_of_a_month()
     {
         var formulas = new[]
         {
@@ -769,8 +771,8 @@ public class SecurityFunctionTests
             {
                 wb.Use1904DateSystem = use1904DateSystem;
                 var ws = wb.AddWorksheet();
-                ws.Cell("A1").Value = new DateTime(2024, 2, 29);
-                ws.Cell("A2").Value = new DateTime(2027, 8, 31);
+                ws.Cell("A1").Value = new DateTime(2024, 3, 12);
+                ws.Cell("A2").Value = new DateTime(2027, 8, 20);
                 for (var i = 0; i < formulas.Length; i++)
                     ws.Cell(i + 1, 2).FormulaA1 = formulas[i];
 

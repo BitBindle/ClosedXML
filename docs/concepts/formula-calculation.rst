@@ -388,6 +388,11 @@ for a negative serial date and for a text without a date.
   The other date functions, e.g. ``YEAR`` and ``WORKDAY``, and the functions for
   securities, e.g. ``COUPPCD``, give ``#NUM!``. ``XIRR`` and ``XNPV`` give
   ``#VALUE!``.
+* ``YEARFRAC``, ``AMORLINC``, ``AMORDEGRC`` and most functions for securities add one
+  day to each date before they count the days. The ends of the months and
+  February 29 are then at a different place. For example, ``=DISC(35795,36890,97,100,0)``
+  counts the days from 2002-01-02 to 2005-01-01. ``ACCRINT``, ``COUPNUM``, ``TBILLEQ``,
+  ``TBILLPRICE`` and ``TBILLYIELD`` do not add the day.
 * ``TEXT`` formats a negative serial date with a minus sign, e.g.
   ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` use the date that is 1462 days before the
