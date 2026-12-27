@@ -114,6 +114,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("COUNTIF(D1,\"k?wI\")", Locale)]
         [TestCase("MATCH(\"kiwi\",A1:A3,0)")]
         [TestCase("COUNTIF(D1,\"k*\")")]
+        [TestCase("SEARCH(\"i\",\"XI\")", Locale)]
+        [TestCase("SEARCH(\"x\",\"XI\")")]
+        [TestCase("FORMULATEXT(E1)", Locale)]
         [TestCase("MATCH(\"plum\",A1:A3,0)")]
         // The case of a text with the letter i.
         [TestCase("UPPER(\"i\")", Locale)]
