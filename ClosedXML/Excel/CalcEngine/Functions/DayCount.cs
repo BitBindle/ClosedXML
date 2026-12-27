@@ -23,6 +23,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
+        /// Is the day count <c>Actual/Actual</c>?
+        /// </summary>
+        internal bool IsActualPerActual => _basis == ActualPerActual;
+
+        /// <summary>
         /// Is the day count <c>Actual/360</c>? The functions for the French accounting system don't accept it.
         /// </summary>
         internal bool IsActualPer360 => _basis == ActualPer360;
@@ -77,8 +82,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return GetDays(start, end);
 
             return Get360Days(start, GetScheduleDay(start), end, GetScheduleDay(end));
-
-            static int GetScheduleDay(DateParts date) => IsEndOfFebruary(date) ? 30 : Math.Min(date.Day, 30);
         }
 
         /// <summary>
@@ -121,13 +124,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// The number of days of a quasi-coupon period that divides the days of an incomplete first period.
+        /// The number of days of the coupon period with the issue date. <c>ACCRINT</c> divides the days from the issue date by it.
         /// </summary>
-        internal double GetQuasiPeriodLength(DateParts start, DateParts end, int frequency)
+        internal double GetIssuePeriodLength(DateParts start, DateParts end, int frequency)
         {
-            return _basis is ActualPer360 or ActualPer365
-                ? GetPeriodLength(start, end, frequency)
-                : GetScheduleDays(start, end);
+            return _basis switch
+            {
+                ActualPer365 => 365.0 / frequency,
+                ActualPer360 or Nasd30Per360 => Get360Days(start, GetDay(start), end, GetDay(end)),
+                _ => GetDays(start, end),
+            };
+
+            // Only this length has 1900-02-29 as the end of a month.
+            static int GetDay(DateParts date) => date.Month == 2 && date.Day == 29 ? 30 : GetScheduleDay(date);
         }
 
         /// <summary>
@@ -140,6 +149,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 ? GetDays(date, end)
                 : periodLength - GetDays(start, date);
         }
+
+        private static int GetScheduleDay(DateParts date) => IsEndOfFebruary(date) ? 30 : Math.Min(date.Day, 30);
 
         private static int Get360Days(DateParts start, int startDay, DateParts end, int endDay)
         {

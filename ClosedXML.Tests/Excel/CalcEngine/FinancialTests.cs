@@ -429,6 +429,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("XNPV(-0.1,{-100,110},{1,366})", XLError.NumberInvalid)]
         [TestCase("XNPV(0,{-100,110},{1,366})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},{366,1})", XLError.NumberInvalid)] // A date before the first date
+        [TestCase("XNPV(0.1,{-100,110},{0,365})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},{1,2,3})", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},1)", XLError.NumberInvalid)]
         [TestCase("XNPV(0.1,{-100,110},{1,-1})", XLError.IncompatibleValue)]
@@ -562,6 +563,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("DOLLARFR(-1.5,20)", -1.1)]
         [TestCase("DOLLARFR(1.02,17)", 1.0034)]
         [TestCase("FVSCHEDULE(100,{0.3;-0.5;0.2;1.3;-0.2})", 143.52)]
+        [TestCase("FVSCHEDULE(1E300,{1E300,1})", 0)] // Excel gives 0 for a value that is too large.
+        [TestCase("FVSCHEDULE(2,{1E300,1E300,-1})", 0)]
         [TestCase("FVSCHEDULE(-100,{0.3;-0.5;0.2;0;-1.2})", 15.6)]
         [TestCase("FVSCHEDULE(-300,{0.3;-0.5;0.2;1.3;-0.2})", -430.56)]
         [TestCase("FVSCHEDULE(-5.4,{0.3;-0.5;0.2;1.3;-0.2})", -7.75008)]
@@ -618,7 +621,6 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("FVSCHEDULE(1,{0.1,#N/A})", XLError.NoValueAvailable)]
         [TestCase("FVSCHEDULE(TRUE,{0.1})", XLError.IncompatibleValue)]
         [TestCase("FVSCHEDULE(#DIV/0!,{0.1})", XLError.DivisionByZero)]
-        [TestCase("FVSCHEDULE(1E300,{1E300,1})", XLError.NumberInvalid)]
         [TestCase("ISPMT(1,2,0,3)", XLError.DivisionByZero)]
         [TestCase("ISPMT(\"hola\",2,3,4)", XLError.IncompatibleValue)]
         [TestCase("ISPMT(#N/A,1,2,3)", XLError.NoValueAvailable)]
