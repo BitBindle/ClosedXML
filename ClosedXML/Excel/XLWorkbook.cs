@@ -1423,7 +1423,7 @@ namespace ClosedXML.Excel
         private int GetNumberOfCopiedBook(XLWorkbook source, int number)
         {
             if (source.ProgramLinks.TryGetValue(number, out var programLink))
-                return GetNumberOfProgramLink(programLink.GetForCopy(source.FilePath, FilePath));
+                return GetNumberOfProgramLink(source, programLink);
 
             // The number 0 is the workbook of the formula. A link without a file has no source for a copy.
             if (number < 1 || number > source.ExternalBooks.Count || source.ExternalBooks[number - 1] is not { File: { } file } book)
@@ -1433,9 +1433,7 @@ namespace ClosedXML.Excel
             if (_copiedExternalBooks.TryGetValue(book, out var copied) && copied.Version == book.Version && copied.SourcePath == source.FilePath && copied.TargetPath == FilePath)
                 return copied.Number;
 
-            // Without the folder of one workbook, only the text of a relative path is known. After the save, equal texts are the same file.
-            var absoluteFile = file.GetAbsolute(source.FilePath);
-            var index = ExternalBooks.FindIndex(x => x is { IsReadable: true, File: { } other } && (absoluteFile.Path.IsAbsoluteUri ? other.GetAbsolute(FilePath) : other) == absoluteFile);
+            var index = ExternalBooks.FindIndex(x => x is { IsReadable: true, File: { } other } && file.IsSameFile(source.FilePath, other, FilePath));
             if (index < 0)
             {
                 index = ExternalBooks.Count;
@@ -1452,16 +1450,16 @@ namespace ClosedXML.Excel
             return index + 1;
         }
 
-        private int GetNumberOfProgramLink(XLProgramLink link)
+        private int GetNumberOfProgramLink(XLWorkbook source, XLProgramLink link)
         {
             foreach (var (number, other) in ProgramLinks)
             {
-                if (other == link)
+                if (link.IsSameLink(source.FilePath, other, FilePath))
                     return number;
             }
 
             ExternalBooks.Add(null);
-            ProgramLinks.Add(ExternalBooks.Count, link);
+            ProgramLinks.Add(ExternalBooks.Count, link.GetForCopy(source.FilePath, FilePath));
             return ExternalBooks.Count;
         }
 

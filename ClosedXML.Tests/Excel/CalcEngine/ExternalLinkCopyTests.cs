@@ -686,7 +686,7 @@ public class ExternalLinkCopyTests
     public void Path_of_a_copied_link_to_a_different_program_is_absolute_in_a_different_folder()
     {
         using var file = new TemporaryFile();
-        File.WriteAllBytes(file.Path, CreateFile(new Link("data.docx", Ole.Content, PathType)).ToArray());
+        File.WriteAllBytes(file.Path, CreateFile(Ole).ToArray());
         using var source = new XLWorkbook(file.Path);
         source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
         using var target = new XLWorkbook();
@@ -696,6 +696,56 @@ public class ExternalLinkCopyTests
         target.SaveAs(stream, validate: true);
 
         CollectionAssert.AreEqual(new[] { new Uri(Path.Combine(Path.GetDirectoryName(file.Path)!, "data.docx")).AbsoluteUri }, GetFiles(stream));
+    }
+
+    // The workbooks have the same relative path, but it is a different file for each folder.
+    [TestCase("Jan", "data.docx", "Feb", "data.docx", 2)]
+    [TestCase("Jan", "data.docx", "Feb", "../Jan/data.docx", 1)]
+    [TestCase("Jan", "data.docx", "Jan", "data.docx", 1)]
+    [TestCase("Jan", "../data.docx", "Feb", "../data.docx", 1)]
+    [Issue("423")]
+    public void Copy_uses_the_link_of_the_target_only_for_the_same_file(string sourceFolder, string sourcePath, string targetFolder, string targetPath, int expectedNumber)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var source = Open(sourceFolder, "source.xlsx", sourcePath);
+            source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
+            using var target = Open(targetFolder, "target.xlsx", targetPath);
+
+            source.Worksheet(1).CopyTo(target, "Copy");
+
+            Assert.AreEqual($"[{expectedNumber}]!Item", target.Worksheet("Copy").Cell("A1").FormulaA1);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+
+        XLWorkbook Open(string folder, string fileName, string path)
+        {
+            var file = Path.Combine(root.CreateSubdirectory(folder).FullName, fileName);
+            File.WriteAllBytes(file, CreateFile(Ole with { Path = path }).ToArray());
+            return new XLWorkbook(file);
+        }
+    }
+
+    [Test]
+    [Issue("423")]
+    public void Second_copy_after_a_save_uses_the_link_of_the_first_copy()
+    {
+        using var sourceFile = new TemporaryFile();
+        using var targetFile = new TemporaryFile();
+        File.WriteAllBytes(sourceFile.Path, CreateFile(Ole).ToArray());
+        using var source = new XLWorkbook(sourceFile.Path);
+        source.Worksheet(1).Cell("A1").FormulaA1 = "[1]!Item";
+        using var target = new XLWorkbook();
+        source.Worksheet(1).CopyTo(target);
+        target.SaveAs(targetFile.Path);
+
+        source.Worksheet(1).CopyTo(target, "Second");
+
+        Assert.AreEqual("[1]!Item", target.Worksheet("Second").Cell("A1").FormulaA1);
     }
 
     [Test]
