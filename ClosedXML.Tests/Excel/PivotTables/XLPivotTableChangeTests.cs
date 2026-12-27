@@ -1458,6 +1458,36 @@ internal class XLPivotTableChangeTests
 
     [Test]
     [Issue("444")]
+    public void Conditional_format_moves_after_a_change_of_the_filter_layout()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        pt.ReportFilters.Add("Kind");
+        var format = AddConditionalFormat(pt, "D10:F20", "E11:F20", "E11>$D$10+$A$1");
+
+        // The two filters are in one row, so the pivot table moves one row up.
+        pt.FilterAreaOrder = XLFilterAreaOrder.OverThenDown;
+
+        Assert.AreEqual("D9:F19", ((XLPivotTable)pt).Area.ToString());
+        AssertFormat(format, "E10:F19", "E10>$D$9+$A$1");
+    }
+
+    [Test]
+    [Issue("444")]
+    public void Conditional_format_moves_after_a_new_cache_without_the_field_of_the_filter()
+    {
+        using var wb = CreateWorkbook(out var pt);
+        pt.ReportFilters.Add("Color");
+        var format = AddConditionalFormat(pt, "D10:F20", "E11:F20", "E11>$D$10+$A$1");
+
+        pt.PivotCache = wb.PivotCaches.Add(wb.Worksheet("Data").Range("A1:B4"));
+
+        Assert.AreEqual("D8:F18", ((XLPivotTable)pt).Area.ToString());
+        AssertFormat(format, "E9:F18", "E9>$D$8+$A$1");
+    }
+
+    [Test]
+    [Issue("444")]
     public void Refresh_keeps_a_conditional_format_in_the_first_row()
     {
         // The refresh removes the filter and adds it again. A move of two rows up clips the area of the format.
