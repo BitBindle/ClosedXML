@@ -93,7 +93,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("31-dec-9999", 2958465)]
         [TestCase("1-jan-10000", null)]
         [TestCase("1 - jan - 2022  ", 44562)] // Can have whitespace in the date
-        [TestCase(" 1-jan-2022", null, Ignore = ".NET parser doesn't respect the whitespace styles of a date during parsing.")] // Can't have whitespaces at the start
+        [TestCase(" 1-jan-2022", null)] // Can't have whitespaces at the start
         [TestCase("31-dec-1899", null)] // Check 1900 "leap" year issue...
         [TestCase("1-jan-1900", 1)]
         [TestCase("28-feb-1900", 59)]
@@ -152,7 +152,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("feb-31", 11355)] // 1931-02-01
         [TestCase("feb-003", null)] // three digits not allowed
         [TestCase("aug   -   55", 20302)] // spaces are allowed inside the pattern
-        [TestCase(" aug-55", null, Ignore = ".NET allow whitespaces even without specified DateTimeStyle.AllowLeadingWhite")] // starting spaces not allowed 
+        [TestCase(" aug-55", null)] // starting spaces not allowed 
         [TestCase("aug-55 ", 20302)] // trailing spaces allowed
         [TestCase("MaR-42", 15401)] // case insensitive
         [TestCase("march-55", 20149)]
