@@ -109,6 +109,24 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Does the text have the Dutch letters <c>a.m.</c> or <c>p.m.</c>? Excel does not read them, but .NET does.
+        /// </summary>
+        public static bool HasUnknownDayPeriod(string text, CultureInfo culture)
+        {
+            var format = culture.DateTimeFormat;
+            return culture.TwoLetterISOLanguageName == "nl" &&
+                   (text.Contains(format.AMDesignator, StringComparison.OrdinalIgnoreCase) || text.Contains(format.PMDesignator, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// Is a point the separator of a date in the culture? In Korean, .NET gives the separator with a space after the point.
+        /// </summary>
+        public static bool HasPointInDate(CultureInfo culture)
+        {
+            return culture.DateTimeFormat.DateSeparator == "." || culture.TwoLetterISOLanguageName == "ko";
+        }
+
+        /// <summary>
         /// Parse a time with <c>AM</c> or <c>PM</c>. A space must be before these letters. A decimal separator can be after them,
         /// e.g. <c>6 pm.</c> The point can also be there if it is the separator of a date, e.g. in German.
         /// </summary>
@@ -120,15 +138,14 @@ namespace ClosedXML.Excel.CalcEngine
 
             var text = s.AsSpan().TrimEnd();
 
-            // Excel does not read the Dutch letters "a.m." and "p.m.".
-            if (c.TwoLetterISOLanguageName != "nl" && DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
+            if (DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
                 return true;
 
             // Some languages have a point in their own letters, e.g. "p. m.".
             var decimalSeparator = c.NumberFormat.NumberDecimalSeparator;
             if (text.EndsWith(decimalSeparator))
                 text = text[..^decimalSeparator.Length].TrimEnd();
-            else if (text.EndsWith('.') && c.DateTimeFormat.DateSeparator == ".")
+            else if (text.EndsWith('.') && HasPointInDate(c))
                 text = text[..^1].TrimEnd();
 
             // .NET reads the single letter "A" or "P" only as a capital letter.

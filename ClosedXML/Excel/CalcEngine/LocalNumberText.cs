@@ -149,7 +149,8 @@ internal static partial class LocalNumberText
         return text;
     }
 
-    [GeneratedRegex(@"^ *([0-9]{1,2})月([0-9]{1,2})日 *$", RegexOptions.CultureInvariant)]
+    // With a number above 12, the text "13/2" could be a day and a month, or a year and a month.
+    [GeneratedRegex(@"^ *(0?[1-9]|1[0-2])月([0-9]{1,2})日 *$", RegexOptions.CultureInvariant)]
     private static partial Regex MonthAndDayRegex();
 
     [GeneratedRegex(@"^ *([01]?[0-9]|2[0-3])時 *([0-9]{1,2})分 *(?:([0-9]{1,2})秒)? *$", RegexOptions.CultureInvariant)]

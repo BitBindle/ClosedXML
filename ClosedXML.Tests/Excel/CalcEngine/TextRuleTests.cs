@@ -159,7 +159,7 @@ public class TextRuleTests
                 var item = items[random.Next(items.Length)];
                 kinds += kind;
                 value += item.Value;
-                hasDate |= previousText is "5" or "-3" && item.Text == "-3";
+                hasDate |= item.Text == "-3" && (previousText == "5" || (previousText == "-3" && kinds == "tnn"));
                 previousText = item.Text;
                 text += (j > 0 ? new string(' ', random.Next(1, 4)) : string.Empty) + item.Text;
             }

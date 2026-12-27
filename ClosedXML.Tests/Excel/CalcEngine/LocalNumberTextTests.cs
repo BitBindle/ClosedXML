@@ -61,6 +61,13 @@ public class LocalNumberTextTests
     [TestCase("2026/1/1 1:30-", 46023.0625)]
     [TestCase("1:30-5-5", 46147.0625)]
     [TestCase("1:30--", null)]
+    // Text after the hyphen must be a date. These texts do not have a recorded result, except the first one.
+    [TestCase("-1:30", null)]
+    [TestCase("1:-5", null)]
+    [TestCase("1:30:-15", null)]
+    [TestCase("1:30-PM", null)]
+    [TestCase("1:30-.5", null)]
+    [TestCase("1:30-5", null)]
     public void Text_has_the_same_value_in_each_language(string text, double? expected)
     {
         foreach (var culture in new[] { "en-US", "de-DE", "fr-FR", "ja-JP", "zh-CN" })
@@ -86,6 +93,8 @@ public class LocalNumberTextTests
     // The dollar is a symbol of a currency in the languages of East Asia.
     [TestCase("ja-JP", "$1,234.56", 1234.56)]
     [TestCase("ko-KR", "(US$1)", -1)]
+    [TestCase("ja-JP", "US$1", 1)]
+    [TestCase("zh-CN", "US$1", 1)]
     [TestCase("zh-TW", "NT$1", 1)]
     [TestCase("zh-CN", "NT$1", null)]
     [TestCase("ko-KR", "￦1", 1)]
@@ -102,6 +111,11 @@ public class LocalNumberTextTests
     [TestCase("ko-KR", "1시30분", null)]
     [TestCase("ja-JP", "1月2日", 46024)]
     [TestCase("zh-CN", "1月2日", 46024)]
+    [TestCase("ja-JP", "12月31日", 46387)]
+    [TestCase("ja-JP", "2月30日", null)]
+    [TestCase("ja-JP", "13月2日", null)]
+    [TestCase("ja-JP", "32月1日", null)]
+    [TestCase("zh-CN", "40月5日", null)]
     [TestCase("ja-JP", "２０２４年４月１日", 45383)]
     // The point is a separator of a date in Korean.
     [TestCase("ko-KR", "2024.3.15", 45366)]
@@ -110,6 +124,13 @@ public class LocalNumberTextTests
     [TestCase("de-DE", "6:30 PM.", 18.5 / 24)]
     [TestCase("ru-RU", "6 pm .", 0.75)]
     [TestCase("fr-FR", "6 pm.", null)]
+    // Only Korean and the languages with a point as the complete separator accept it in a date.
+    [TestCase("sk-SK", "1.5", null)]
+    // Excel does not read the Dutch letters for the half of the day.
+    [TestCase("nl-NL", "1:30 P.M.", null)]
+    [TestCase("nl-NL", "1-1-2026 1:30 p.m.", null)]
+    [TestCase("nl-NL", "1:30 p.m. 1-1-2026", null)]
+    [TestCase("nl-NL", "1:30 PM", 0.5625)]
     // An hour with the letters of the language does not need minutes.
     [TestCase("es-ES", "1 p. m.", 13 / 24d)]
     [TestCase("es-MX", "6 a.m.", 0.25)]
@@ -147,11 +168,12 @@ public class LocalNumberTextTests
         AssertValue(text, "zh-CN", null);
     }
 
-    [Test]
-    public void Result_with_full_width_digits_depends_on_the_locale()
+    [TestCase("１")]
+    [TestCase("፩.፩")]
+    public void Result_with_digits_of_a_different_script_depends_on_the_locale(string text)
     {
         using var wb = new XLWorkbook();
-        wb.AddWorksheet().Cell("A1").FormulaA1 = "IFERROR(VALUE(\"１\"),0)";
+        wb.AddWorksheet().Cell("A1").FormulaA1 = $"IFERROR(VALUE(\"{text}\"),0)";
         var records = new System.Collections.Generic.List<XLCalculationRecord>();
         wb.RecalculateAllFormulas(new System.Collections.Generic.List<IXLCell>(), records);
         Assert.IsTrue(records.Exists(x => x.Kind == XLCalculationRecordKind.LocaleOperation));

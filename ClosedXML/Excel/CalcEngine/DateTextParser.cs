@@ -251,7 +251,7 @@ internal static class DateTextParser
         if (rest.Length < text.Length)
             separator = ' ';
 
-        if (rest[0] is '/' or '-' or ',' || (rest[0] == '.' && culture.DateTimeFormat.DateSeparator.StartsWith('.')))
+        if (rest[0] is '/' or '-' or ',' || (rest[0] == '.' && DateTimeParser.HasPointInDate(culture)))
         {
             separator = rest[0] == '.' ? '/' : rest[0];
             hasPoint |= rest[0] == '.';
