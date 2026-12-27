@@ -33,7 +33,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var (cost, purchased, firstPeriodEnd) = (args[0], args[1], args[2]);
             var (salvage, period, rate) = (args[3], args[4], args[5]);
-            return cost >= 0 && salvage >= 0 && salvage <= cost && period >= 0 && rate > 0 && Math.Truncate(purchased) <= Math.Truncate(firstPeriodEnd);
+            return cost > 0 && salvage >= 0 && salvage <= cost && period >= 0 && rate > 0 && Math.Truncate(purchased) <= Math.Truncate(firstPeriodEnd);
         }
 
         internal static AnyValue Db(double cost, double salvage, double life, double period, double month)
