@@ -95,6 +95,7 @@ public class SheetDeleteTests
     [TestCase("'Sheet 4:Sheet 1'!A1", "Sheet 1", "'Sheet 4:Sheet 2'!A1")]
     [TestCase("'Sheet 4:Sheet 1'!A1", "Sheet 4", "'Sheet 3:Sheet 1'!A1")]
     [TestCase("'Sheet 1:Sheet 4'!A1", "Sheet 2", "'Sheet 1:Sheet 4'!A1")]
+    [TestCase("'Sheet 1:Sheet 4'!A1,'Sheet 2'!A1", "Sheet 2", "'Sheet 1:Sheet 4'!A1,#REF!")]
     [TestCase("'Sheet 1:Sheet 2'!A1", "Sheet 2", "'Sheet 1'!A1")]
     [TestCase("'Sheet 1:Other'!A1", "Sheet 1", "#REF!")]
     [Issue("274")]
