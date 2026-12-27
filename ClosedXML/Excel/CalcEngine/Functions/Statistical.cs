@@ -670,8 +670,10 @@ namespace ClosedXML.Excel.CalcEngine
             var exponents = 0L;
             foreach (var number in numbers)
             {
-                var exponent = Math.ILogB(number);
-                product = RegisterMath.Multiply(product, Math.ScaleB(number, -exponent));
+                // Excel reads a number below the normal numbers as if it has a leading bit of 1.
+                var isSubnormal = double.IsSubnormal(number);
+                var exponent = isSubnormal ? -1023 : Math.ILogB(number);
+                product = RegisterMath.Multiply(product, isSubnormal ? 1 + Math.ScaleB(number, 1022) : Math.ScaleB(number, -exponent));
                 exponents += exponent;
             }
 
@@ -706,6 +708,9 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 if (!IsPositive(number))
                     return XLError.NumberInvalid;
+
+                if (double.IsSubnormal(number))
+                    return XLError.DivisionByZero;
 
                 sum = RegisterMath.Add(sum, Divide(1, number));
             }
@@ -1336,6 +1341,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (!IsPositive(standardDeviation))
                 return XLError.NumberInvalid;
 
+            if (double.IsSubnormal(standardDeviation))
+                return XLError.DivisionByZero;
+
             var difference = RegisterMath.Subtract(x, mean);
             return double.IsFinite(difference) ? Divide(difference, standardDeviation) : XLError.NumberInvalid;
         }
@@ -1509,7 +1517,7 @@ namespace ClosedXML.Excel.CalcEngine
                     if (divisor == 0)
                         return XLError.DivisionByZero;
 
-                    degreesOfFreedom = MultiplyOrZero(squareError, squareError) / divisor;
+                    degreesOfFreedom = Divide(MultiplyOrZero(squareError, squareError), divisor);
                 }
             }
 
@@ -1517,6 +1525,11 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.DivisionByZero;
 
             var statistic = Math.Abs(RegisterMath.Divide(difference, RegisterMath.Sqrt(squareError)));
+
+            // The square of the error is too large for a number.
+            if (degreesOfFreedom == 0)
+                return statistic == 0 ? XLError.DivisionByZero : XLError.NumberInvalid;
+
             return Distributions.GetTwoTailsOfT(statistic, degreesOfFreedom) / 2 * tails;
         }
 
@@ -1564,7 +1577,7 @@ namespace ClosedXML.Excel.CalcEngine
                 sigma = number;
             }
 
-            if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample, out error))
+            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var sample, out error))
                 return error;
 
             if (sample.Count == 0)
@@ -1576,14 +1589,14 @@ namespace ClosedXML.Excel.CalcEngine
             if (sigma is { } sigmaOfUser && !IsPositive(sigmaOfUser))
                 return XLError.NumberInvalid;
 
-            var mean = GetCorrectedMean(sample.Values);
+            var mean = GetCorrectedMean(sample);
             if (sigma is null)
             {
-                var variance = Divide(GetSquareDiff(sample.Values, mean), sample.Count - 1);
+                var variance = RegisterMath.Divide(GetSquareDiff(sample, mean), sample.Count - 1);
                 if (variance == 0)
                     return XLError.DivisionByZero;
 
-                sigma = RegisterMath.Sqrt(variance);
+                sigma = RegisterMath.Sqrt(XLMath.ToZeroIfSubnormal(variance));
             }
 
             if (!double.IsFinite(mean) || !double.IsFinite(sigma.Value))
