@@ -451,6 +451,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMCOT(\"13.869+1.293i\")", "0.0678105244199331-0.875933237962406i")]
     [TestCase("IMCOT(\"0+1e-8i\")", XLError.NumberInvalid)]
     [TestCase("IMCSC(\"1+i\")", "0.621518017170428-0.303931001628427i")]
+    [TestCase("IMCSC(\"0+1e-9i\")", XLError.NumberInvalid)]
     [TestCase("IMSEC(\"1e10+1e10i\")", "0")]
     [TestCase("IMCSCH(\"7.45E-155+7.45E-155i\")", XLError.NumberInvalid)]
     [TestCase("IMCSCH(\"7.47E-155+7.47E-155i\")", "6.69344042838019E+153-6.69344042838019E+153i")]
@@ -493,6 +494,19 @@ public class ComplexNumberFunctionTests
     public void Step_of_a_function_has_two_roundings(string function, double number, string expected)
     {
         Assert.AreEqual(expected, EvaluateWithCell(function, number));
+    }
+
+    // The results of Excel for a number with less than the 53 bits of a double. It is 2^-1023 or its negative.
+    [TestCase("IMCSCH", 1, "8.98846567431158E+307")]
+    [TestCase("IMCSC", 1, XLError.NumberInvalid)]
+    [TestCase("IMCOT", 1, XLError.NumberInvalid)]
+    [TestCase("IMSINH", -1, "0")]
+    [TestCase("IMSIN", -1, "0")]
+    [TestCase("IMTAN", -1, "-0")]
+    [Issue("390")]
+    public void Function_of_a_subnormal_number_has_the_result_of_excel(string function, int sign, object expected)
+    {
+        Assert.AreEqual(XLCellValue.FromObject(expected), EvaluateWithCell(function, Math.ScaleB(sign, -1023)));
     }
 
     // Both hyperbolic functions of 709.5 and of 400 are half of the exponential function.

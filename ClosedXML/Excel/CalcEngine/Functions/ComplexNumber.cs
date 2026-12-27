@@ -34,7 +34,7 @@ internal readonly struct ComplexNumber
     internal const double Log10OfE = 0.43429448190325182;
 
     /// <summary>
-    /// The factor for the logarithm with the base 2. The last digit of the factor of Excel is too large by 1.
+    /// The factor for the logarithm with the base 2. The factor of Excel is the next larger <see cref="double"/>.
     /// </summary>
     internal const double Log2OfE = 1.4426950408889636;
 
@@ -545,7 +545,7 @@ internal readonly struct ComplexNumber
 
         var (sinh, cosh) = GetHyperbolic(Real);
         if (Imaginary == 0)
-            return With(sinh, 0);
+            return With(XLMath.ToZeroIfSubnormal(sinh), 0);
 
         var (sin, cos) = SinCos(Imaginary);
         return With(Product(sinh, cos), Product(cosh, sin));
@@ -599,7 +599,11 @@ internal readonly struct ComplexNumber
 
         var (sinh, cosh) = GetHyperbolic(Real);
         if (Imaginary == 0)
-            return ReciprocalOfReal(isCosecant ? sinh : cosh);
+        {
+            // Excel accepts a divisor here that has less than the 53 bits of a double. The circular functions do not.
+            var divisor = isCosecant ? sinh : cosh;
+            return divisor == 0 ? null : With(Quotient(1, divisor), 0);
+        }
 
         var (sin, cos) = SinCos(Imaginary);
         if (HasLargeSquare(Real))
