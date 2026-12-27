@@ -7,6 +7,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// <summary>
 /// The text of a formula as Excel shows it in a culture. The culture has its own decimal separator, separator of arguments and
 /// separator of the columns of an array, e.g. <c>SUM(1,5;{1,5\2;3\4})</c> in German. The names of the functions stay in English.
+/// These are the separators of Excel for Windows with the English display language. Excel for Mac has other ones for an array.
 /// </summary>
 internal static class LocalFormulaText
 {

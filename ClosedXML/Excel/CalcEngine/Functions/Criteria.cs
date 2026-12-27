@@ -97,8 +97,7 @@ internal class Criteria
                     recorder.Locale();
             }
 
-            // VALUE reads a number with the symbol of the euro, but a criterion does not.
-            var operand = operandText.Contains('\u20AC') ? operandText : ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
+            var operand = HasForeignEuro(operandText, culture) ? operandText : ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
             return new Criteria(comparison, operand, culture, timeProvider, use1904DateSystem);
         }
 
@@ -108,6 +107,19 @@ internal class Criteria
             return new Criteria(Comparison.Equal, 0, culture, timeProvider, use1904DateSystem);
 
         return new Criteria(Comparison.None, criteria, culture, timeProvider, use1904DateSystem);
+
+        static bool HasForeignEuro(string text, CultureInfo culture)
+        {
+            // VALUE reads the euro in each culture and on each side of the number, but a criterion does not read "€5" in the recorded
+            // cultures. None of them writes the euro there, so the euro of the culture on its usual side is still a part of a number.
+            if (!text.Contains('\u20AC'))
+                return false;
+
+            var format = culture.NumberFormat;
+            var isFirst = text.AsSpan().TrimStart(" -+(").StartsWith("\u20AC");
+            var isFirstInCulture = format.CurrencyPositivePattern is 0 or 2;
+            return format.CurrencySymbol != "\u20AC" || isFirst != isFirstInCulture;
+        }
 
         static (string Prefix, Comparison Comparison) GetComparison(string criteriaText)
         {
