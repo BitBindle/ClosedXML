@@ -405,13 +405,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Coth(double angle)
         {
-            var tanh = ElementaryMath.Tanh(angle);
+            var tanh = XLMath.ToZeroIfSubnormal(ElementaryMath.Tanh(angle));
             if (tanh == 0)
                 return XLError.DivisionByZero;
 
-            // The reciprocal of a very small number is infinite, and Excel then gives 1.
-            var coth = RegisterMath.Divide(1, tanh);
-            return double.IsFinite(coth) ? coth : Math.Sign(angle);
+            return RegisterMath.Divide(1, tanh);
         }
 
         private static ScalarValue Csc(double angle)
@@ -1485,7 +1483,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Tanh(double number)
         {
-            return ElementaryMath.Tanh(number);
+            return XLMath.ToZeroIfSubnormal(ElementaryMath.Tanh(number));
         }
 
         private static ScalarValue Trunc(CalcContext ctx, double number, double digits)
