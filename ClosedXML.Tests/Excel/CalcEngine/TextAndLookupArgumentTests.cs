@@ -57,6 +57,13 @@ public class TextAndLookupArgumentTests
     [TestCase("LOOKUP(1,#DIV/0!,)", "#DIV/0!")]
     [TestCase("XMATCH(2,(A1:A2,A3))", "#N/A")]
     [TestCase("XLOOKUP(2,A1:A3,(B1:B2,B3))", "#N/A")]
+    [TestCase("XLOOKUP(2,A1:B2,(C1:C2,D1:D2),,-1)", "#VALUE!")]
+    [TestCase("XLOOKUP(2,A1:B2,(C1:C2,D1:D2),,0)", "#VALUE!")]
+    [TestCase("XLOOKUP(2,A1:B2,(C1:C2,D1:D2),,1)", "#VALUE!")]
+    [TestCase("XLOOKUP(2,A1:B2,(C1:C2,D1:D2),,2)", "#VALUE!")]
+    [TestCase("XLOOKUP(2,A1:B2,(C1:C2,D1:D2),,3)", "#VALUE!")]
+    [TestCase("XLOOKUP(2,A1:A2,(C1:C2,D1:D2),,3)", "#N/A")]
+    [TestCase("XMATCH(2,(A1:A2,C1:C2),3)", "#N/A")]
     // The arguments are arrays, so the function does not read one cell of a range in them.
     [TestCase("LOOKUP(1,A1:A3*1)", "1")]
     [TestCase("LOOKUP(1,1,A1:A3*1)", "1")]
@@ -86,6 +93,16 @@ public class TextAndLookupArgumentTests
     // WORKDAY.INTL reads a blank cell in the holidays as the first day of the calendar. The other functions ignore it.
     [TestCase("WORKDAY.INTL(1,-1,11,D1)", "#NUM!")]
     [TestCase("NETWORKDAYS.INTL(1,3,11,D1)", "2")]
+    // The results of the next formulas are not recorded. They follow the same rules.
+    [TestCase("XMATCH(2,(A1:A2,A3),5)", "#VALUE!")]
+    [TestCase("XMATCH(2,(A1:A2,A3),1/0)", "#DIV/0!")]
+    [TestCase("XLOOKUP(1,#DIV/0!,)", "#DIV/0!")]
+    [TestCase("XLOOKUP(1,,#DIV/0!)", "#VALUE!")]
+    [TestCase("XLOOKUP(1,(A1:A2,A3),#DIV/0!)", "#DIV/0!")]
+    [TestCase("XLOOKUP(1,#DIV/0!,(B1:B2,B3))", "#DIV/0!")]
+    [TestCase("LOOKUP(1,,#DIV/0!)", "#VALUE!")]
+    [TestCase("PROB({1,2},{0,1},1)", "0")]
+    [TestCase("PROB({1,2},{2,-1},1)", "2")]
     public void Function_has_the_result_of_Excel(string formula, string expected)
     {
         using var wb = new XLWorkbook();
