@@ -4,7 +4,8 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// In the 1904 date system, most functions for securities add one day to each date before they count the days. The expected results are recorded results of Excel for Windows in the repository DnaCalc/dnacalc.
+/// In the 1904 date system, most functions for securities add one day to each date before they count the days. The expected
+/// results are recorded results of Excel for Windows in the repository DnaCalc/dnacalc.
 /// </summary>
 [TestFixture]
 [SetCulture("en-US")]
