@@ -27,6 +27,7 @@ ClosedXML uses these parts of DnaCalc:
 - The steps of the functions that count combinations, e.g. `COMBIN`, `PERMUT` and `MULTINOMIAL`. They are in `MathTrig.cs`,
   `Statistical.cs` and `XLMath.cs`.
 - The steps of the variance and of the standard deviation. They are in `Statistical.cs`.
+- The steps of `MOD` and of the matrix functions `MDETERM`, `MINVERSE` and `MMULT`.
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - The steps of the functions of samples, e.g. `GEOMEAN`, `TRIMMEAN`, `CORREL`, `KURT`, `T.TEST` and `Z.TEST`. They are in
   `Statistical.cs`.
@@ -58,6 +59,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
 - `LeastSquares.cs`
+- `MatrixFactorization.cs`
 - `NormalDistribution.cs`
 - `PivotTableData.cs`
 - `ProbabilityMass.cs`

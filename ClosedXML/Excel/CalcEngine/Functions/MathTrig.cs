@@ -738,8 +738,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!isSquare)
                 return XLError.IncompatibleValue;
 
-            var matrix = new XLMatrix(array, ctx);
-            return matrix.Determinant();
+            return ToFinite(MatrixFactorization.GetDeterminant(array, ctx)).ToAnyValue();
         }
 
         private static AnyValue MInverse(CalcContext ctx, AnyValue value)
@@ -751,12 +750,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (!isSquare)
                 return XLError.IncompatibleValue;
 
-            var matrix = new XLMatrix(array, ctx);
-            var inverse = matrix.Invert();
-            if (inverse.IsSingular())
+            var inverse = MatrixFactorization.GetInverse(array, ctx);
+            if (inverse is null)
                 return XLError.NumberInvalid;
 
-            return new NumberArray(inverse.mat);
+            return new NumberArray(inverse);
         }
 
         private static AnyValue MMult(CalcContext ctx, Span<AnyValue> args)
@@ -775,14 +773,17 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 for (var j = 0; j < matrixB.GetLength(1); j++)
                 {
-                    for (var k = 0; k < matrixA.GetLength(1); k++)
+                    var sum = MatrixFactorization.Multiply(matrixA[i, 0], matrixB[0, j]);
+                    for (var k = 1; k < matrixA.GetLength(1); k++)
                     {
                         ctx.ThrowIfCancelled();
-                        matrixC[i, j] += XLMath.ToZeroIfSubnormal(matrixA[i, k] * matrixB[k, j]);
+                        sum = RegisterMath.Add(sum, MatrixFactorization.Multiply(matrixA[i, k], matrixB[k, j]));
                     }
 
-                    if (!double.IsFinite(matrixC[i, j]))
+                    if (!double.IsFinite(sum))
                         return XLError.NumberInvalid;
+
+                    matrixC[i, j] = sum;
                 }
             }
 
@@ -794,11 +795,19 @@ namespace ClosedXML.Excel.CalcEngine
             // Excel has no result for a quotient that is this large.
             const double maxQuotient = 1125900000000;
 
-            divisor = XLMath.ToZeroIfSubnormal(divisor);
             if (divisor == 0 || !double.IsFinite(divisor))
                 return XLError.DivisionByZero;
 
-            var quotient = number / divisor;
+            // A calculation can give a divisor that is less than the smallest normal number.
+            if (double.IsSubnormal(divisor))
+            {
+                if (XLMath.IsZeroAsLogical(divisor))
+                    return XLError.DivisionByZero;
+
+                return number == 0 ? 0d : XLError.NumberInvalid;
+            }
+
+            var quotient = RegisterMath.Divide(number, divisor);
             if (Math.Abs(quotient) >= maxQuotient)
                 return XLError.NumberInvalid;
 
@@ -806,12 +815,34 @@ namespace ClosedXML.Excel.CalcEngine
             var remainder = number % divisor;
             if (remainder != 0 && remainder < 0 != divisor < 0)
             {
-                remainder += divisor;
+                if (double.IsSubnormal(remainder))
+                {
+                    // Excel splits the divisor in two parts to calculate the remainder. It has no result if a part is too small.
+                    const double maxSubnormalQuotient = 1 << 26;
+                    if (Math.Abs(quotient) >= maxSubnormalQuotient || double.IsSubnormal(GetLowerPart(divisor)))
+                        return XLError.NumberInvalid;
+
+                    // Excel does not change the sign of a very small number.
+                    if (XLMath.IsZeroAsLogical(Math.Abs(remainder)))
+                        remainder = -remainder;
+                }
+
+                remainder = RegisterMath.Add(remainder, divisor);
                 if (remainder == divisor)
                     return 0;
             }
 
             return double.IsSubnormal(remainder) ? XLError.NumberInvalid : remainder + 0.0;
+        }
+
+        /// <summary>
+        /// Get the part of a number that is not in its first 26 bits.
+        /// </summary>
+        private static double GetLowerPart(double number)
+        {
+            const double factor = (1 << 27) + 1;
+            var product = factor * number;
+            return number - (product - (product - number));
         }
 
         private static ScalarValue MRound(CalcContext ctx, double number, double multiple)
@@ -946,7 +977,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (lowerBound > upperBound)
                 return XLError.NumberInvalid;
 
-            return GetRandomWholeNumber(Math.Ceiling(lowerBound), Math.Ceiling(upperBound));
+            // Excel does not round a very small number up to 1.
+            var lower = XLMath.IsZeroAsLogical(lowerBound) ? 0 : Math.Ceiling(lowerBound);
+            var upper = Math.Max(Math.Floor(upperBound), lower);
+            return double.IsFinite(upper - lower + 1) ? GetRandomWholeNumber(lower, upper) : XLError.NumberInvalid;
         }
 
         private static double GetRandomWholeNumber(double lowerBound, double upperBound)
