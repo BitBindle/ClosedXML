@@ -29,6 +29,8 @@ public class StatisticalStepTests
     [TestCase("KURT", 0.6023973598384167, -2.7209563060654345, 2.252523273287968, -2.5753710534023564, -1.4678178649683091, 7.238683483002856)]
     [TestCase("KURT", -2.065892392018263, 5.278464596763667, -0.8537406366683251, -0.7338605522575739, -0.3056063855025343, 4.1666810081901, 2.199881090041953)]
     [TestCase("MEDIAN", 2.355892710164348E-308, 2.463865820109915E-308, 2.355892710164348E-308)]
+    [TestCase("MEDIAN", 2.2250738585072014E-308, 2.2250738585072014E-308, 4.4501477170144028E-308)]
+    [TestCase("MEDIAN", 0.5000000000000001, 1.1099523569070038E-16, 1.0000000000000002)]
     [TestCase("MEDIAN", 4.667681707073524E-308, 5.051066485761781E-308, 4.667681707073524E-308)]
     [TestCase("MEDIAN", 4.4082924100948987E-308, 4.4082924100948987E-308, 4.585914481285606E-308)]
     [TestCase("MEDIAN", 4.1072522158844046E-308, 4.3436991621181436E-308, 4.1072522158844046E-308)]
@@ -67,6 +69,18 @@ public class StatisticalStepTests
     [TestCase("SKEW.P", 0, "2.305843009213694E+18;-2.305843009213694E+18;1.1370058959620792E-86;1.9124461204582995E-86")]
     [TestCase("SKEW.P", 0, "3.1521604957115583E+116;-3.1521604957115583E+116;686597503216.3594;-49301796092.90454")]
     [TestCase("SKEW.P", 0, "1.329227995784916E+36;-1.329227995784916E+36;-1.8073292754116296E-70")]
+    [TestCase("AVEDEV", 28.423999999999996, "38.03;-40.14;-2.24;31.21;-10.71;-0.35", "-45.87;4.08;37.08;-20.48;14.95;-37.35;-32.83;-23.21;87.83")]
+    [TestCase("CORREL", 0.6546536707079772, "1;2;3", "2;5;4")]
+    [TestCase("CORREL", 0.6546536707079772, "1;2;4", "3;1;5")]
+    [TestCase("CORREL", 3.204937810639273E-17, "1.5;1.1103585498967172E-16;-1.5", "1;2;1")]
+    [TestCase("RSQ", 0.4285714285714285, "1;2;3", "2;5;4")]
+    [TestCase("RSQ", 0.42857142857142866, "1;2;4", "3;1;5")]
+    [TestCase("STEYX", 3.0065532674784767E-154, "1.4916681462400413E-154;2.983336292480083E-154;5.966672584960166E-154;0", "0;3;1;2")]
+    [TestCase("TRIMMEAN", -8421958.58615392, "-8421958.586153919;-8421958.586153919;-8421958.586153919;-8421958.586153919", "0.875112006244901")]
+    [TestCase("TRIMMEAN", -392.61288482232766, "-778.39904;320.53;-6.826729644655201;-778.39904;-778.39904;-6.826729644655201", "0.5")]
+    [TestCase("Z.TEST", 0.8413414993737063, "-752483.2678054895;7.353738106891694;1.5631180032588372E-05", "0.3113560029931461")]
+    [TestCase("Z.TEST", 0.058658387109575875, "204.27748372707242;568.244720828232", "101.25")]
+    [TestCase("Z.TEST", 0.5, "0;0;0;2E-154", "0")]
     [TestCase("RSQ", 0.07660759897951502, "1;-1;0;0", "2.159671883533676;-2.159671883533676;7.497992418106705;-7.497992418106705")]
     public void Function_of_lists_has_the_digits_of_Excel(string function, double expected, params string[] lists)
     {
@@ -78,6 +92,51 @@ public class StatisticalStepTests
             return SetColumn(ws, i + 1, numbers);
         }).ToArray();
         Assert.AreEqual(expected, (double)ws.Evaluate($"{function}({string.Join(',', addresses)})"));
+    }
+
+    [Test]
+    public void Geometric_mean_reads_a_leading_bit_for_a_very_small_number()
+    {
+        // The difference is 2^-1023. A cell cannot have this number.
+        Assert.AreEqual(1.291822508659917E-154, (double)XLWorkbook.EvaluateExpr("GEOMEAN(1.5*2^-1022-2^-1022,1)"));
+        Assert.AreEqual(1.379957819440557E-308, (double)XLWorkbook.EvaluateExpr("GEOMEAN(1.5*2^-1022-2^-1022,1.75*2^-1022-2^-1022)"));
+    }
+
+    [TestCase("GEOMEAN(IF(SEQUENCE(1501)=1,1,0.5))", 1.287961920723572)]
+    [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=77,1,0.5))", 0)]
+    [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=76,1,0.5))", 1)]
+    [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=38,1,0.25))", 0.5)]
+    public void Geometric_mean_of_many_numbers_has_the_error_of_Excel(string formula, double expected)
+    {
+        // Excel has 11 bits for the exponent of the product. A smaller exponent gives a different number.
+        Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void Geometric_mean_accepts_a_product_that_is_too_large()
+    {
+        // The last digit of Excel is different.
+        var result = (double)XLWorkbook.EvaluateExpr("GEOMEAN(IF(SEQUENCE(1025)=1,1,2))");
+        Assert.That(result, Is.EqualTo(1.9986479748954993).Within(1).Ulps);
+    }
+
+    // Excel returns the error of the last number with an error.
+    [TestCase("HARMEAN(0,1.5*2^-1022-2^-1022)", XLError.DivisionByZero)]
+    [TestCase("HARMEAN(-1,2,1.5*2^-1022-2^-1022,3)", XLError.DivisionByZero)]
+    [TestCase("HARMEAN(1.5*2^-1022-2^-1022,0)", XLError.NumberInvalid)]
+    [TestCase("HARMEAN(1.5*2^-1022-2^-1022,2,-1,3)", XLError.NumberInvalid)]
+    [TestCase("HARMEAN(1.5*2^-1022-2^-1022,2^-1022,2^-1022,2^-1022,2^-1022)", XLError.NumberInvalid)]
+    [TestCase("HARMEAN(1.5*2^-1022-2^-1022)", XLError.DivisionByZero)]
+    [TestCase("FORECAST(1,\"hello\",2)", XLError.DivisionByZero)]
+    [TestCase("T.TEST({-6E153,6E153},{6E153,-6E153},2,1)", XLError.NumberInvalid)]
+    [TestCase("T.TEST({\"a\"},{1E308,-1E308},2,2)", XLError.DivisionByZero)]
+    [TestCase("T.TEST({1E308,-1E308},{\"a\"},2,3)", XLError.DivisionByZero)]
+    [TestCase("STANDARDIZE(1,0,1.5*2^-1022-2^-1022)", XLError.DivisionByZero)]
+    [TestCase("T.TEST({-9.727E+76,9.727E+76},{-9.727E+76,9.727E+76},2,3)", XLError.DivisionByZero)]
+    [TestCase("T.TEST({-9.727E+76,9.727E+76},{9.727E+76,-8.727E+76},2,3)", XLError.NumberInvalid)]
+    public void Function_has_the_error_of_Excel(string formula, XLError expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
     }
 
     /// <summary>

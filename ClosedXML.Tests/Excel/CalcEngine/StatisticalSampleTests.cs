@@ -92,11 +92,12 @@ public class StatisticalSampleTests
     [TestCase("TRIMMEAN({5,1,30},0)", 12)]
     [TestCase("HARMEAN({2,TRUE,\"5\"},6)", 3)]
     [TestCase("FISHERINV(0)", 0)]
-    // The sum of the squares, or the difference of the numbers, is out of the range of a double.
     // Excel has no rule for equal numbers. The mean differs from 0.1 in the last digit, so the variance is not 0.
     [TestCase("KURT(0.1,0.1,0.1,0.1,0.1,0.1)", -3.3333333333333335)]
     [TestCase("SKEW(0.1,0.1,0.1)", -2.449489742783179)]
     [TestCase("SKEW.P(0.1,0.1,0.1)", -1)]
+    [TestCase("SLOPE({1,2,3},{0.1,0.1,0.1})", 0)]
+    // The difference of the numbers is out of the range of a double.
     [TestCase("PERCENTRANK({-1E308,1E308},-5E307)", 0.25)]
     [TestCase("FISHERINV(1000)", 1)]
     [TestCase("Z.TEST({1,2,3},100)", 1)]
@@ -193,8 +194,8 @@ public class StatisticalSampleTests
     [TestCase("Z.TEST({1,2},\"x\")", XLError.IncompatibleValue)]
     [TestCase("Z.TEST({1,2},1,\"x\")", XLError.IncompatibleValue)]
     [TestCase("Z.TEST({1,#N/A},1)", XLError.NoValueAvailable)]
-    // The variance is infinite.
-    [TestCase("KURT({0,0,1E200,1E200,0.5})", XLError.DivisionByZero)] // Excel uses 0 for a square that is too large
+    // Excel uses 0 for a square that is too large.
+    [TestCase("KURT({0,0,1E200,1E200,0.5})", XLError.DivisionByZero)]
     [TestCase("SKEW({0,0,1E200,0.5})", XLError.DivisionByZero)]
     [TestCase("SKEW.P({0,0,1E200,0.5})", XLError.DivisionByZero)]
     [TestCase("SKEW({1.3E154,-1.3E154,5E153,-5E153})", XLError.NumberInvalid)]

@@ -80,7 +80,6 @@ public class TextAndLookupArgumentTests
     [TestCase("PROB(2,TRUE,2)", "#DIV/0!")]
     [TestCase("FORECAST(2,FALSE,2)", "#DIV/0!")]
     [TestCase("FORECAST.LINEAR(2,\"x\",2)", "#DIV/0!")]
-    [TestCase("SLOPE(FALSE,2)", "#N/A")]
     // The function adds the probabilities and compares the sum with 1 at 15 digits.
     [TestCase("PROB({1,2,3},{0.1,0.2,0.7},2)", "0.2")]
     [TestCase("PROB({1,2},{0.5,0.4999999999},2)", "#NUM!")]
