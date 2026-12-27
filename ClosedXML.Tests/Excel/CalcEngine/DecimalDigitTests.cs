@@ -135,6 +135,25 @@ public class DecimalDigitTests
         }
     }
 
+    [TestCase("CEILING.MATH(A1,B1)", -3.741444191567109E+50, -3.7414441915671115E+50, 4503599627370495.5)]
+    [TestCase("CEILING.MATH(A1,B1)", 9.3843960360059E+254, 9.384396036005875E+254, 9007199254740991)]
+    [TestCase("FLOOR.MATH(A1,B1)", 1.7422457186351997E+41, 1.742245718635205E+41, -0.9999999999999999)]
+    [TestCase("CEILING.PRECISE(A1,B1)", 1.190852565885925E+139, 1.1908525658859223E+139, 9007199254740991)]
+    [TestCase("FLOOR.PRECISE(A1,B1)", -4.851619038439711E+229, -4.8516190384397154E+229, 9007199254740991)]
+    public void Multiple_rounds_the_quotient_and_the_product_two_times(string formula, double expected, double number, double significance)
+    {
+        Assert.AreEqual(expected, Evaluate(formula, number, significance).GetNumber());
+    }
+
+    [TestCase(126, 1.0000000000000001E+126)]
+    [TestCase(210, 1E+210)]
+    [TestCase(-5, 1E-5)]
+    public void Power_of_10_is_the_nearest_number_except_for_126(double exponent, double expected)
+    {
+        Assert.AreEqual(expected, Evaluate("10^A1", exponent).GetNumber());
+        Assert.AreEqual(expected, Evaluate("POWER(10,A1)", exponent).GetNumber());
+    }
+
     [Test]
     public void Comparison_uses_digits_with_a_half_away_from_zero()
     {

@@ -84,7 +84,7 @@ internal sealed class TextFormat
 
         var text = Math.Abs(number) >= maxExact
             ? FormatLargeNumber(number, culture, use1904DateSystem)
-            : _format.Format(IsDate ? number : LimitDigits(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
+            : _format.Format(IsDate ? number : SignificantDigits.Limit(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
         if (_isFraction)
             text = LimitFraction(text, number < 0);
         else if (number < 0 && !_hasSections && !IsDate)
@@ -170,14 +170,6 @@ internal sealed class TextFormat
             return number;
 
         return _showsSignOfSmallNumber && number is < 0 or >= minPositive ? number : 0;
-    }
-
-    /// <summary>
-    /// Get the number with only the 15 digits that Excel shows.
-    /// </summary>
-    private static double LimitDigits(double number)
-    {
-        return double.IsNormal(number) ? SignificantDigits.Read(number).ToDouble() : number;
     }
 
     /// <summary>
