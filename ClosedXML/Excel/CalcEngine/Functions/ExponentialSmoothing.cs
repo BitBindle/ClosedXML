@@ -67,7 +67,7 @@ internal static class ExponentialSmoothing
         var start = Math.Truncate(steps);
         var result = model.GetForecast(start);
         if (steps != start)
-            result += (model.GetForecast(start + 1) - result) * (steps - start);
+            result = RegisterMath.Add(result, RegisterMath.Multiply(RegisterMath.Subtract(model.GetForecast(start + 1), result), steps - start));
 
         // Such a small value is a rounding error.
         if (Math.Abs(result) < 3e-7 && Math.Abs(result) * 1000 < series.Values.Max(Math.Abs))
@@ -110,9 +110,9 @@ internal static class ExponentialSmoothing
             variance += (model.GetVariance(start + 1) - variance) * (steps - start);
 
         // The quantile of 1 is infinite. Excel uses 1 for it.
-        var probability = 1 - (1 - confidence) / 2;
+        var probability = RegisterMath.Subtract(1, RegisterMath.Subtract(1, confidence) / 2);
         var quantile = probability == 1 ? 1 : NormalDistribution.Inverse(probability);
-        return quantile * Math.Sqrt(variance);
+        return RegisterMath.Multiply(quantile, RegisterMath.Sqrt(variance));
     }
 
     private static AnyValue Seasonality(CalcContext ctx, Span<AnyValue> args)

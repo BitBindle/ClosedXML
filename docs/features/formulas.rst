@@ -508,7 +508,7 @@ which found them with recorded results of Excel. The file ``THIRD-PARTY-NOTICES.
 * The timeline can have 30% missing points. More missing points, or intervals without a usual length, give ``#NUM!``.
 * The timeline and the values can have at most 1,048,576 cells each. This is one full column. More cells give ``#NUM!``. Excel
   has no documented limit.
-* The last digits of a result can be different from Excel.
+* If more than one value has the same time, the last digit of a result can be different from Excel.
 * Two seasons can have almost the same quality. Then Excel can select the other one.
 * The intervals of a timeline can be very different, for example 25, 995, 881, 3024 and 995 days. Then the result can be
   different from Excel.
@@ -570,8 +570,16 @@ item, row or column.
    ws.Cell("G1").SetDynamicFormulaA1("SCAN(0,A1:A9,LAMBDA(total,x,total+x))");
 
 * The name of a function can replace the lambda. A file has the prefix ``_xleta.`` for it. A set of a cell formula or
-  of a defined name adds the prefix. It does this only for the name as the last argument. In ``LET`` or ``IF``, write
-  the prefix, e.g. ``LET(f,_xleta.SUM,BYROW(A1:C9,f))``.
+  of a defined name adds the prefix if the formula calls the function in one of these ways:
+
+  * The name is an argument that ``MAP``, ``GROUPBY`` or a similar function calls.
+  * The name is the value of a name of ``LET``, e.g. ``LET(f,ABS,f(-2))``.
+  * ``IF`` or ``CHOOSE`` selects the function, e.g. ``IF(A1,SUM,MAX)(1,2)``.
+  * The name is an argument of a lambda in the same place, e.g. ``LAMBDA(f,f(-2))(ABS)``.
+
+* In other places, the name can be a defined name. Then write the prefix, e.g. ``TYPE(_xleta.SUM)``.
+* ``GROUPBY`` and ``PIVOTBY`` accept several functions only if ``HSTACK`` or ``VSTACK`` is directly the argument, not in a
+  name of ``LET``.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.
 * If the lambda gives an array with more than one item, the result is ``#CALC!``. Only ``REDUCE`` accepts such a
   result.
@@ -616,7 +624,6 @@ The argument ``function`` accepts the name of a function or a lambda.
 * A file has the prefix ``_xleta.`` for the name of a function as an argument, e.g.
   ``_xlfn.GROUPBY(A1:A9,B1:B9,_xleta.SUM)``. A set of a cell formula or of a defined name adds the prefix. If a
   defined name has the same name as a function, the formula uses the function.
-* ``LET`` needs the prefix, e.g. ``LET(f,_xleta.SUM,GROUPBY(A1:A9,B1:B9,f))``.
 * ``HSTACK(SUM,COUNT)`` calculates several functions. ``VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})`` also gives the
   texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give ``#VALUE!``.
 * If one function calculates several columns with values, the totals and subtotals of the columns in ``PIVOTBY`` are empty

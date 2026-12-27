@@ -403,6 +403,8 @@ public class DepreciationFunctionTests
         Assert.AreEqual(expected, Evaluate(formula));
     }
 
+    [TestCase("DB(1000,100,10,2,)", XLError.NumberInvalid)] // An empty last argument is 0
+    [TestCase("DDB(1000,100,10,2,)", XLError.NumberInvalid)]
     [TestCase("DB(100,10,2.3E-308,1)", XLError.NumberInvalid)]
     [TestCase("DB(100,10,2^-1022/2,1)", XLError.NumberInvalid)]
     [TestCase("DB(360,1000,1E-300,0.5,1)", XLError.NumberInvalid)]

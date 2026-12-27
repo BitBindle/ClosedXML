@@ -19,8 +19,7 @@ public class ForecastEtsTests
     private const string Line = "{1;2;3;4;5;6}";
 
     /// <summary>
-    /// The file has formulas and the results that Excel gave for them. The results are from the project DnaCalc. The last two
-    /// digits can be different, because Excel calculates with 80 bits.
+    /// The file has formulas and the results that Excel gave for them. The results are from the project DnaCalc.
     /// </summary>
     [TestCase("FORECAST.ETS")]
     [TestCase("FORECAST.ETS.CONFINT")]
@@ -43,7 +42,7 @@ public class ForecastEtsTests
             count++;
             var actual = ws.Evaluate(formula);
             var isEqual = double.TryParse(expected, CultureInfo.InvariantCulture, out var number)
-                ? actual.IsNumber && Math.Abs(actual.GetNumber() - number) <= 1e-12 * Math.Abs(number)
+                ? actual.IsNumber && actual.GetNumber() == number
                 : actual.IsError && actual.ToString(CultureInfo.InvariantCulture) == expected;
             if (!isEqual)
                 differences.Add($"{formula}: {actual} and not {expected}");
@@ -51,6 +50,48 @@ public class ForecastEtsTests
 
         Assert.That(count, Is.GreaterThan(10));
         Assert.That(differences, Is.Empty);
+    }
+
+    // Recorded results of Excel. A number in a formula has only 15 digits, so the numbers are in cells.
+    [TestCase("FORECAST.ETS(C1,A1:A2,B1:B2)", 1, "0;3.057301249765843E305",
+        "0;1", 2.7515711247892593E+305)]
+    [TestCase("FORECAST.ETS(C1,A1:A5,B1:B5,0)", 5, "-1.0687886360706125E154;1.0842005025798358E154;6.918711512583773E153;1.2839127882687402E154;-1.0614810454580984E154",
+        "0;1;2;3;4", -1.104198930555963E+154)]
+    [TestCase("FORECAST.ETS(C1,A1:A6,B1:B6,1,1)", 22.613093164239384, "2.962129949054866E-05;82417.5502680201;0.0002237639417531051;-0.007652013415793083;-0.10639513715141714;-3.7653177811074654",
+        "236.2341671663505;89.54185260132732;-0.001472145947413278;47.49156767231092;1.610588549185215E-05;283.89794324335054", 11843.716802732833)]
+    [TestCase("FORECAST.ETS(C1,A1:A6,B1:B6,1,1)", 22.613093164239384, "2.962129949054866E-05;82417.5502680201;0.0002237639417531051;-0.007652013415793083;-0.10639513715141714;-3.7653177811074654",
+        "236.75900762534434;89.40756736243976;-0.001472145947413278;47.33243849199004;1.853773305510783E-05;284.6413924116592", 11824.414647097852)]
+    [TestCase("FORECAST.ETS(C1,A1:A6,B1:B6)", 43016, "-53.22477325407408;855.2865598545923;482.99435954097873;473.21967631063785;59.95145795642327;-564.8065296882864",
+        "72.67389227074273;412.74730584633403;585.2809947006674;639.9155867726301;824.3071852218723;995.2194703375674", -41837.98042547451)]
+    [TestCase("FORECAST.ETS.CONFINT(C1,A1:A10,B1:B10,0.95,0)", 13449.706097494209, "0;2;4;3;5;7;6;8;10;9",
+        "12149.125;12239.125;12329.125;12419.125;12509.125;12599.125;12689.125;12779.125;12869.125;12959.125", 2.2340051234746037)]
+    [TestCase("FORECAST.ETS.CONFINT(C1,A1:A7,B1:B7,0.95,0)", 12, "-5.326479470473246E153;2.588328721720813E152;-5.0589097869704594E153;1.5520785533657658E153;-5.345330559467623E153;-6.2959867988781274E153;6.667281433728268E153",
+        "0;1;2;3;4;5;6", 0)]
+    [TestCase("FORECAST.ETS.STAT(A1:A22,B1:B22,7,7)", 0, "288.967;-911.143;88.968;70.844;926.994;906.464;964.995;-852.285;730.724;-769.542;-609.595;-662.313;935.55;115.755;-704.243;-849.498;340.748;516.625;110.646;-859.941;-670.156;987.505",
+        "1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;17;18;19;20;21;22", 1347.891947799183)]
+    [TestCase("FORECAST.ETS.STAT(A1:A4,B1:B4,7,1,1)", 0, "326.1153023063712;379.90747609594746;-135.85668490217006;-448.0384546393976",
+        "-482.8965520771767;-159.87930078969913;4.369110608249628;178.40989557588728", 215.1228889328076)]
+    [TestCase("FORECAST.ETS.STAT(A1:A6,B1:B6,1,0)", 0, "1.8130599958803164E154;1.4552119998698478E154;-1.2177665328002494E154;-1.950419826386025E154;-1.579188458386485E154;3.719806442910722E154",
+        "0;1;2;3;4;5", 0.998)]
+    public void Result_has_the_digits_of_Excel(string formula, double target, string values, string times, double expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(ParseNumbers(values));
+        ws.Cell("B1").InsertData(ParseNumbers(times));
+        ws.Cell("C1").Value = target;
+        Assert.AreEqual(expected, ws.Evaluate(formula));
+
+        static IEnumerable<double> ParseNumbers(string text) => text.Split(';').Select(number => double.Parse(number, CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public void Values_with_the_same_time_are_added_from_the_last_one()
+    {
+        // The other order loses the ones.
+        Assert.AreEqual(
+            XLWorkbook.EvaluateExpr("FORECAST.ETS(4,{9007199254740990;0;0}+{4;0;0},{1;2;3},0)"),
+            XLWorkbook.EvaluateExpr("FORECAST.ETS(4,{9007199254740990;1;1;0;0}+{2;0;0;0;0},{1;1;1;2;3},0,1,7)"));
     }
 
     // Recorded results of Excel.
