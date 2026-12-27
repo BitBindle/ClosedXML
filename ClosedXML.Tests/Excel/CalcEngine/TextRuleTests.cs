@@ -693,7 +693,6 @@ public class TextRuleTests
     [TestCase("de-DE", "TEXT(2958465.99999999,\"mm\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(2958465.99999999,\"h:mm\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(2958465+0.999999994,\"h:mm\")", "#VALUE!")]
-    [TestCase("en-US", "TEXT(2958465.99999999,\"yyyy\")", "9999")]
     [TestCase("en-US", "TEXT(2958465.99999999,\"[<5]h:mm;General\")", "2958466")]
     [TestCase("en-US", "TEXT(2958465.99999999,\"[<5]h:mm;0.00000000\")", "2958465.99999999")]
     [TestCase("en-US", "TEXT(1.99995,\"[>=40000]yyyy-mm-dd;General\")", "1.99995")]
@@ -739,6 +738,9 @@ public class TextRuleTests
     [TestCase("en-US", "TEXT(0.75,\"[$-2000401]hh:mm\")", "\u0661\u0668:\u0660\u0660")]
     [TestCase("de-DE", "TEXT(0.548675925925926,\"[$-1B000409]hh:mm:ss,000\")", "\u5341\u4E09:\u5341:\u3007\u4E94,\u516D\u3007\u3007")]
     [TestCase("tr-TR", "TEXT(0.5034722222,\"[$-2000401]s:d:dd:ddd\")", "\u0661\u0662:\u0665:\u0660\u0665:\u0660\u0665")]
+    // A limit of ClosedXML: Excel also rounds a format without a time, so it gives #VALUE! and 01.01.2026.
+    [TestCase("en-US", "TEXT(2958465.99999999,\"yyyy\")", "9999")]
+    [TestCase("tr-TR", "TEXT(46022.999999,\"gg.aa.yyyy\")", "31.12.2025")]
     // The decimal separator is a text after AM/PM, as for the other parts of a date.
     [TestCase("de-DE", "TEXT(0.75,\"AM/PM, hh:mm\")", "PM, 06:00")]
     [TestCase("de-DE", "TEXT(0.75,\"A/P,\")", "P,")]
@@ -747,7 +749,6 @@ public class TextRuleTests
     // Each part rounds to the same second, also if the minute is the only part of the time.
     [TestCase("tr-TR", "TEXT(46022.999999,\"gg.aa.yyyy dd\")", "01.01.2026 00")]
     [TestCase("de-DE", "TEXT(46022.999999,\"mm TT.MM.JJJJ\")", "00 01.01.2026")]
-    [TestCase("tr-TR", "TEXT(46022.999999,\"gg.aa.yyyy\")", "31.12.2025")]
     // The format has the first character that is usually the mark of a part.
     [TestCase("tr-TR", "TEXT(45000.5,\"\uE000aa\")", "\uE00003")]
     [TestCase("en-US", "TEXT(5,\"[>1e]0\")", "#VALUE!")]
