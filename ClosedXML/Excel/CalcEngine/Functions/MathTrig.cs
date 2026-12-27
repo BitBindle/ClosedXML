@@ -1382,16 +1382,16 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static AnyValue SumOfPairs(CalcContext ctx, Array xArray, Array yArray, Func<double, double, double> pairFunc)
         {
+            if (Statistical.GetErrorOfSingleValue(xArray) is { } singleXError)
+                return singleXError;
+
+            if (Statistical.GetErrorOfSingleValue(yArray) is { } singleYError)
+                return singleYError;
+
             var count = xArray.Width * xArray.Height;
             var yCount = yArray.Width * yArray.Height;
             if (count != yCount)
-            {
-                // Excel checks the size of an array, but not the size of a single error.
-                if ((count == 1 && xArray[0, 0].TryPickError(out var singleError)) || (yCount == 1 && yArray[0, 0].TryPickError(out singleError)))
-                    return singleError;
-
                 return XLError.NoValueAvailable;
-            }
 
             var sum = 0.0;
             var hasPair = false;

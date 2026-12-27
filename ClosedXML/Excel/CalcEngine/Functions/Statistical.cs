@@ -94,8 +94,8 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("STDEV.P", 1, 255, StDevP, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STEYX", 2, 2, Adapt(StEyx), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the standard error of the predicted y-value for each x in the regression
             ce.RegisterFunction("TRIMMEAN", 2, 2, TrimMean, FunctionFlags.Range, AllowRange.Only, 0); // Returns the mean of the interior of a data set
-            ce.RegisterFunction("T.TEST", 4, 4, WithErrorOrder(TTest, 0, 1), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0, 1); // Returns the probability associated with a Student's t-test
-            ce.RegisterFunction("TTEST", 4, 4, WithErrorOrder(TTest, 0, 1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1);
+            ce.RegisterFunction("T.TEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0, 1); // Returns the probability associated with a Student's t-test
+            ce.RegisterFunction("TTEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1);
             ce.RegisterFunction("VAR", 1, 255, Var, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARA", 1, 255, VarA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARP", 1, 255, VarP, FunctionFlags.Range, AllowRange.All);
@@ -367,6 +367,12 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue ChiSquareTest(CalcContext ctx, Array[] arrays)
         {
             var actual = arrays[0];
+            if (GetErrorOfSingleValue(arrays[0]) is { } error1)
+                return error1;
+
+            if (GetErrorOfSingleValue(arrays[1]) is { } error2)
+                return error2;
+
             if (!GetPairs(ctx, actual, arrays[1]).TryPickT0(out var pairs, out var error))
                 return error;
 
@@ -513,9 +519,6 @@ namespace ClosedXML.Excel.CalcEngine
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
-            if (IsBlankCell(arrays[0]) || IsBlankCell(arrays[1]))
-                return XLError.IncompatibleValue;
-
             if (sample.Count == 0)
                 return XLError.DivisionByZero;
 
@@ -527,16 +530,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
-            if (IsBlankCell(arrays[0]) || IsBlankCell(arrays[1]))
-                return XLError.IncompatibleValue;
-
             if (sample.Count < 2)
                 return XLError.DivisionByZero;
 
             return Divide(sample.ProductDiff, sample.Count - 1);
         }
-
-        private static bool IsBlankCell(Array array) => array.Width == 1 && array.Height == 1 && array[0, 0].IsBlank;
 
         private static AnyValue DevSq(CalcContext ctx, Span<AnyValue> args)
         {
@@ -618,6 +616,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue FTest(CalcContext ctx, Span<AnyValue> args)
         {
+            if (ReadSamples(ctx, args) is { } sampleError)
+                return sampleError;
+
             if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample1, out var error))
                 return error;
 
@@ -1477,6 +1478,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue TTest(CalcContext ctx, Span<AnyValue> args)
         {
+            if (ReadSamples(ctx, args[..2]) is { } sampleError)
+                return sampleError;
+
             if (!ToNumber(args[2], ctx).TryPickT0(out var tails, out var error))
                 return error;
 
@@ -1876,6 +1880,45 @@ namespace ClosedXML.Excel.CalcEngine
         private readonly record struct RegressionLine(double Slope, double Intercept);
 
         /// <summary>
+        /// Read the samples of <c>F.TEST</c> and <c>T.TEST</c>. A single value is an array with one item, so Excel ignores a text or a
+        /// logical value.
+        /// </summary>
+        /// <returns>The first error of a sample with a single value. See also <see cref="GetErrorOfSingleValue(ScalarValue)"/>.</returns>
+        private static XLError? ReadSamples(CalcContext ctx, Span<AnyValue> samples)
+        {
+            foreach (ref var sample in samples)
+            {
+                if (!sample.TryPickSingleOrMultiValue(out var value, out _, ctx))
+                    continue;
+
+                if (GetErrorOfSingleValue(value) is { } error)
+                    return error;
+
+                sample = new ScalarArray(value, 1, 1);
+            }
+
+            return null;
+        }
+
+        /// <inheritdoc cref="GetErrorOfSingleValue(ScalarValue)"/>
+        internal static XLError? GetErrorOfSingleValue(Array array)
+        {
+            return array.Width == 1 && array.Height == 1 ? GetErrorOfSingleValue(array[0, 0]) : null;
+        }
+
+        /// <summary>
+        /// Get the error of a sample with a single value. Excel examines such samples before the other checks, and it does not accept
+        /// a single blank cell.
+        /// </summary>
+        private static XLError? GetErrorOfSingleValue(ScalarValue value)
+        {
+            if (value.IsBlank)
+                return XLError.IncompatibleValue;
+
+            return value.TryPickError(out var error) ? error : null;
+        }
+
+        /// <summary>
         /// Get the pairs of numbers at the same position of two arrays. The arrays can have a different shape, but must have
         /// the same number of values. A pair with a non-number is skipped.
         /// </summary>
@@ -2023,6 +2066,12 @@ namespace ClosedXML.Excel.CalcEngine
             /// </summary>
             internal static OneOf<PairedSample, XLError> Create(CalcContext ctx, Array array1, Array array2)
             {
+                if (GetErrorOfSingleValue(array1) is { } error1)
+                    return error1;
+
+                if (GetErrorOfSingleValue(array2) is { } error2)
+                    return error2;
+
                 if (!GetPairs(ctx, array1, array2).TryPickT0(out var pairs, out var error))
                     return error;
 
