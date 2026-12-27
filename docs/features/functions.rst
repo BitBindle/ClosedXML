@@ -74,10 +74,17 @@ ClosedXML can evaluate formula functions.
 .. note::
    The engineering functions for complex numbers, for example ``IMSUM``, use the decimal separator of the
    current culture. A part of the result has 15 digits. It has an exponent only if it needs more than 21 digits
-   before the decimal separator or more than 19 digits after it. ``IMCOS``, ``IMCOT``, ``IMCSC``,
-   ``IMSEC``, ``IMSIN`` and ``IMTAN`` give ``#NUM!`` for a real part of 134 217 728 or more, as ``SIN`` does. The sign has no effect on this limit.
-   A part that is not finite after the round to 15 digits gives ``#NUM!``. A part of 2.2250738585072014E-308 or less is
+   before the decimal separator or more than 19 digits after it. A part of 2.2250738585072014E-308 or less is
    ``0``, or ``-0`` if it is negative. A part of a text has the limits of ``VALUE``, so ``IMREAL("1.5E308")`` is ``#NUM!``.
+
+   A part that is the largest number or that is not finite gives ``#NUM!``. There are three exceptions for a part that is
+   not finite. ``IMPRODUCT`` gives ``#VALUE!``. ``IMSUM`` gives ``#VALUE!`` if a text is the number that makes the sum too
+   large. ``IMSUB`` uses ``0`` for this part.
+
+   ``IMCOT``, ``IMCSC``, ``IMSEC`` and ``IMTAN`` give ``#NUM!`` for a real part of 134 217 728 or more, as ``SIN`` does.
+   ``IMCOS`` and ``IMSIN`` give it for a real part above 134 217 727. The sign has no effect on these limits.
+   There are two exceptions. ``IMCOT`` of a real number then gives ``0``. If the imaginary part is also large, ``IMCSC`` and ``IMSEC``
+   give ``0``, and ``IMCOT`` and ``IMTAN`` give ``i`` or ``-i``.
 
 .. note::
    The order of a Bessel function, for example ``BESSELJ``, can't be more than 10 000 000. The result is then

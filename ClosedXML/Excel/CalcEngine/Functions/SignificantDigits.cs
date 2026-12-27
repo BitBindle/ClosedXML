@@ -87,6 +87,11 @@ internal readonly struct SignificantDigits
 
     internal double ToDouble() => ToDouble(_digits);
 
+    /// <summary>
+    /// Write all <see cref="Count"/> digits, also zeros at the end.
+    /// </summary>
+    internal void CopyTo(Span<char> text) => _digits.TryFormat(text, out _, default, CultureInfo.InvariantCulture);
+
     private double ToDouble(long digits)
     {
         var exponent = Magnitude - Count + 1;
