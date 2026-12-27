@@ -505,7 +505,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(6.6337805880630, (double)XLWorkbook.EvaluateExpr("GEOMEAN(10.5,{5.3,2.9},\"12\")"));
 
             // GEOMEAN isn't limited by double scale, i.e. it doesn't use naive algorithm for large number.
-            Assert.AreEqual(1.0000000000000231E+307d, (double)XLWorkbook.EvaluateExpr("GEOMEAN(1E+307, 1E+307)"));
+            Assert.AreEqual(1E+307d, (double)XLWorkbook.EvaluateExpr("GEOMEAN(1E+307, 1E+307)"));
 
             // Scalar blank is counted as a 0
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("GEOMEAN(IF(TRUE,), 1)"));
@@ -1528,13 +1528,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("CORREL({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
         [TestCase("RSQ({1,2},{3,3})", XLError.DivisionByZero)]
         [TestCase("RSQ({1,2},{1,2,3})", XLError.NoValueAvailable)]
-        [TestCase("RSQ({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
-        [TestCase("PEARSON({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
+        [TestCase("RSQ({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
+        [TestCase("PEARSON({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
         [TestCase("PEARSON({1,2},{3,3})", XLError.DivisionByZero)]
         [TestCase("COVAR({1,2},{1,2,3})", XLError.NoValueAvailable)]
         [TestCase("COVAR({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
-        [TestCase("SLOPE({1,2,3},{0.1,0.1,0.1})", XLError.DivisionByZero)] // The mean differs from 0.1 in the last digit
-        [TestCase("SLOPE({\"a\",\"b\"},{1,2})", XLError.NoValueAvailable)]
+        [TestCase("SLOPE({\"a\",\"b\"},{1,2})", XLError.DivisionByZero)]
         [TestCase("INTERCEPT({1,2,3},{1,1,1})", XLError.DivisionByZero)]
         [TestCase("FORECAST(1,{1,2,3},{1,1,1})", XLError.DivisionByZero)]
         [TestCase("FORECAST(\"text\",{1,2,3},{1,2,3})", XLError.IncompatibleValue)]

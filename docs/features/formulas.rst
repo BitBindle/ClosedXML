@@ -295,6 +295,10 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
 * The error functions, ``CHISQ.TEST``, ``GAMMALN`` and ``FISHER``. The variance and the standard deviation. ``LINEST``,
   ``LOGEST``, ``TREND`` and ``GROWTH``.
+* The means ``GEOMEAN``, ``HARMEAN`` and ``TRIMMEAN``, the regression lines and the other functions of samples, for example
+  ``CORREL``, ``KURT``, ``SKEW`` and ``Z.TEST``. The mean of equal numbers can have a different last digit. So
+  ``SKEW(0.1,0.1,0.1)`` is ``-2.449489742783179`` and not ``#DIV/0!``. This value comes from the steps, and it is not a
+  recorded result. ``STEYX`` gives ``#NUM!`` if a rounding error makes the sum of the squares negative.
 
 Rounding
 ========

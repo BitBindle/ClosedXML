@@ -62,7 +62,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("NORM.S.DIST", 2, 2, Adapt(StandardNormalDist), FunctionFlags.Scalar | FunctionFlags.Future); // Returns the standard normal distribution
             ce.RegisterFunction("NORMSINV", 1, 1, Adapt(NormSInv), FunctionFlags.Scalar); // Returns the inverse of the standard normal cumulative distribution
             ce.RegisterFunction("NORM.S.INV", 1, 1, Adapt(NormSInv), FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterFunction("PEARSON", 2, 2, Adapt(Pearson), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the Pearson product moment correlation coefficient
+            ce.RegisterFunction("PEARSON", 2, 2, Adapt(Correl), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the Pearson product moment correlation coefficient
             ce.RegisterFunction("PERCENTILE", 2, 2, Adapt(Percentile), FunctionFlags.Range, AllowRange.Only, 0); // Returns the k-th percentile of values in a range
             ce.RegisterFunction("PERCENTILE.EXC", 2, 2, Adapt(PercentileExc), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0); // Returns the k-th percentile of values in a range, without the first and the last percentile
             ce.RegisterFunction("PERCENTILE.INC", 2, 2, Adapt(Percentile), FunctionFlags.Range | FunctionFlags.Future, AllowRange.Only, 0);
@@ -94,8 +94,8 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("STDEV.P", 1, 255, StDevP, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("STEYX", 2, 2, Adapt(StEyx), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the standard error of the predicted y-value for each x in the regression
             ce.RegisterFunction("TRIMMEAN", 2, 2, TrimMean, FunctionFlags.Range, AllowRange.Only, 0); // Returns the mean of the interior of a data set
-            ce.RegisterFunction("T.TEST", 4, 4, WithErrorOrder(TTest, 0, 1), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0, 1); // Returns the probability associated with a Student's t-test
-            ce.RegisterFunction("TTEST", 4, 4, WithErrorOrder(TTest, 0, 1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1);
+            ce.RegisterFunction("T.TEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.Future, AllowRange.Only, 0, 1); // Returns the probability associated with a Student's t-test
+            ce.RegisterFunction("TTEST", 4, 4, TTest, FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0, 1);
             ce.RegisterFunction("VAR", 1, 255, Var, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARA", 1, 255, VarA, FunctionFlags.Range, AllowRange.All);
             ce.RegisterFunction("VARP", 1, 255, VarP, FunctionFlags.Range, AllowRange.All);
@@ -111,17 +111,18 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue AveDev(CalcContext ctx, Span<AnyValue> args)
         {
-            if (!TallyNumbers.Default.Tally(ctx, args, new SumState(0.0, 0)).TryPickT0(out var sumState, out var sumError))
-                return sumError;
-
-            if (sumState.Count == 0)
-                return XLError.NumberInvalid;
-
-            var mean = sumState.Sum / sumState.Count;
-            if (!TallyNumbers.Default.Tally(ctx, args, new AbsDiffState(0.0, mean)).TryPickT0(out var absDiff, out var error))
+            if (!GetNumbers(ctx, args).TryPickT0(out var numbers, out var error))
                 return error;
 
-            return absDiff.Sum / sumState.Count;
+            if (numbers.Count == 0)
+                return XLError.NumberInvalid;
+
+            var mean = GetCorrectedMean(numbers);
+            var deviations = 0d;
+            foreach (var number in numbers)
+                deviations = RegisterMath.Add(deviations, Math.Abs(RegisterMath.Subtract(number, mean)));
+
+            return Divide(deviations, numbers.Count);
         }
 
         private static AnyValue Average(CalcContext ctx, Span<AnyValue> args)
@@ -366,13 +367,19 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue ChiSquareTest(CalcContext ctx, Array[] arrays)
         {
             var actual = arrays[0];
+            if (GetErrorOfSingleValue(arrays[0]) is { } error1)
+                return error1;
+
+            if (GetErrorOfSingleValue(arrays[1]) is { } error2)
+                return error2;
+
             if (!GetPairs(ctx, actual, arrays[1]).TryPickT0(out var pairs, out var error))
                 return error;
 
             if (actual.Width == 1 && actual.Height == 1)
                 return XLError.NoValueAvailable;
 
-            if (pairs.Count == 0)
+            if (pairs.Count == 0 && !(HasNumber(actual) && HasNumber(arrays[1])))
                 return XLError.DivisionByZero;
 
             var sum = 0d;
@@ -406,32 +413,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Correl(CalcContext ctx, Array[] arrays)
         {
-            // CORREL and PEARSON have a different error for lists without a number.
-            return GetCorrelation(ctx, arrays, XLError.DivisionByZero);
-        }
-
-        private static AnyValue Pearson(CalcContext ctx, Array[] arrays)
-        {
-            return GetCorrelation(ctx, arrays, XLError.NoValueAvailable);
-        }
-
-        private static AnyValue GetCorrelation(CalcContext ctx, Array[] arrays, XLError emptyError)
-        {
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
             if (sample.Count == 0)
-                return emptyError;
-
-            // A list without a variance has no correlation.
-            if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
-            // The quotient is 0 for an infinite sum of squares, and that is not the result.
-            if (!double.IsFinite(sample.SquareDiff1) || !double.IsFinite(sample.SquareDiff2))
-                return XLError.NumberInvalid;
-
-            return sample.ProductDiff / Math.Sqrt(sample.SquareDiff1) / Math.Sqrt(sample.SquareDiff2);
+            return sample.GetCorrelation(sample.Count).ToAnyValue();
         }
 
         private static AnyValue Count(CalcContext ctx, Span<AnyValue> args)
@@ -531,13 +519,10 @@ namespace ClosedXML.Excel.CalcEngine
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
-            if (IsBlankCell(arrays[0]) || IsBlankCell(arrays[1]))
-                return XLError.IncompatibleValue;
-
             if (sample.Count == 0)
                 return XLError.DivisionByZero;
 
-            return sample.ProductDiff / sample.Count;
+            return Divide(sample.ProductDiff, sample.Count);
         }
 
         private static AnyValue CovarianceS(CalcContext ctx, Array[] arrays)
@@ -545,16 +530,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
-            if (IsBlankCell(arrays[0]) || IsBlankCell(arrays[1]))
-                return XLError.IncompatibleValue;
-
             if (sample.Count < 2)
                 return XLError.DivisionByZero;
 
-            return sample.ProductDiff / (sample.Count - 1);
+            return Divide(sample.ProductDiff, sample.Count - 1);
         }
-
-        private static bool IsBlankCell(Array array) => array.Width == 1 && array.Height == 1 && array[0, 0].IsBlank;
 
         private static AnyValue DevSq(CalcContext ctx, Span<AnyValue> args)
         {
@@ -587,8 +567,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!GetRegression(ctx, ToArray(ctx, knownY), ToArray(ctx, knownX)).TryPickT0(out var line, out var error))
                 return error;
 
-            // Use the means, not the intercept. The intercept can lose precision when x is far from 0.
-            return line.MeanY + line.Slope * (x - line.MeanX);
+            return RegisterMath.Add(line.Intercept, Multiply(line.Slope, x));
         }
 
         private static AnyValue Frequency(CalcContext ctx, Span<AnyValue> args)
@@ -637,57 +616,138 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue FTest(CalcContext ctx, Span<AnyValue> args)
         {
+            if (ReadSamples(ctx, args) is { } sampleError)
+                return sampleError;
+
             if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample1, out var error))
-                return error;
+                return GetErrorOfSample(error);
 
             if (!Moments.Create(ctx, args[1..]).TryPickT0(out var sample2, out error))
-                return error;
+                return GetErrorOfSample(error);
 
-            if (sample1.Count < 2 || sample2.Count < 2 || sample1.SquareDiff == 0 || sample2.SquareDiff == 0)
+            if (sample1.Count < 2 || sample2.Count < 2)
                 return XLError.DivisionByZero;
 
-            // A ratio that is out of the range of a double has no tail.
-            var ratio = sample1.Variance / sample2.Variance;
-            if (ratio == 0 || !double.IsFinite(ratio))
+            if (sample1.HasOverflow || sample2.HasOverflow)
+                return XLError.NumberInvalid;
+
+            if (sample1.Variance == 0 || sample2.Variance == 0)
+                return XLError.DivisionByZero;
+
+            // The larger variance is the numerator. A product that is too large for a number has no tail.
+            if (sample1.Variance <= sample2.Variance)
+                (sample1, sample2) = (sample2, sample1);
+
+            var ratio = RegisterMath.Divide(sample1.Variance, sample2.Variance);
+            if (!double.IsFinite(RegisterMath.Multiply(sample1.Count - 1, ratio)))
                 return XLError.NumberInvalid;
 
             var (lower, upper) = Distributions.GetTailsOfF(ratio, sample1.Count - 1, sample2.Count - 1);
-            return 2 * Math.Min(lower, upper);
+            return XLMath.ToZeroIfSubnormal(2 * Math.Min(lower, upper));
         }
 
         private static AnyValue GeoMean(CalcContext ctx, Span<AnyValue> args)
         {
-            // Rather than interrupting a cycle early, just add it all
-            // go through all values anyway. I don't want to code same
-            // loop 1000 times and non-positive numbers will be rare.
-            var tally = TallyNumbers.Default.Tally(ctx, args, new LogSumState(0.0, 0));
-            if (!tally.TryPickT0(out var geoMean, out var error))
+            if (!GetNumbers(ctx, args).TryPickT0(out var numbers, out var error))
                 return error;
 
-            if (geoMean.Count == 0)
+            if (numbers.Count == 0 || numbers.Exists(static number => !IsPositive(number)))
                 return XLError.NumberInvalid;
 
-            // Some value was negative or zero. NaN plus whatever is NaN, infinity
-            // plus whatever is also infinity.
-            if (double.IsInfinity(geoMean.LogSum) || double.IsNaN(geoMean.LogSum))
+            var first = numbers[0];
+            if (numbers.TrueForAll(number => number == first))
+                return first;
+
+            // Excel multiplies the numbers without their exponents of 2, so the product is small.
+            var product = 1d;
+            var exponents = 0L;
+            foreach (var number in numbers)
+            {
+                // Excel reads a number below the normal numbers as if it has a leading bit of 1.
+                var isSubnormal = double.IsSubnormal(number);
+                var exponent = isSubnormal ? -1023 : Math.ILogB(number);
+                product = RegisterMath.Multiply(product, isSubnormal ? 1 + Math.ScaleB(number, 1022) : Math.ScaleB(number, -exponent));
+                exponents += exponent;
+            }
+
+            if (!double.IsFinite(product))
                 return XLError.NumberInvalid;
 
-            return Math.Exp(geoMean.LogSum / geoMean.Count);
+            // The root of 2^exponents is a whole power of 2 and the root of a rest.
+            var (scale, rest) = Math.DivRem(exponents + Math.ILogB(product), numbers.Count);
+            product = Math.ScaleB(product, -Math.ILogB(product));
+            double logarithm;
+            if (rest > 1023)
+            {
+                logarithm = RegisterMath.Add(ElementaryMath.Log(product), rest * ElementaryMath.Log(2));
+            }
+            else
+            {
+                product = AddToExponent(product, rest);
+                if (!double.IsFinite(product))
+                    return AddToExponent(1, scale);
+
+                logarithm = ElementaryMath.Log(product);
+            }
+
+            var mean = RegisterMath.Multiply(logarithm, RegisterMath.Divide(1, numbers.Count));
+            return AddToExponent(RegisterMath.Exp(mean), scale);
+        }
+
+        /// <summary>
+        /// Multiply a number by a power of 2 as Excel does in <c>GEOMEAN</c>. Excel changes the 11 bits of the exponent. If the
+        /// exponent is too small, the result is a different number or infinite.
+        /// </summary>
+        private static double AddToExponent(double number, long exponent)
+        {
+            const int significandBits = 52;
+            const long maxExponentBits = 0x7FF;
+            var bits = BitConverter.DoubleToInt64Bits(number);
+            var exponentBits = ((bits >> significandBits) & maxExponentBits) + exponent;
+            if (exponentBits >= maxExponentBits)
+                return double.PositiveInfinity;
+
+            var significand = bits & ((1L << significandBits) - 1);
+            return BitConverter.Int64BitsToDouble(((exponentBits & maxExponentBits) << significandBits) | significand);
         }
 
         private static AnyValue HarMean(CalcContext ctx, Span<AnyValue> args)
         {
-            if (!TallyNumbers.Default.Tally(ctx, args, new InverseSumState(0, 0, true)).TryPickT0(out var state, out var error))
+            if (!GetNumbers(ctx, args).TryPickT0(out var numbers, out var error))
                 return error;
 
-            if (state.Count == 0 || !state.IsPositive)
-                return XLError.NumberInvalid;
+            if (numbers.Count == 0)
+                return XLError.NoValueAvailable;
 
-            // The reciprocal of the smallest numbers is infinite.
-            if (!double.IsFinite(state.InverseSum))
-                return XLError.NumberInvalid;
+            // Excel reads all numbers and returns the last error.
+            XLError? lastError = null;
+            var sum = 0d;
+            foreach (var number in numbers)
+            {
+                if (!IsPositive(number))
+                {
+                    lastError = XLError.NumberInvalid;
+                }
+                else if (double.IsSubnormal(number))
+                {
+                    lastError = XLError.DivisionByZero;
+                }
+                else
+                {
+                    sum = RegisterMath.Add(sum, Divide(1, number));
+                    if (!double.IsFinite(sum))
+                    {
+                        lastError = XLError.NumberInvalid;
+                        sum = 0;
+                    }
+                }
+            }
 
-            return state.Count / state.InverseSum;
+            if (lastError is { } numberError)
+                return numberError;
+
+            var average = Divide(sum, numbers.Count);
+            return average == 0 ? XLError.DivisionByZero : RegisterMath.Divide(1, average);
         }
 
         private static AnyValue Intercept(CalcContext ctx, Array[] arrays)
@@ -695,7 +755,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!GetRegression(ctx, arrays[0], arrays[1]).TryPickT0(out var line, out var error))
                 return error;
 
-            return line.MeanY - line.Slope * line.MeanX;
+            return line.Intercept;
         }
 
         private static AnyValue Kurt(CalcContext ctx, Span<AnyValue> args)
@@ -703,12 +763,25 @@ namespace ClosedXML.Excel.CalcEngine
             if (!Moments.Create(ctx, args).TryPickT0(out var sample, out var error))
                 return error;
 
-            if (sample.Count < 4 || sample.SquareDiff == 0)
+            if (sample.Count < 4)
                 return XLError.DivisionByZero;
 
             var n = (double)sample.Count;
-            return n * (n + 1) / ((n - 1) * (n - 2) * (n - 3)) * sample.SumPowers(4, Math.Sqrt(sample.Variance))
-                   - 3 * (n - 1) * (n - 1) / ((n - 2) * (n - 3));
+            if (!sample.GetStandardDeviation(n - 1).TryPickT0(out var deviation, out error))
+                return error;
+
+            var fourthPowers = 0d;
+            foreach (var number in sample.Values)
+            {
+                var normalized = RegisterMath.Divide(RegisterMath.Subtract(number, sample.Mean), deviation);
+                var square = RegisterMath.Multiply(normalized, normalized);
+                fourthPowers = RegisterMath.Add(fourthPowers, RegisterMath.Multiply(square, square));
+            }
+
+            var divisor = RegisterMath.Multiply(n - 2, n - 3);
+            var factor = RegisterMath.Divide(RegisterMath.Multiply(n, n + 1), RegisterMath.Multiply(RegisterMath.Multiply(n - 1, n - 2), n - 3));
+            var offset = RegisterMath.Divide(RegisterMath.Multiply(3, RegisterMath.Multiply(n - 1, n - 1)), divisor);
+            return RegisterMath.Subtract(RegisterMath.Multiply(factor, fourthPowers), offset);
         }
 
         private static AnyValue Max(CalcContext ctx, Span<AnyValue> args)
@@ -760,8 +833,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // Excel adds half of the difference. The half of the sum can have a different last digit.
                 var (lower, upper) = (allNumbers[halfIndex - 1], allNumbers[halfIndex]);
-                var difference = upper - lower;
-                return double.IsFinite(difference) ? lower + difference / 2 : (lower + upper) / 2;
+                var half = XLMath.ToZeroIfSubnormal(RegisterMath.Subtract(upper, lower) / 2);
+                return double.IsFinite(half) ? RegisterMath.Add(lower, half) : (lower + upper) / 2;
             }
 
             return allNumbers[halfIndex];
@@ -1244,16 +1317,13 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             if (sample.Count == 0)
-                return XLError.NoValueAvailable;
-
-            if (sample.SquareDiff1 == 0 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
-            // The quotient is 0 for an infinite sum of squares, and that is not the result.
-            if (!double.IsFinite(sample.SquareDiff1) || !double.IsFinite(sample.SquareDiff2))
-                return XLError.NumberInvalid;
+            // Excel uses the variances of a sample here, but the variances of a population in CORREL.
+            if (!sample.GetCorrelation(sample.Count - 1).TryPickNumber(out var correlation, out error))
+                return error;
 
-            return sample.ProductDiff / sample.SquareDiff1 * (sample.ProductDiff / sample.SquareDiff2);
+            return Multiply(correlation, correlation);
         }
 
         private static AnyValue Skew(CalcContext ctx, Span<AnyValue> args)
@@ -1261,11 +1331,14 @@ namespace ClosedXML.Excel.CalcEngine
             if (!Moments.Create(ctx, args).TryPickT0(out var sample, out var error))
                 return error;
 
-            if (sample.Count < 3 || sample.SquareDiff == 0)
+            if (sample.Count < 3)
                 return XLError.DivisionByZero;
 
             var n = (double)sample.Count;
-            return n / ((n - 1) * (n - 2)) * sample.SumPowers(3, Math.Sqrt(sample.Variance));
+            if (!sample.GetSumOfCubes(n - 1).TryPickT0(out var cubes, out error))
+                return error;
+
+            return Multiply(RegisterMath.Divide(n, RegisterMath.Multiply(n - 1, n - 2)), cubes);
         }
 
         private static AnyValue SkewP(CalcContext ctx, Span<AnyValue> args)
@@ -1273,10 +1346,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (!Moments.Create(ctx, args).TryPickT0(out var sample, out var error))
                 return error;
 
-            if (sample.Count < 3 || sample.SquareDiff == 0)
+            if (sample.Count < 3)
                 return XLError.DivisionByZero;
 
-            return sample.SumPowers(3, Math.Sqrt(sample.SquareDiff / sample.Count)) / sample.Count;
+            if (!sample.GetSumOfCubes(sample.Count).TryPickT0(out var cubes, out error))
+                return error;
+
+            return Divide(cubes, sample.Count);
         }
 
         private static AnyValue Slope(CalcContext ctx, Array[] arrays)
@@ -1289,10 +1365,14 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Standardize(CalcContext ctx, double x, double mean, double standardDeviation)
         {
-            if (standardDeviation <= 0)
+            if (!IsPositive(standardDeviation))
                 return XLError.NumberInvalid;
 
-            return (x - mean) / standardDeviation;
+            if (double.IsSubnormal(standardDeviation))
+                return XLError.DivisionByZero;
+
+            var difference = RegisterMath.Subtract(x, mean);
+            return double.IsFinite(difference) ? Divide(difference, standardDeviation) : XLError.NumberInvalid;
         }
 
         private static AnyValue StDev(CalcContext ctx, Span<AnyValue> args)
@@ -1327,27 +1407,19 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue StEyx(CalcContext ctx, Array[] arrays)
         {
-            if (!GetPairs(ctx, arrays[0], arrays[1]).TryPickT0(out var pairs, out var error))
+            if (!PairedSample.Create(ctx, arrays[0], arrays[1]).TryPickT0(out var sample, out var error))
                 return error;
 
-            var sample = PairedSample.Create(pairs);
+            if (!sample.IsFinite)
+                return XLError.NumberInvalid;
+
             if (sample.Count < 3 || sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
-            // The slope is 0 for an infinite sum of squares, and that is not the result.
-            if (!double.IsFinite(sample.SquareDiff2))
-                return XLError.NumberInvalid;
-
-            // The difference of the sums of squares loses digits if the points are near the line.
-            var slope = sample.ProductDiff / sample.SquareDiff2;
-            var sum = 0d;
-            foreach (var (y, x) in pairs)
-            {
-                var residual = y - sample.Mean1 - slope * (x - sample.Mean2);
-                sum += residual * residual;
-            }
-
-            return Math.Sqrt(sum / (sample.Count - 2));
+            // The difference has rounding errors if the points are near the line. So it can be negative, and Excel has an error then.
+            var explained = Divide(Multiply(sample.ProductDiff, sample.ProductDiff), sample.SquareDiff2);
+            var variance = Divide(RegisterMath.Subtract(sample.SquareDiff1, explained), sample.Count - 2);
+            return variance >= 0 ? RegisterMath.Sqrt(variance) : XLError.NumberInvalid;
         }
 
         private static AnyValue TrimMean(CalcContext ctx, Span<AnyValue> args)
@@ -1360,30 +1432,47 @@ namespace ClosedXML.Excel.CalcEngine
             if (!ToNumber(args[1], ctx).TryPickT0(out var percent, out var error))
                 return error;
 
+            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var numbers, out error))
+                return error;
+
             // Excel does not accept 100%. Its documentation accepts it.
             if (percent is < 0 or >= 1)
                 return XLError.NumberInvalid;
 
-            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var numbers, out error))
-                return error;
-
             // The number of values to remove from each end.
-            var trimmed = (int)Math.Floor(XLMath.SnapToInteger(numbers.Count * percent) / 2);
+            var trimmed = (int)Math.Floor(RegisterMath.Multiply(percent, numbers.Count)) / 2;
             var count = numbers.Count - 2 * trimmed;
             if (count == 0)
                 return XLError.NumberInvalid;
 
-            numbers.Sort();
+            var sorted = numbers.ToArray();
+            System.Array.Sort(sorted);
+            var lowest = sorted[trimmed];
+            var highest = sorted[^(trimmed + 1)];
 
+            // Excel adds the values in their order. Then it subtracts the removed values that are equal to the first or to the last
+            // of the other values.
             var sum = 0d;
-            for (var i = trimmed; i < trimmed + count; ++i)
-                sum += numbers[i];
+            foreach (var number in numbers)
+            {
+                if (number >= lowest && number <= highest)
+                    sum = RegisterMath.Add(sum, number);
+            }
 
-            return sum / count;
+            for (var i = trimmed - 1; i >= 0 && sorted[i] == lowest; i--)
+                sum = RegisterMath.Subtract(sum, lowest);
+
+            for (var i = sorted.Length - trimmed; i < sorted.Length && sorted[i] == highest; i++)
+                sum = RegisterMath.Subtract(sum, highest);
+
+            return Divide(sum, count);
         }
 
         private static AnyValue TTest(CalcContext ctx, Span<AnyValue> args)
         {
+            if (ReadSamples(ctx, args[..2]) is { } sampleError)
+                return sampleError;
+
             if (!ToNumber(args[2], ctx).TryPickT0(out var tails, out var error))
                 return error;
 
@@ -1400,55 +1489,80 @@ namespace ClosedXML.Excel.CalcEngine
             double degreesOfFreedom;
             if (type == 1)
             {
-                if (!GetPairs(ctx, ToArray(ctx, args[0]), ToArray(ctx, args[1])).TryPickT0(out var pairs, out error))
-                    return error;
-
-                if (!Moments.Create(pairs.ConvertAll(static pair => pair.Number1 - pair.Number2)).TryPickT0(out var sample, out error))
+                if (!PairedSample.Create(ctx, ToArray(ctx, args[0]), ToArray(ctx, args[1])).TryPickT0(out var sample, out error))
                     return error;
 
                 if (sample.Count < 2)
                     return XLError.DivisionByZero;
 
-                difference = sample.Mean;
-                squareError = sample.Variance / sample.Count;
+                if (!sample.IsFinite)
+                    return XLError.NumberInvalid;
+
                 degreesOfFreedom = sample.Count - 1;
+                var covariance = Divide(sample.ProductDiff, degreesOfFreedom);
+                var variance1 = Divide(sample.SquareDiff1, degreesOfFreedom);
+                var variance2 = Divide(sample.SquareDiff2, degreesOfFreedom);
+                var partOfVariance = RegisterMath.Subtract(variance1, MultiplyOrZero(2, covariance));
+                if (double.IsInfinity(partOfVariance))
+                    return XLError.NumberInvalid;
+
+                var variance = Math.Max(AddOrZero(XLMath.ToZeroIfSubnormal(partOfVariance), variance2), 0);
+                difference = RegisterMath.Subtract(sample.Mean1, sample.Mean2);
+                squareError = Divide(variance, sample.Count);
             }
             else
             {
                 if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample1, out error))
-                    return error;
+                    return GetErrorOfSample(error);
 
                 if (!Moments.Create(ctx, args[1..2]).TryPickT0(out var sample2, out error))
-                    return error;
+                    return GetErrorOfSample(error);
 
-                if (sample1.Count < 2 || sample2.Count < 2)
+                if (sample1.Count == 0 || sample2.Count == 0)
                     return XLError.DivisionByZero;
 
-                difference = sample1.Mean - sample2.Mean;
+                if (sample1.HasOverflow || sample2.HasOverflow)
+                    return XLError.NumberInvalid;
+
+                if (sample1.Count == 1 || sample2.Count == 1)
+                    return XLError.DivisionByZero;
+
+                difference = RegisterMath.Subtract(sample1.Mean, sample2.Mean);
                 if (type == 2)
                 {
                     degreesOfFreedom = sample1.Count + sample2.Count - 2;
-
-                    // Divide before the addition, so the sum can't be infinite.
-                    var variance = sample1.SquareDiff / degreesOfFreedom + sample2.SquareDiff / degreesOfFreedom;
-                    squareError = variance * (1d / sample1.Count + 1d / sample2.Count);
+                    var squareDiff = AddOrZero(MultiplyOrZero(sample1.Count - 1, sample1.Variance), MultiplyOrZero(sample2.Count - 1, sample2.Variance));
+                    var variance = Divide(squareDiff, degreesOfFreedom);
+                    squareError = MultiplyOrZero(variance, RegisterMath.Add(RegisterMath.Divide(1, sample1.Count), RegisterMath.Divide(1, sample2.Count)));
                 }
                 else
                 {
                     // The approximation of Welch and Satterthwaite. The degrees of freedom can have a fraction.
-                    var error1 = sample1.Variance / sample1.Count;
-                    var error2 = sample2.Variance / sample2.Count;
-                    squareError = error1 + error2;
-                    var ratio1 = error1 / squareError;
-                    var ratio2 = error2 / squareError;
-                    degreesOfFreedom = 1 / (ratio1 * ratio1 / (sample1.Count - 1) + ratio2 * ratio2 / (sample2.Count - 1));
+                    var error1 = Divide(sample1.Variance, sample1.Count);
+                    var error2 = Divide(sample2.Variance, sample2.Count);
+                    squareError = AddOrZero(error1, error2);
+                    var divisor = AddOrZero(
+                        Divide(MultiplyOrZero(error1, error1), sample1.Count - 1),
+                        Divide(MultiplyOrZero(error2, error2), sample2.Count - 1));
+                    if (divisor == 0)
+                        return XLError.DivisionByZero;
+
+                    degreesOfFreedom = Divide(MultiplyOrZero(squareError, squareError), divisor);
                 }
             }
 
             if (squareError == 0)
                 return XLError.DivisionByZero;
 
-            return Distributions.GetTwoTailsOfT(Math.Abs(difference) / Math.Sqrt(squareError), degreesOfFreedom) / 2 * tails;
+            var statistic = Math.Abs(RegisterMath.Divide(difference, RegisterMath.Sqrt(squareError)));
+            if (!double.IsFinite(RegisterMath.Multiply(statistic, statistic)))
+                return XLError.NumberInvalid;
+
+            // The square of the error is too large for a number.
+            if (degreesOfFreedom == 0)
+                return statistic == 0 ? XLError.DivisionByZero : XLError.NumberInvalid;
+
+            return XLMath.ToZeroIfSubnormal(Distributions.GetTwoTailsOfT(statistic, degreesOfFreedom) / 2 * tails);
         }
 
         private static AnyValue Var(CalcContext ctx, Span<AnyValue> args)
@@ -1483,6 +1597,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue ZTest(CalcContext ctx, Span<AnyValue> args)
         {
+            // Excel checks a value in the formula first, but a cell or an array after the other arguments.
+            var isValue = args[0].TryPickScalar(out _, out _);
+            if (isValue && !GetNumbers(ctx, args[..1]).TryPickT0(out _, out var valueError))
+                return valueError;
+
             if (!ToNumber(args[1], ctx).TryPickT0(out var x, out var error))
                 return error;
 
@@ -1492,23 +1611,39 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!ToNumber(args[2], ctx).TryPickT0(out var number, out error))
                     return error;
 
-                if (number <= 0)
-                    return XLError.NumberInvalid;
-
                 sigma = number;
             }
 
-            if (!Moments.Create(ctx, args[..1]).TryPickT0(out var sample, out error))
+            if (!GetNumbers(ctx, args[..1]).TryPickT0(out var sample, out error))
                 return error;
 
             if (sample.Count == 0)
                 return XLError.NoValueAvailable;
 
-            if (sigma is null && (sample.Count == 1 || sample.SquareDiff == 0))
+            if (sample.Count == 1)
                 return XLError.DivisionByZero;
 
-            var standardError = (sigma ?? Math.Sqrt(sample.Variance)) / Math.Sqrt(sample.Count);
-            return NormalDistribution.Cumulative((x - sample.Mean) / standardError);
+            if (sigma is { } sigmaOfUser && !IsPositive(sigmaOfUser))
+                return XLError.NumberInvalid;
+
+            var mean = GetCorrectedMean(sample);
+            if (sigma is null)
+            {
+                var variance = RegisterMath.Divide(GetSquareDiff(sample, mean), sample.Count - 1);
+                if (variance == 0)
+                    return XLError.DivisionByZero;
+
+                sigma = RegisterMath.Sqrt(XLMath.ToZeroIfSubnormal(variance));
+            }
+
+            if (!double.IsFinite(mean) || !double.IsFinite(sigma.Value))
+                return XLError.NumberInvalid;
+
+            var difference = XLMath.ToZeroIfSubnormal(RegisterMath.Subtract(x, mean));
+            var z = RegisterMath.Divide(RegisterMath.Multiply(difference, RegisterMath.Sqrt(sample.Count)), XLMath.ToZeroIfSubnormal(sigma.Value));
+
+            // Excel has the probability of the mean for a number that is out of the range of a double.
+            return double.IsFinite(z) ? NormalDistribution.Cumulative(z) : 0.5;
         }
 
         private static AnyValue Large(CalcContext ctx, AnyValue arrayParam, double kParam)
@@ -1665,12 +1800,27 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Is a number positive for Excel? A very small number is zero.
+        /// </summary>
+        private static bool IsPositive(double number) => number > 0 && !XLMath.IsZeroAsLogical(number);
+
+        /// <summary>
         /// A product or a quotient that is too small for a double is zero in Excel.
         /// </summary>
         private static double Multiply(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(x, y));
 
         /// <inheritdoc cref="Multiply"/>
         private static double Divide(double x, double y) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, y));
+
+        /// <summary>
+        /// <c>T.TEST</c> uses zero also for a sum or a product that is too large for a double.
+        /// </summary>
+        private static double AddOrZero(double x, double y) => ToZeroIfInfinite(RegisterMath.Add(x, y));
+
+        /// <inheritdoc cref="AddOrZero"/>
+        private static double MultiplyOrZero(double x, double y) => ToZeroIfInfinite(Multiply(x, y));
+
+        private static double ToZeroIfInfinite(double number) => double.IsFinite(number) ? number : 0;
 
         /// <summary>
         /// Get the numbers of the arguments. A scalar argument must be a number, but an array or a reference can have other
@@ -1705,19 +1855,66 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             if (sample.Count == 0)
-                return XLError.NoValueAvailable;
+                return XLError.DivisionByZero;
+
+            // The slope is 0 for an infinite sum of squares, and that is not the result.
+            if (!double.IsFinite(sample.SquareDiff2) || !double.IsFinite(sample.ProductDiff))
+                return XLError.NumberInvalid;
 
             if (sample.SquareDiff2 == 0)
                 return XLError.DivisionByZero;
 
-            // The slope is 0 for an infinite sum of squares, and that is not the result.
-            if (!double.IsFinite(sample.SquareDiff2))
-                return XLError.NumberInvalid;
-
-            return new RegressionLine(sample.ProductDiff / sample.SquareDiff2, MeanY: sample.Mean1, MeanX: sample.Mean2);
+            var slope = Divide(sample.ProductDiff, sample.SquareDiff2);
+            return new RegressionLine(slope, RegisterMath.Subtract(sample.Mean1, Multiply(slope, sample.Mean2)));
         }
 
-        private readonly record struct RegressionLine(double Slope, double MeanY, double MeanX);
+        private readonly record struct RegressionLine(double Slope, double Intercept);
+
+        /// <summary>
+        /// Read the samples of <c>F.TEST</c> and <c>T.TEST</c>. A single value is an array with one item, so Excel ignores a text or a
+        /// logical value.
+        /// </summary>
+        /// <returns>The first error of a sample with a single value. See also <see cref="GetErrorOfSingleValue(ScalarValue)"/>.</returns>
+        private static XLError? ReadSamples(CalcContext ctx, Span<AnyValue> samples)
+        {
+            foreach (ref var sample in samples)
+            {
+                if (!sample.TryPickSingleOrMultiValue(out var value, out _, ctx))
+                    continue;
+
+                if (GetErrorOfSingleValue(value) is { } error)
+                    return error;
+
+                sample = new ScalarArray(value, 1, 1);
+            }
+
+            return null;
+        }
+
+        /// <inheritdoc cref="GetErrorOfSingleValue(ScalarValue)"/>
+        internal static XLError? GetErrorOfSingleValue(Array array)
+        {
+            return array.Width == 1 && array.Height == 1 ? GetErrorOfSingleValue(array[0, 0]) : null;
+        }
+
+        /// <summary>
+        /// Get the error of a sample with a single value. Excel examines such samples before the other checks, and it does not accept
+        /// a single blank cell.
+        /// </summary>
+        private static XLError? GetErrorOfSingleValue(ScalarValue value)
+        {
+            if (value.IsBlank)
+                return XLError.IncompatibleValue;
+
+            return value.TryPickError(out var error) ? error : null;
+        }
+
+        /// <summary>
+        /// Get the error for an error in a sample with more than one value. Excel does not return the error <c>#NULL!</c> of an item.
+        /// </summary>
+        internal static XLError GetErrorOfSample(XLError error) => error == XLError.NullValue ? XLError.NumberInvalid : error;
+
+        internal static bool HasNumber(Array array) => array.Any(static value => value.IsNumber);
 
         /// <summary>
         /// Get the pairs of numbers at the same position of two arrays. The arrays can have a different shape, but must have
@@ -1748,10 +1945,10 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // An error of the first array has a priority over an error of the second array.
                 if (value1.TryPickError(out var error1))
-                    return error1;
+                    return GetErrorOfSample(error1);
 
                 if (value2.TryPickError(out var currentError2))
-                    error2 ??= currentError2;
+                    error2 ??= GetErrorOfSample(currentError2);
 
                 if (value1.TryPickNumber(out var number1) && value2.TryPickNumber(out var number2))
                     pairs.Add((number1, number2));
@@ -1764,55 +1961,83 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// The number of values, the mean and the deviations of a list of numbers.
+        /// The mean and the deviations of a list of numbers.
         /// </summary>
         /// <param name="Values">The numbers.</param>
-        /// <param name="Mean">Mean of the numbers.</param>
-        /// <param name="SquareDiff"><c>SUM((x_i - mean_x)^2)</c>. It is exactly 0 when all numbers are equal.</param>
-        private readonly record struct Moments(List<double> Values, double Mean, double SquareDiff)
+        /// <param name="Mean">Mean of the numbers. It can differ from equal numbers in the last digit.</param>
+        /// <param name="SquareDiff"><c>SUM((x_i - mean_x)^2)</c>.</param>
+        /// <param name="HasOverflow">Was a sum, a difference or a square too large for a double? Excel uses zero for it.</param>
+        private readonly record struct Moments(List<double> Values, double Mean, double SquareDiff, bool HasOverflow)
         {
             internal int Count => Values.Count;
 
             /// <summary>
             /// The variance of a sample.
             /// </summary>
-            internal double Variance => SquareDiff / (Count - 1);
+            internal double Variance => Divide(SquareDiff, Count - 1);
 
             internal static OneOf<Moments, XLError> Create(CalcContext ctx, Span<AnyValue> args)
             {
                 if (!GetNumbers(ctx, args).TryPickT0(out var numbers, out var error))
                     return error;
 
-                return Create(numbers);
-            }
-
-            internal static OneOf<Moments, XLError> Create(List<double> numbers)
-            {
                 if (numbers.Count == 0)
-                    return new Moments(numbers, 0, 0);
+                    return new Moments(numbers, 0, 0, false);
 
-                // The mean of equal numbers can differ from the numbers in the last digit. Use the number itself.
-                var first = numbers[0];
-                var mean = numbers.TrueForAll(number => number == first) ? first : numbers.Sum() / numbers.Count;
+                var hasOverflow = false;
+                var sum = 0d;
+                foreach (var number in numbers)
+                    sum = GetFinite(RegisterMath.Add(sum, number));
+
+                var mean = RegisterMath.Divide(sum, numbers.Count);
                 var squareDiff = 0d;
                 foreach (var number in numbers)
-                    squareDiff += (number - mean) * (number - mean);
+                {
+                    var difference = GetFinite(RegisterMath.Subtract(number, mean));
+                    var square = GetFinite(Multiply(difference, difference));
+                    squareDiff = GetFinite(RegisterMath.Add(squareDiff, square));
+                }
 
-                // A quotient with an infinite variance is 0, and that is not the result.
-                if (!double.IsFinite(squareDiff))
-                    return XLError.NumberInvalid;
+                return new Moments(numbers, mean, squareDiff, hasOverflow);
 
-                return new Moments(numbers, mean, squareDiff);
+                double GetFinite(double value)
+                {
+                    if (double.IsFinite(value))
+                        return value;
+
+                    hasOverflow = true;
+                    return 0;
+                }
             }
 
             /// <summary>
-            /// Calculate <c>SUM(((x_i - mean_x) / scale)^exponent)</c>.
+            /// Get the root of the variance.
             /// </summary>
-            internal double SumPowers(int exponent, double scale)
+            /// <param name="divisor">The divisor of the variance.</param>
+            internal OneOf<double, XLError> GetStandardDeviation(double divisor)
             {
+                var variance = Divide(SquareDiff, divisor);
+                if (variance == 0)
+                    return XLError.DivisionByZero;
+
+                return HasOverflow ? XLError.NumberInvalid : RegisterMath.Sqrt(variance);
+            }
+
+            /// <summary>
+            /// Calculate <c>SUM(((x_i - mean_x) / deviation)^3)</c>.
+            /// </summary>
+            /// <param name="divisor">The divisor of the variance.</param>
+            internal OneOf<double, XLError> GetSumOfCubes(double divisor)
+            {
+                if (!GetStandardDeviation(divisor).TryPickT0(out var deviation, out var error))
+                    return error;
+
                 var sum = 0d;
                 foreach (var value in Values)
-                    sum += Math.Pow((value - Mean) / scale, exponent);
+                {
+                    var normalized = RegisterMath.Divide(RegisterMath.Subtract(value, Mean), deviation);
+                    sum = RegisterMath.Add(sum, Multiply(Multiply(normalized, normalized), normalized));
+                }
 
                 return sum;
             }
@@ -1824,62 +2049,73 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="Count">Number of pairs.</param>
         /// <param name="Mean1">Mean of the first list.</param>
         /// <param name="Mean2">Mean of the second list.</param>
-        /// <param name="SquareDiff1"><c>SUM((x_i - mean_x)^2)</c> of the first list. It is exactly 0 when all numbers are equal.</param>
-        /// <param name="SquareDiff2"><c>SUM((x_i - mean_x)^2)</c> of the second list. It is exactly 0 when all numbers are equal.</param>
+        /// <param name="SquareDiff1"><c>SUM((x_i - mean_x)^2)</c> of the first list.</param>
+        /// <param name="SquareDiff2"><c>SUM((x_i - mean_x)^2)</c> of the second list.</param>
         /// <param name="ProductDiff"><c>SUM((x_i - mean_x) * (y_i - mean_y))</c>.</param>
         private readonly record struct PairedSample(int Count, double Mean1, double Mean2, double SquareDiff1, double SquareDiff2, double ProductDiff)
         {
+            /// <summary>
+            /// Are all sums numbers?
+            /// </summary>
+            internal bool IsFinite => double.IsFinite(SquareDiff1) && double.IsFinite(SquareDiff2) && double.IsFinite(ProductDiff);
+
             /// <summary>
             /// Create a sample from the pairs of two arrays.
             /// </summary>
             internal static OneOf<PairedSample, XLError> Create(CalcContext ctx, Array array1, Array array2)
             {
+                if (GetErrorOfSingleValue(array1) is { } error1)
+                    return error1;
+
+                if (GetErrorOfSingleValue(array2) is { } error2)
+                    return error2;
+
                 if (!GetPairs(ctx, array1, array2).TryPickT0(out var pairs, out var error))
                     return error;
 
-                return Create(pairs);
-            }
-
-            internal static PairedSample Create(List<(double Number1, double Number2)> pairs)
-            {
                 if (pairs.Count == 0)
-                    return default;
+                    return default(PairedSample);
 
                 var (sum1, sum2) = (0d, 0d);
                 foreach (var (number1, number2) in pairs)
                 {
-                    sum1 += number1;
-                    sum2 += number2;
+                    sum1 = RegisterMath.Add(sum1, number1);
+                    sum2 = RegisterMath.Add(sum2, number2);
                 }
 
-                // The mean of equal numbers can differ from the numbers in the last digit. Use the number itself,
-                // so the sum of squares is 0 and not a very small number.
-                var (first1, first2) = pairs[0];
-                var mean1 = pairs.TrueForAll(pair => pair.Number1 == first1) ? first1 : sum1 / pairs.Count;
-                var mean2 = pairs.TrueForAll(pair => pair.Number2 == first2) ? first2 : sum2 / pairs.Count;
-
+                var mean1 = Divide(sum1, pairs.Count);
+                var mean2 = Divide(sum2, pairs.Count);
                 var (squareDiff1, squareDiff2, productDiff) = (0d, 0d, 0d);
                 foreach (var (number1, number2) in pairs)
                 {
-                    var diff1 = number1 - mean1;
-                    var diff2 = number2 - mean2;
-                    squareDiff1 += diff1 * diff1;
-                    squareDiff2 += diff2 * diff2;
-                    productDiff += diff1 * diff2;
+                    var diff1 = RegisterMath.Subtract(number1, mean1);
+                    var diff2 = RegisterMath.Subtract(number2, mean2);
+                    squareDiff1 = RegisterMath.Add(squareDiff1, Multiply(diff1, diff1));
+                    squareDiff2 = RegisterMath.Add(squareDiff2, Multiply(diff2, diff2));
+                    productDiff = RegisterMath.Add(productDiff, Multiply(diff1, diff2));
                 }
 
                 return new PairedSample(pairs.Count, mean1, mean2, squareDiff1, squareDiff2, productDiff);
             }
-        }
 
-        private readonly record struct SumState(double Sum, int Count) : ITallyState<SumState>
-        {
-            public SumState Tally(double number) => new(Sum + number, Count + 1);
-        }
+            /// <summary>
+            /// Get the correlation from the covariance and the variances.
+            /// </summary>
+            /// <param name="divisor">The divisor of the covariance and of the variances.</param>
+            internal ScalarValue GetCorrelation(int divisor)
+            {
+                // The quotient is 0 for an infinite sum of squares, and that is not the result.
+                if (!IsFinite)
+                    return XLError.NumberInvalid;
 
-        private readonly record struct AbsDiffState(double Sum, double Mean) : ITallyState<AbsDiffState>
-        {
-            public AbsDiffState Tally(double number) => new(Sum + Math.Abs(number - Mean), Mean);
+                // A list without a variance has no correlation.
+                if (SquareDiff1 == 0 || SquareDiff2 == 0)
+                    return XLError.DivisionByZero;
+
+                var deviation1 = RegisterMath.Sqrt(Divide(SquareDiff1, divisor));
+                var deviation2 = RegisterMath.Sqrt(Divide(SquareDiff2, divisor));
+                return Divide(Divide(ProductDiff, divisor), Multiply(deviation1, deviation2));
+            }
         }
 
         private readonly record struct MinState(double Min, bool HasValues) : ITallyState<MinState>
@@ -1900,15 +2136,6 @@ namespace ClosedXML.Excel.CalcEngine
             public MaxState Tally(double number) => new(Math.Max(Max, number), true);
         }
 
-        private readonly record struct LogSumState(double LogSum, int Count) : ITallyState<LogSumState>
-        {
-            public LogSumState Tally(double number)
-            {
-                var logSum = LogSum + ElementaryMath.Log(number);
-                return new(logSum, Count + 1);
-            }
-        }
-
         internal readonly record struct ValuesState(List<double> Values) : ITallyState<ValuesState>
         {
             public ValuesState Tally(double number)
@@ -1916,11 +2143,6 @@ namespace ClosedXML.Excel.CalcEngine
                 Values.Add(number);
                 return new ValuesState(Values);
             }
-        }
-
-        private readonly record struct InverseSumState(double InverseSum, int Count, bool IsPositive) : ITallyState<InverseSumState>
-        {
-            public InverseSumState Tally(double number) => new(InverseSum + 1 / number, Count + 1, IsPositive && number > 0);
         }
 
         private readonly record struct CountState(long Count) : ITallyState<CountState>
