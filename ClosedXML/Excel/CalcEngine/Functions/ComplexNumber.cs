@@ -145,7 +145,8 @@ internal readonly struct ComplexNumber
     /// <returns><c>false</c> if the letter <c>e</c> is not the start of an exponent.</returns>
     private static bool TryGetFirstLength(ReadOnlySpan<char> text, out int length)
     {
-        for (length = 1; length < text.Length && text[length] is not ('+' or '-'); ++length)
+        // The first character can be the sign of the first part.
+        for (length = text is ['+' or '-', ..] ? 1 : 0; length < text.Length && text[length] is not ('+' or '-'); ++length)
         {
             if (text[length] is not ('e' or 'E'))
                 continue;
@@ -156,7 +157,6 @@ internal readonly struct ComplexNumber
             length++;
         }
 
-        length = Math.Min(length, text.Length);
         return true;
     }
 

@@ -79,7 +79,7 @@ ClosedXML can evaluate formula functions.
 
    A part of a text can be each text that an argument accepts as a number, e.g. a percentage or a date. So
    ``IMREAL("50%")`` is ``0.5``. The first ``+`` or ``-`` after the first character is the sign between the two
-   parts. Because of this, ``IMREAL("2020-01-16i")`` is ``2020``, and the rest of the text is the date of the
+   parts, if it is not in an exponent. Because of this, ``IMREAL("2020-01-16i")`` is ``2020``, and the rest of the text is the date of the
    imaginary part. The letter ``e`` in the first part must start an exponent, so ``IMREAL("Feb 1")`` is ``#NUM!``.
 
    A part that is the largest number or that is not finite gives ``#NUM!``. There are three exceptions for a part that is
