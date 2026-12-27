@@ -204,9 +204,9 @@ public class FunctionLimitTests
     [TestCase("T.DIST(1,10000000001,TRUE)", XLError.NumberInvalid)]
     [TestCase("T.INV.2T(0.5,10000000001)", XLError.NumberInvalid)]
     [TestCase("TINV(0.5,10000000001)", XLError.NumberInvalid)]
-    [TestCase("T.INV(0.5,10000000001)", XLError.NumberInvalid)] // Not recorded
-    [TestCase("T.DIST.RT(1,10000000001)", XLError.NumberInvalid)] // Not recorded
-    [TestCase("TDIST(1,10000000001,1)", XLError.NumberInvalid)] // Not recorded
+    [TestCase("T.INV(0.5,10000000001)", XLError.NumberInvalid)] // No result of Excel is recorded. The limit is that of T.INV.2T.
+    [TestCase("T.DIST.RT(1,10000000001)", XLError.NumberInvalid)] // No result of Excel is recorded. The limit is that of T.DIST.
+    [TestCase("TDIST(1,10000000001,1)", XLError.NumberInvalid)] // No result of Excel is recorded. The limit is that of T.DIST.
     [TestCase("MODE(TRUE,TRUE,4)", XLError.NoValueAvailable)]
     [TestCase("MODE(4,,4)", XLError.IncompatibleValue)]
     [TestCase("TRIMMEAN({1,2,3},TRUE)", XLError.NumberInvalid)]

@@ -378,7 +378,7 @@ namespace ClosedXML.Excel.CalcEngine
             var sum = 0d;
             foreach (var (observed, expected) in pairs)
             {
-                if (expected == 0 || XLMath.IsZeroAsLogical(expected))
+                if (XLMath.IsZeroAsLogical(expected))
                     return XLError.DivisionByZero;
 
                 // Excel has no result for a divisor without all digits.
