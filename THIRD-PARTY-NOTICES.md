@@ -16,8 +16,9 @@ ClosedXML uses these parts of DnaCalc:
 - The rules for the arguments of `GETPIVOTDATA`.
 - The steps of the functions of complex numbers, e.g. `IMSQRT`, and their limits.
 - The steps of the financial functions, e.g. `PMT`, `IRR`, `XNPV`, `VDB`, `AMORLINC`, `PRICE`, `DURATION` and `TBILLEQ`.
-- The steps and the coefficients of the binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, and
-  of the functions `ERF`, `ERFC` and `GAMMALN`.
+- The steps and the coefficients of the binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal
+  distributions.
+- The steps and the coefficients of the functions `CHISQ.TEST`, `ERF`, `ERFC` and `GAMMALN`.
 - The steps and the coefficients of the Bessel functions, e.g. `BESSELJ`, and the angle reduction of `SIN` and `COS`.
 - The steps of the logarithms, the inverse circular functions, the hyperbolic functions and `POWER`. They are in
   `ElementaryMath.cs`, `MathTrig.cs` and `XLMath.cs`.

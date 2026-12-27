@@ -379,10 +379,20 @@ namespace ClosedXML.Excel.CalcEngine
             var sum = 0d;
             foreach (var (observed, expected) in pairs)
             {
-                if (expected == 0)
+                if (expected == 0 || XLMath.IsZeroAsLogical(expected))
                     return XLError.DivisionByZero;
 
-                sum += (observed - expected) * (observed - expected) / expected;
+                // Excel has no result for a divisor without all digits.
+                if (double.IsSubnormal(expected))
+                    return XLError.NumberInvalid;
+
+                var difference = RegisterMath.Subtract(observed, expected);
+                var square = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(difference, difference));
+                sum = RegisterMath.Add(sum, RegisterMath.Divide(square, expected));
+
+                // A square, a quotient or a sum can be out of the range of a double.
+                if (!double.IsFinite(sum))
+                    return XLError.NumberInvalid;
             }
 
             // A negative expected value can make the sum negative.
