@@ -9,11 +9,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 internal sealed class JoinDelimiters
 {
     /// <summary>
-    /// The delimiters that are not empty by their position.
+    /// The delimiters of a list that are not empty by their position. It is null if there is no such delimiter.
     /// </summary>
-    private readonly Dictionary<long, string> _texts = [];
+    private Dictionary<long, string>? _texts;
 
+    /// <summary>
+    /// The number of the delimiters in the list. It is 0 for a delimiter without a list.
+    /// </summary>
     private long _count;
+
+    private string _single = string.Empty;
 
     private JoinDelimiters()
     {
@@ -22,13 +27,13 @@ internal sealed class JoinDelimiters
     /// <summary>
     /// Are all delimiters empty texts?
     /// </summary>
-    internal bool AreEmpty => _texts.Count == 0;
+    internal bool AreEmpty => _single.Length == 0 && _texts is null;
 
     /// <summary>
     /// Get the delimiter after a text.
     /// </summary>
     /// <param name="index">The position of the text. The first text has the position 0.</param>
-    internal string this[long index] => _texts.GetValueOrDefault(index % _count, string.Empty);
+    internal string this[long index] => _texts is null ? _single : _texts.GetValueOrDefault(index % _count, string.Empty);
 
     /// <summary>
     /// Get the delimiters from an argument.
@@ -58,7 +63,9 @@ internal sealed class JoinDelimiters
             return true;
         }
 
-        return delimiters.TryAdd(ctx, value.TryPickSingleOrMultiValue(out var single, out var array, ctx) ? new ScalarArray(single, 1, 1) : array, out error);
+        return value.TryPickSingleOrMultiValue(out var single, out var array, ctx)
+            ? single.ToText(ctx.Culture).TryPickT0(out delimiters._single!, out error)
+            : delimiters.TryAdd(ctx, array, out error);
     }
 
     private bool TryAdd(CalcContext ctx, Array array, out XLError error)
@@ -73,7 +80,7 @@ internal sealed class JoinDelimiters
                     return false;
 
                 if (text.Length > 0)
-                    _texts.Add(_count + (long)row * array.Width + column, text);
+                    (_texts ??= []).Add(_count + (long)row * array.Width + column, text);
             }
         }
 
