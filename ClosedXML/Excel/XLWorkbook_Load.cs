@@ -362,6 +362,7 @@ namespace ClosedXML.Excel
                 worksheetPartReader.LoadWorksheet(ws, worksheetPart, sst, context);
 
                 ws.ConditionalFormats.ReorderAccordingToOriginalPriority();
+                ws.ExtensionRules.ReorderAccordingToOriginalPriority();
 
                 #region LoadTables
 
