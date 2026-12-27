@@ -143,17 +143,20 @@ internal sealed class LocalFormatCode
     {
         var (isDate, hasSlash, hasText) = GetKind(section);
         var hasPart = false;
-        var hasSecond = false;
+        var hasLetter = false;
         var hasTime = false;
         var fractionDigits = 0;
         var firstPart = _parts.Count;
         var start = _result.Length;
         var language = "";
+        var condition = "";
         for (int i = 0, length; i < section.Length; i += length)
         {
             length = GetTokenLength(section[i..]);
             var token = section.Slice(i, length);
-            hasPart |= IsDatePart(token);
+            var isPart = IsDatePart(token);
+            hasPart |= isPart;
+            hasLetter |= isPart && GetLetter(token[0]) is not (Month or Minute);
             if (IsGeneral(token))
             {
                 _result.Append(TextFormatNames.English.General);
@@ -163,10 +166,11 @@ internal sealed class LocalFormatCode
                 if (token.StartsWith("[$"))
                     language = token.ToString();
 
-                var elapsedLetter = GetElapsedLetter(token);
-                hasTime |= elapsedLetter is not null;
-                hasSecond |= elapsedLetter is 's' or 'S';
+                hasTime |= isPart;
+                var position = _result.Length;
                 AddBracket(token);
+                if (IsCondition(token))
+                    condition = _result.ToString(position, _result.Length - position);
             }
             else if (IsSign(token))
             {
@@ -175,7 +179,6 @@ internal sealed class LocalFormatCode
             else if (GetLetter(token[0]) is { } letter)
             {
                 hasTime |= letter is 'h' or 's' or Minute;
-                hasSecond |= letter == 's';
                 if (letter is Month or Minute)
                     AddPart(letter, length);
                 else
@@ -205,7 +208,7 @@ internal sealed class LocalFormatCode
                     // The decimal separator starts a number, so a date after it is not valid.
                     return false;
                 }
-                else if (token[0] == _decimalSeparator && hasSecond && rest.StartsWith('0'))
+                else if (token[0] == _decimalSeparator && hasLetter && rest.StartsWith('0'))
                 {
                     var digits = rest.IndexOfAnyExcept('0');
                     fractionDigits = Math.Max(fractionDigits, digits < 0 ? rest.Length : digits);
@@ -228,7 +231,7 @@ internal sealed class LocalFormatCode
         {
             _parts.RemoveRange(firstPart, _parts.Count - firstPart);
             _result.Length = start;
-            _result.Append(language).Append(isLongDate ? "yyyy" : "h:mm:ss");
+            _result.Append(condition).Append(language).Append(isLongDate ? "yyyy" : "h:mm:ss");
             return true;
         }
 
@@ -273,11 +276,11 @@ internal sealed class LocalFormatCode
     /// </summary>
     private bool IsDatePart(ReadOnlySpan<char> token)
     {
-        if (IsGeneral(token) || IsSign(token))
-            return false;
-
         if (token[0] == '[')
             return GetElapsedLetter(token) is not null;
+
+        if (IsGeneral(token) || IsSign(token))
+            return false;
 
         return GetLetter(token[0]) is not null || token[0] is 'b' or 'B' or 'e' or 'E' or 'g' or 'G' || TextFormat.IsDateLetterA(token, _culture);
     }
@@ -339,11 +342,13 @@ internal sealed class LocalFormatCode
         }
 
         // The number of a condition has the decimal separator of the language, e.g. [>1,5].
-        if (token.Length > 1 && token[1] is '<' or '>' or '=')
+        if (IsCondition(token))
             _result.Append(token).Replace(_decimalSeparator, '.', _result.Length - token.Length, token.Length);
         else
             _result.Append(token);
     }
+
+    private static bool IsCondition(ReadOnlySpan<char> token) => token.Length > 1 && token[1] is '<' or '>' or '=';
 
     private void AddPart(char letter, int length)
     {

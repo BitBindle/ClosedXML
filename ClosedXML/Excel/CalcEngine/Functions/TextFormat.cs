@@ -101,7 +101,8 @@ internal sealed class TextFormat
         if (_showsSystemTime)
             text = text.Replace('\u202F', ' ');
 
-        foreach (var (part, format) in _dateParts)
+        // The section that shows the number does not have each part.
+        foreach (var (part, format) in _dateParts.Where(date => text.Contains(date.Part.Placeholder)))
             text = text.Replace(part.Placeholder.ToString(), FormatDatePart(part, format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
 
         // For the library, a format with only these parts is a text, so it does not add a minus sign.
@@ -345,6 +346,8 @@ internal sealed class TextFormat
                         break;
                     }
 
+                    section.IsAfterPoint = i > 0 && text[i - 1] == '.';
+                    section.IsAfterCalendar = i > 0 && text[i - 1] is 'b' or 'B' && (i == 1 || text[i - 2] is not ('b' or 'B'));
                     hasExponent |= token.Length > 1 && token[0] is 'e' or 'E' && token[1] is '+' or '-';
                     section.Add(token);
                     if (result.Length > 0 && char.ToLowerInvariant(result[^1]) == char.ToLowerInvariant(token[0]))
@@ -558,10 +561,11 @@ internal sealed class TextFormat
         private bool _hasText;
         private bool _hasNumberBeforeDate;
         private bool _hasDate;
+        private bool _hasDatePart;
 
         /// <summary>
-        /// Has the section a part of a date or of a time? A decimal point or a slash before the first part makes the section a number,
-        /// so a date after it is not valid, e.g. in <c>jj/mm</c>.
+        /// Has the section a part of a date or of a time? A decimal point or a slash before the first part makes the section a number.
+        /// A date after it is not valid, e.g. in <c>jj/mm</c>.
         /// </summary>
         internal bool HasDate
         {
@@ -570,6 +574,7 @@ internal sealed class TextFormat
             {
                 _hasNumberBeforeDate |= value && !_hasDate && !HasElapsedTime && (_hasDecimalPoint || _slashes > 0);
                 _hasDate = value;
+                _hasDatePart |= value;
             }
         }
 
@@ -583,6 +588,16 @@ internal sealed class TextFormat
         /// </summary>
         internal bool HasElapsedTime { get; set; }
 
+        /// <summary>
+        /// Is the next token directly after a decimal point?
+        /// </summary>
+        internal bool IsAfterPoint { get; set; }
+
+        /// <summary>
+        /// Is the next token directly after one letter <c>b</c>? <c>B1</c> and <c>B2</c> select a calendar.
+        /// </summary>
+        internal bool IsAfterCalendar { get; set; }
+
         internal readonly bool HasOneSlash => _slashes == 1;
 
         /// <summary>
@@ -591,14 +606,23 @@ internal sealed class TextFormat
         internal readonly bool IsLiteral => !_hasPlaceholder && !_hasText && !HasDate && _slashes == 0;
 
         /// <summary>
-        /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a text has no date and no digit.
+        /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a text has no date and no digit. A date
+        /// has no digit, except the fraction of a second.
         /// </summary>
         internal readonly bool IsValid => !_hasNumberBeforeDate && !(_hasText && (HasDate || _hasDigit)) &&
+            !(_hasDigit && (_hasDatePart || HasElapsedTime)) &&
             (HasDate || HasElapsedTime || (!_hasOtherSlash && !(_hasFraction && _hasDecimalPoint))) && _decimalPlaces <= MaxDecimalPlaces;
 
         internal void Add(ReadOnlySpan<char> token)
         {
-            _hasDigit |= token[0] is '#' or '?' or (>= '0' and <= '9');
+            // The fraction of a second has at most three digits.
+            const int maxSecondDigits = 3;
+            var isDate = HasDate || HasElapsedTime;
+            if (isDate && IsAfterPoint && token[0] == '0')
+                _hasDigit |= token.Length > maxSecondDigits;
+            else if (!IsAfterCalendar || token is not ("1" or "2"))
+                _hasDigit |= token[0] is '#' or '?' or (>= '0' and <= '9');
+
             _hasPlaceholder |= token[0] is '0' or '#' or '?' or '.' || IsGeneral(token);
             switch (token[0])
             {
@@ -613,8 +637,15 @@ internal sealed class TextFormat
                     break;
                 case 'E' or 'e' when token.Length > 1 && token[1] is '+' or '-':
                     break;
-                case 'y' or 'Y' or 'm' or 'M' or 'd' or 'D' or 'h' or 'H' or 's' or 'S' or 'e' or 'E' or 'b' or 'B' or 'a' or 'A':
+                case 'y' or 'Y' or 'm' or 'M' or 'd' or 'D' or 'h' or 'H' or 's' or 'S' or 'e' or 'E' or 'b' or 'B':
                     HasDate = true;
+                    break;
+
+                // AM/PM and A/P are parts of a time. It is not known if Excel refuses a digit beside them, so the digit is valid.
+                case 'a' or 'A':
+                    var hasDatePart = _hasDatePart;
+                    HasDate = true;
+                    _hasDatePart = hasDatePart;
                     break;
             }
         }
