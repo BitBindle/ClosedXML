@@ -391,7 +391,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the formats of the pivot tables of the sheet. Their formulas can also refer to any worksheet.
         /// </summary>
-        private IEnumerable<XLConditionalFormat> GetPivotTableFormats()
+        private protected virtual IEnumerable<XLConditionalFormat> GetPivotTableFormats()
         {
             // Two elements of the pivot tables can use the same format, but a change must apply to a formula only one time.
             return _worksheet.PivotTables

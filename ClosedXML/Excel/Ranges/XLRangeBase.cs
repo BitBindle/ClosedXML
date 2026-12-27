@@ -400,7 +400,10 @@ namespace ClosedXML.Excel
             }
 
             if (clearOptions.HasFlag(XLClearOptions.ConditionalFormats))
+            {
                 Worksheet.ConditionalFormats.Clear(SheetRange);
+                Worksheet.ExtensionRules.Clear(SheetRange);
+            }
 
             if (clearOptions.HasFlag(XLClearOptions.DataValidation))
             {

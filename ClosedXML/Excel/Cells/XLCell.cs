@@ -852,6 +852,7 @@ namespace ClosedXML.Excel
                 if (clearOptions.HasFlag(XLClearOptions.ConditionalFormats))
                 {
                     Worksheet.ConditionalFormats.Clear(Point);
+                    Worksheet.ExtensionRules.Clear(Point);
                 }
 
                 if (clearOptions.HasFlag(XLClearOptions.Comments))

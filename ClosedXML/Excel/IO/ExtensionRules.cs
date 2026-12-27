@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ClosedXML.Extensions;
+using ClosedXML.Utils;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Spreadsheet;
+using OfficeExcel = DocumentFormat.OpenXml.Office.Excel;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
+
+namespace ClosedXML.Excel.IO;
+
+/// <summary>
+/// The load and the save of <see cref="XLExtensionRules"/>.
+/// </summary>
+internal static class ExtensionRules
+{
+    /// <summary>
+    /// Load the areas and the formulas of the rules. The method ignores the extensions of other rules, for example of the data bars.
+    /// </summary>
+    internal static void Load(WorksheetExtensionList extensions, XLWorksheet worksheet)
+    {
+        var otherIds = worksheet.ConditionalFormats.Select<XLConditionalFormat, string>(cf => cf.Id.WrapInBraces()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var rules in extensions.Descendants<X14.ConditionalFormattingRule>().ToLookup(rule => rule.Id?.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            // The save needs the id to find the rule.
+            if (rules.Key is not { } id || otherIds.Contains(id) || rules.Count() > 1)
+                continue;
+
+            // A shift does not change the areas of a pivot table format.
+            var rule = rules.Single();
+            var isExtensionOfOtherRule = rule.Type?.Value == ConditionalFormatValues.DataBar && rule.Priority is null;
+            if (isExtensionOfOtherRule || rule.Parent is X14.ConditionalFormatting { Pivot.Value: true } || GetAreas(rule) is not { Count: > 0 } areas)
+                continue;
+
+            var extensionRule = new XLConditionalFormat(worksheet, areas) { ExtensionRuleId = id };
+            foreach (var formula in GetFormulas(rule))
+                extensionRule.Values.Add(new XLFormula { _value = formula.Text, IsFormula = true });
+
+            worksheet.ExtensionRules.Add(extensionRule);
+            worksheet.ExtensionRules.LoadedIds.Add(id);
+        }
+    }
+
+    /// <summary>
+    /// Write the areas and the formulas to the rules of the file.
+    /// </summary>
+    /// <param name="element">The element with the extension list.</param>
+    /// <param name="worksheet">The sheet with the rules.</param>
+    /// <param name="context">The method adds the changes to it that are necessary for the next save.</param>
+    internal static void Save(Worksheet element, XLWorksheet worksheet, XLWorkbook.SaveContext context)
+    {
+        var extensionRules = worksheet.ExtensionRules;
+        if (extensionRules.LoadedIds.Count == 0)
+            return;
+
+        var rulesById = extensionRules.ToLookup<XLConditionalFormat, string?>(rule => rule.ExtensionRuleId, StringComparer.OrdinalIgnoreCase);
+        var elements = element.Elements<WorksheetExtensionList>()
+            .SelectMany(list => list.Descendants<X14.ConditionalFormattingRule>())
+            .Where(rule => rule.Id?.Value is { } id && extensionRules.LoadedIds.Contains(id))
+            .ToList();
+        foreach (var ruleElement in elements)
+        {
+            var rules = rulesById[ruleElement.Id!.Value].ToList();
+
+            // A shift can split a rule. Each new rule gets a copy of the element with its own id.
+            for (var i = rules.Count - 1; i > 0; --i)
+                AddCopy(ruleElement, rules[i]);
+
+            if (rules.Count > 0)
+                SetAreasAndFormulas(ruleElement, rules[0]);
+            else
+                Remove(ruleElement);
+        }
+
+        void AddCopy(X14.ConditionalFormattingRule ruleElement, XLConditionalFormat rule)
+        {
+            var parent = (X14.ConditionalFormatting)ruleElement.Parent!;
+            var copy = (X14.ConditionalFormattingRule)ruleElement.CloneNode(true);
+            var id = rule.Id.WrapInBraces();
+            copy.Id = id;
+            var newParent = (X14.ConditionalFormatting)parent.CloneNode(false);
+            newParent.Append(copy, new OfficeExcel.ReferenceSequence { Text = string.Empty });
+            parent.InsertAfterSelf(newParent);
+            SetAreasAndFormulas(copy, rule);
+            context.SourceActions.Add(() =>
+            {
+                rule.ExtensionRuleId = id;
+                extensionRules.LoadedIds.Add(id);
+            });
+        }
+
+        void SetAreasAndFormulas(X14.ConditionalFormattingRule ruleElement, XLConditionalFormat rule)
+        {
+            foreach (var (formula, value) in GetFormulas(ruleElement).Zip(rule.Values.OrderBy(value => value.Key).Select(value => value.Value!.Value)))
+            {
+                if (formula.Text != value)
+                    formula.Text = value;
+            }
+
+            if (GetAreas(ruleElement) is { } oldAreas && oldAreas.SequenceEqual(rule.Areas))
+                return;
+
+            // Other rules can have the same parent element, but the areas of all rules do not always change in the same way.
+            var parent = (X14.ConditionalFormatting)ruleElement.Parent!;
+            if (parent.Elements<X14.ConditionalFormattingRule>().Skip(1).Any())
+            {
+                var newParent = (X14.ConditionalFormatting)parent.CloneNode(false);
+                ruleElement.Remove();
+                newParent.Append(ruleElement, new OfficeExcel.ReferenceSequence());
+                parent.InsertAfterSelf(newParent);
+                parent = newParent;
+            }
+
+            parent.GetFirstChild<OfficeExcel.ReferenceSequence>()!.Text = WorksheetPartWriter.GetSequenceOfReferences(worksheet, rule.Areas, relative: true);
+        }
+    }
+
+    /// <summary>
+    /// Remove a rule of the extension list. Other rules can have the same areas, so the parent element can also
+    /// contain them. Remove the parent element only if it has no other rule.
+    /// </summary>
+    internal static void Remove(X14.ConditionalFormattingRule rule)
+    {
+        var parent = rule.Parent;
+        rule.Remove();
+        if (parent?.Elements<X14.ConditionalFormattingRule>().Any() is false)
+            parent.Remove();
+    }
+
+    /// <summary>
+    /// Get the areas of a rule, or null if the text of the areas is not valid.
+    /// </summary>
+    internal static XLAreaList? GetAreas(X14.ConditionalFormattingRule rule)
+    {
+        var areas = new List<Area>();
+        var references = rule.Parent?.GetFirstChild<OfficeExcel.ReferenceSequence>()?.Text ?? string.Empty;
+        foreach (var reference in references.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!Area.TryParse(reference, out var area))
+                return null;
+
+            areas.Add(area);
+        }
+
+        return new XLAreaList(areas);
+    }
+
+    /// <summary>
+    /// Get the formulas of a rule, also the ones of the thresholds of a color scale, a data bar or an icon set.
+    /// </summary>
+    private static IEnumerable<OfficeExcel.Formula> GetFormulas(OpenXmlElement rule) => rule.Descendants<OfficeExcel.Formula>();
+}
