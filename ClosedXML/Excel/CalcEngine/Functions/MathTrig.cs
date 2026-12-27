@@ -1121,8 +1121,16 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var coefScalar in coefficients)
             {
                 ctx.ThrowIfCancelled();
-                if (!coefScalar.TryPickNumberOrBlank(out var coef, out var error))
+
+                // Excel skips a blank cell. The next coefficient uses its power.
+                if (coefScalar.IsBlank)
+                    continue;
+
+                if (!coefScalar.TryPickNumber(out var coef, out var error))
                     return error;
+
+                if (!double.IsFinite(exponent))
+                    return XLError.NumberInvalid;
 
                 // Excel ignores the root of a negative number, also the cube root that POWER has.
                 if (input >= 0 || exponent == Math.Truncate(exponent))
@@ -1372,7 +1380,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the sum without the correction of a last result that is almost zero.
         /// </summary>
-        internal static AnyValue SumExact(CalcContext ctx, Span<AnyValue> args, ITally tally)
+        internal static AnyValue SumWithoutCorrection(CalcContext ctx, Span<AnyValue> args, ITally tally)
         {
             return tally.Tally(ctx, args, new RunningSum()).TryPickT0(out var sum, out var error) ? sum.Total : error;
         }
@@ -1398,7 +1406,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             tally.Add(area, criteria);
 
-            return SumExact(ctx, new[] { sumRange }, tally);
+            return SumWithoutCorrection(ctx, new[] { sumRange }, tally);
         }
 
         private static AnyValue SumIfs(CalcContext ctx, AnyValue sumRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
@@ -1425,7 +1433,7 @@ namespace ClosedXML.Excel.CalcEngine
                 tally.Add(selectionArea, criteria);
             }
 
-            return SumExact(ctx, new[] { sumRange }, tally);
+            return SumWithoutCorrection(ctx, new[] { sumRange }, tally);
         }
 
         /// <summary>
@@ -1481,29 +1489,27 @@ namespace ClosedXML.Excel.CalcEngine
             if (areas.Length < 1)
                 return XLError.IncompatibleValue;
 
-            var width = 0;
-            var height = 0;
-
-            // Check that all arguments have same width and height.
+            var width = areas[0].Width;
+            var height = areas[0].Height;
+            var haveSameSize = true;
             foreach (var area in areas)
             {
-                var areaWidth = area.Width;
-                var areaHeight = area.Height;
+                // An argument with one value can't be blank. Its error has priority over the size of the other arguments.
+                if (area.Width == 1 && area.Height == 1)
+                {
+                    var value = area[0, 0];
+                    if (value.IsBlank)
+                        return XLError.IncompatibleValue;
 
-                // We don't need to do this check for every value later, because scalar
-                // blank value can only happen for 1x1.
-                if (areaWidth == 1 &&
-                    areaHeight == 1 &&
-                    area[0, 0].IsBlank)
-                    return XLError.IncompatibleValue;
+                    if (value.TryPickError(out var valueError))
+                        return valueError;
+                }
 
-                // If this is the first argument, use it as a baseline width and height
-                if (width == 0) width = areaWidth;
-                if (height == 0) height = areaHeight;
-
-                if (width != areaWidth || height != areaHeight)
-                    return XLError.IncompatibleValue;
+                haveSameSize &= area.Width == width && area.Height == height;
             }
+
+            if (!haveSameSize)
+                return TryGetFirstError(ctx, areas, out var itemError) ? itemError : XLError.IncompatibleValue;
 
             // Calculate SumProduct
             var sum = 0.0;
@@ -1517,8 +1523,11 @@ namespace ClosedXML.Excel.CalcEngine
                         ctx.ThrowIfCancelled();
                         var scalar = area[rowIdx, colIdx];
 
-                        if (scalar.TryPickError(out var error))
+                        if (scalar.IsError)
+                        {
+                            TryGetFirstError(ctx, areas, out var error);
                             return error;
+                        }
 
                         if (!scalar.TryPickNumber(out var number))
                             number = 0;
@@ -1531,6 +1540,23 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return sum;
+
+            // Excel reads one argument after the other.
+            static bool TryGetFirstError(CalcContext ctx, Array[] areas, out XLError error)
+            {
+                foreach (var area in areas)
+                {
+                    foreach (var value in area)
+                    {
+                        ctx.ThrowIfCancelled();
+                        if (value.TryPickError(out error))
+                            return true;
+                    }
+                }
+
+                error = default;
+                return false;
+            }
         }
 
         private static AnyValue SumSq(CalcContext ctx, Span<AnyValue> args)
