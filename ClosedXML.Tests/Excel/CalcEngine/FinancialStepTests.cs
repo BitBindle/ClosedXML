@@ -6,12 +6,25 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
 /// Recorded results of Excel for Windows in the repository DnaCalc/dnacalc. A calculation without the steps of Excel gives
-/// different last digits.
+/// different last digits. The results of <see cref="Odd_last_period_accepts_a_coupon_date_in_1900"/> are not recorded.
 /// </summary>
 [TestFixture]
 [Issue("339")]
 public class FinancialStepTests
 {
+    // Excel uses a rate or a type between 0 and 2^-1026 as 0, but the payment functions do not for the type.
+    [TestCase("NPER", 10, 1E-310, -100, 1000)]
+    [TestCase("NPER", 1000000, 3E-312, -1, 1E6)]
+    [TestCase("FV", 1225.0999437136998, 0.05, 24, -100, 1000, 1E-310)]
+    [TestCase("FV", 1447.60993808507, 0.05, 24, -100, 1000, -1E-310)]
+    [TestCase("PV", 1069.796269152049, 0.05, 24, -100, 1000, 1E-310)]
+    [TestCase("PV", 1138.7894781237842, 0.05, 24, -100, 1000, -1E-310)]
+    [TestCase("PMT", -69.01990547874952, 0.05, 24, 1000, 0, 1E-310)]
+    [TestCase("PMT", -69.01990547874952, 0.05, 24, 1000, 0, -1E-310)]
+    [TestCase("NPER", 14.206699082890461, 0.05, -100, 1000, 0, 1E-310)]
+    [TestCase("NPER", 13.253227898138054, 0.05, -100, 1000, 0, -1E-310)]
+    [TestCase("RATE", 0.086278046763886, 24, -100, 1000, 0, 1E-310)]
+    [TestCase("RATE", 0.09823575792976273, 24, -100, 1000, 0, -1E-310)]
     [TestCase("ACCRINT", 39.44444444444445, 43535, 43647, 43824, 0.05, 1000, 4, 4, 1)]
     [TestCase("ACCRINT", 146.7309782608696, 43466, 44197, 44337, 0.0615, 1000, 4, 1, 1)]
     [TestCase("ACCRINT", 24.599999999999998, 43881, 44197, 44026, 0.0615, 1000, 4, 0, 1)]
