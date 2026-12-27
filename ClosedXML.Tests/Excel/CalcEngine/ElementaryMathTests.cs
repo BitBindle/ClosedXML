@@ -90,6 +90,10 @@ public class ElementaryMathTests
     [TestCase("POWER", 1.0000009536747712, 0.9999999999999998, -4294967296.25)]
     [TestCase("POWER", 0.47236655021487317, 0.9999999997671694, 3221225471)]
     [TestCase("POWER", 0d, -10, -573)]
+    [TestCase("POWER", 0d, 0, 32766.5)]
+    [TestCase("POWER", 0d, 0, 1E20)]
+    [TestCase("EXP", 8.218407461554972E+307, 709)]
+    [TestCase("EXP", XLError.NumberInvalid, 710)]
     [TestCase("SIN", 0.9033290432589173, 685.9946666095414)]
     [TestCase("SIN", 0.9999995822540504, 122606121.2492693)]
     [TestCase("COS", -0.011050847372216689, 149.21459997320676)]
@@ -105,6 +109,26 @@ public class ElementaryMathTests
         ws.Cell("A1").InsertData(arguments);
         var cells = Enumerable.Range(1, arguments.Length).Select(row => $"A{row}");
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Evaluate($"{function}({string.Join(",", cells)})"));
+    }
+
+    // DnaCalc has these rules of Excel, but no recorded result for these numbers.
+    [TestCase("POWER(0.1,1E308)", XLError.NumberInvalid)]
+    [TestCase("POWER(0.1,-1E308)", 0d)]
+    [TestCase("POWER(10,1E308)", XLError.NumberInvalid)]
+    [TestCase("ATAN2(1E-200,1E109)", XLError.NumberInvalid)]
+    [TestCase("ATAN2(-1E-200,-1E109)", XLError.NumberInvalid)]
+    [TestCase("EXP(1E300)", XLError.NumberInvalid)]
+    [TestCase("EXP(-1E300)", 0d)]
+    public void Function_accepts_an_intermediate_result_that_is_too_large(string formula, object expected)
+    {
+        Assert.AreEqual(XLCellValue.FromObject(expected), XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [TestCase(-1E-20)]
+    [TestCase(-800)]
+    public void Result_is_not_a_negative_zero(double number)
+    {
+        Assert.AreEqual(0, BitConverter.DoubleToInt64Bits(number > -1 ? ElementaryMath.Asinh(number) : (double)XLWorkbook.EvaluateExpr($"CSCH({number})")));
     }
 
     [Test]
