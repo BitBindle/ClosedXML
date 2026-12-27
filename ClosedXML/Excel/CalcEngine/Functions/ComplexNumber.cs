@@ -336,7 +336,7 @@ internal readonly struct ComplexNumber
     }
 
     /// <summary>
-    /// Divide by a complex number. The result is <c>null</c> for a divisor that is zero.
+    /// Divide by a complex number. The result is <c>null</c> for a divisor that is zero or too large.
     /// </summary>
     internal ComplexNumber? Divide(ComplexNumber divisor, char? suffix)
     {
