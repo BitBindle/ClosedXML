@@ -12,6 +12,11 @@ namespace ClosedXML.Excel;
 /// </summary>
 internal sealed class XLAreaShift
 {
+    /// <summary>
+    /// The maximum number of rows or columns that a delete splits one by one, for one corner of a reference.
+    /// </summary>
+    private const int MaxSingleLines = 100;
+
     private readonly XLWorksheet _changedSheet;
     private readonly CopyVisitor _refMod;
     private readonly Func<XLAreaList, XLAreaList> _shiftAreas;
@@ -163,15 +168,43 @@ internal sealed class XLAreaShift
         var shiftedRules = new List<TRule>(rules.Count);
         foreach (var rule in rules)
         {
-            foreach (var (splitRule, firstCell) in ruleSheet == _changedSheet ? Split(rule) : [(rule, null)])
+            // A delete keeps the size of an area of full columns or rows. Without this step, a part of such an area gets smaller.
+            var fullAreas = InsertedArea is null ? rule.Areas.Where(area => GetSize(area) == GetSize(_band)).ToList() : [];
+            var splitRules = ruleSheet == _changedSheet ? Split(rule) : [(rule, null)];
+            foreach (var (splitRule, firstCell) in splitRules)
             {
-                if (TryShift(ruleSheet, splitRule, firstCell))
-                    shiftedRules.Add((TRule)splitRule);
+                if (!TryShift(ruleSheet, splitRule, firstCell))
+                    continue;
+
+                if (splitRules.Count > 1 && fullAreas.Count > 0)
+                    splitRule.SetAreas(new XLAreaList(splitRule.Areas.Select(area => ExtendToSheetEdge(area, fullAreas)).ToList()));
+
+                shiftedRules.Add((TRule)splitRule);
             }
         }
 
         rules.Clear();
         rules.AddRange(shiftedRules);
+    }
+
+    /// <summary>
+    /// Get the number of rows of an area if the shift moves rows, and the number of columns if the shift moves columns.
+    /// </summary>
+    private int GetSize(Area area) => _movesRows ? area.Height : area.Width;
+
+    /// <summary>
+    /// Extend a part of a full column or a full row to the edge of the sheet, if a delete moved it away from the edge.
+    /// </summary>
+    private Area ExtendToSheetEdge(Area part, List<Area> fullAreas)
+    {
+        var size = GetSize(_changedArea);
+        var isAtEdge = _movesRows
+            ? part.BottomRow == XLHelper.MaxRowNumber - size
+            : part.RightColumn == XLHelper.MaxColumnNumber - size;
+        if (!isAtEdge || !fullAreas.Exists(area => area.Intersect(part) == part))
+            return part;
+
+        return _movesRows ? part.ExtendBelow(size) : part.ExtendRight(size);
     }
 
     /// <summary>
@@ -221,82 +254,34 @@ internal sealed class XLAreaShift
 
         void AddPart(int areaIndex, Area part)
         {
-            // The formula of the first row can use the row above it. If the shift moves only one of the two rows, only the
-            // formula of that row is different. This is no reason for a split if at least the same number of cells has the
-            // formula of a different part. For one row, the next row shows if the other rows would have this formula.
-            var longPart = GetLongPart(part);
-            var pieces = GetPieces(longPart, rowBreaks, columnBreaks)
-                .Select(piece => (Area: piece, References: GetShiftedReferences(references, piece)))
-                .ToList();
-            var mainGroup = pieces
-                .Where(piece => piece.References is not null)
-                .GroupBy(piece => FindGroup(piece.References!), piece => piece.Area.CellCount)
-                .Where(group => group.Key >= 0)
-                .Select(group => (Index: group.Key, CellCount: group.Sum()))
-                .DefaultIfEmpty((Index: -1, CellCount: 0))
-                .MaxBy(group => group.CellCount);
-            var freeCellCount = mainGroup.CellCount;
-
-            // The next row is not in the rule. So the rule must already have the same number of cells with this formula.
-            if (longPart != part && mainGroup.Index >= 0)
-                freeCellCount = Math.Min(freeCellCount, groups[mainGroup.Index].Parts.Sum(static x => x.Part.CellCount));
-
-            var referencesInMainGroup = new List<ReferenceArea?[]>();
-
             Area? removedPiece = null;
             var previousGroup = -1;
-            foreach (var (longPiece, shiftedReferences) in pieces)
+            foreach (var cells in GetPieces(part, rowBreaks, columnBreaks))
             {
-                if (longPiece.Intersect(part) is not { } piece)
-                    continue;
-
                 // The shift can remove all cells of a piece. The piece stays with the cells beside it, so their area stays complete.
-                if (shiftedReferences is null)
+                if (GetShiftedReferences(references, cells) is not { } shiftedReferences)
                 {
                     if (previousGroup >= 0)
-                        groups[previousGroup].Parts.Add((areaIndex, piece));
+                        groups[previousGroup].Parts.Add((areaIndex, cells));
                     else
-                        removedPiece = removedPiece?.Range(piece) ?? piece;
+                        removedPiece = removedPiece?.Range(cells) ?? cells;
 
                     continue;
                 }
 
-                if (removedPiece is { } removed && CanJoin(removed, piece))
-                    piece = removed.Range(piece);
-
+                var piece = removedPiece is { } removed && CanJoin(removed, cells) ? removed.Range(cells) : cells;
                 removedPiece = null;
-                var group = FindGroup(shiftedReferences);
-                if (group == -1 && CanUseMainGroup(shiftedReferences))
-                    group = mainGroup.Index;
-
+                var group = groups.FindIndex(group => group.References.SequenceEqual(shiftedReferences));
                 if (group == -1)
                 {
                     group = groups.Count;
-                    groups.Add((shiftedReferences, longPiece.FirstPoint, []));
+                    groups.Add((shiftedReferences, cells.FirstPoint, []));
                 }
 
                 groups[group].Parts.Add((areaIndex, piece));
                 previousGroup = group;
             }
-
-            bool CanUseMainGroup(ReferenceArea?[] shiftedReferences)
-            {
-                if (referencesInMainGroup.Exists(shiftedReferences.SequenceEqual))
-                    return true;
-
-                var cellCount = pieces
-                    .Where(piece => piece.References is not null && piece.References.SequenceEqual(shiftedReferences))
-                    .Sum(piece => piece.Area.CellCount);
-                if (cellCount > freeCellCount)
-                    return false;
-
-                freeCellCount -= cellCount;
-                referencesInMainGroup.Add(shiftedReferences);
-                return true;
-            }
         }
-
-        int FindGroup(ReferenceArea?[] shiftedReferences) => groups.FindIndex(group => group.References.SequenceEqual(shiftedReferences));
     }
 
     /// <summary>
@@ -304,8 +289,9 @@ internal sealed class XLAreaShift
     /// reason is that the shift changes a corner of a reference in a different way.
     /// </summary>
     /// <remarks>
-    /// A delete can remove one end of a range, for example of <c>SUM(A1:A9)</c>. If it removes many rows, each row of the rule needs
-    /// a different formula. All these rows use the formula of the first one, because a rule for each row makes the sheet slow.
+    /// A delete can remove one end of a range, for example of <c>SUM(A1:A9)</c>. Then each row of the rule can need a different formula.
+    /// If there are more than <see cref="MaxSingleLines"/> such rows, they use the formula of the first one. A large number of rules
+    /// makes the sheet slow.
     /// </remarks>
     private (List<int> Rows, List<int> Columns) GetBreaks(List<RelativeReference> references)
     {
@@ -317,6 +303,13 @@ internal sealed class XLAreaShift
         var columns = new SortedSet<int> { changed.LeftColumn, changed.RightColumn + 1 };
         foreach (var (reference, _) in references)
         {
+            if (InsertedArea is null)
+            {
+                var (first, second) = (reference.First, reference.Second);
+                AddSingleLines(rows, first.RowType, first.RowValue, second.RowType, second.RowValue, changed.TopRow, changed.BottomRow, XLHelper.MaxRowNumber);
+                AddSingleLines(columns, first.ColumnType, first.ColumnValue, second.ColumnType, second.ColumnValue, changed.LeftColumn, changed.RightColumn, XLHelper.MaxColumnNumber);
+            }
+
             foreach (var corner in new[] { reference.First, reference.Second })
             {
                 if (corner.RowType == ReferenceAxisType.Relative)
@@ -328,6 +321,28 @@ internal sealed class XLAreaShift
         }
 
         return (rows.ToList(), columns.ToList());
+
+        // Add each line of the rule for which the delete removes only one of the two corners.
+        static void AddSingleLines(SortedSet<int> breaks, ReferenceAxisType firstType, int first, ReferenceAxisType secondType, int second, int firstDeleted, int lastDeleted, int maxPosition)
+        {
+            var areBothRelative = firstType == ReferenceAxisType.Relative && secondType == ReferenceAxisType.Relative;
+            var size = lastDeleted - firstDeleted + 1;
+            var count = areBothRelative ? Math.Min(size, Math.Abs(second - first)) : size;
+            if (count > MaxSingleLines)
+                return;
+
+            if (areBothRelative && first > second)
+                (first, second) = (second, first);
+
+            for (var i = 0; i < count; ++i)
+            {
+                if (firstType == ReferenceAxisType.Relative)
+                    breaks.Add(GetPosition(lastDeleted - i - first, maxPosition));
+
+                if (secondType == ReferenceAxisType.Relative)
+                    breaks.Add(GetPosition(firstDeleted + i - second, maxPosition));
+            }
+        }
 
         static int GetPosition(int position, int maxPosition)
         {
@@ -430,20 +445,6 @@ internal sealed class XLAreaShift
     /// Do the two parts have the shape of one area?
     /// </summary>
     private static bool CanJoin(Area first, Area second) => first.Range(second).CellCount == first.CellCount + second.CellCount;
-
-    /// <summary>
-    /// Get a part that has only one row or column and moves, together with the next one. Other parts stay the same.
-    /// </summary>
-    private Area GetLongPart(Area part)
-    {
-        if (!part.Intersects(_movedArea))
-            return part;
-
-        if (_movesRows)
-            return part.Height == 1 ? part.ExtendBelow(1) : part;
-
-        return part.Width == 1 ? part.ExtendRight(1) : part;
-    }
 
     /// <summary>
     /// Get the references that the formulas of a part of a rule need after the shift. They are A1 references for the first cell
