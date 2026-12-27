@@ -8,8 +8,8 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// A visitor that adjusts the references in the formula of a defined name when cells are inserted or deleted.
 /// </summary>
 /// <remarks>
-/// A row or a column without <c>$</c> is a distance to the cell that uses the name, so only the ones with <c>$</c> move. If the
-/// inserted or deleted area is not a complete row or column, a reference moves only if all its rows and columns have <c>$</c>.
+/// A row or a column without <c>$</c> is a distance to the cell that uses the name, so only the ones with <c>$</c> move. A part of
+/// a row or column moves a reference only if all its rows and columns have <c>$</c>.
 /// </remarks>
 internal class NameShiftRefModVisitor : ColumnKeepingVisitor
 {
