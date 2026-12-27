@@ -298,7 +298,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return 0;
 
                 if (x == 0)
-                    return -RegisterMath.ExpMinusOne(RegisterMath.Multiply(n, Math.Log(q)));
+                    return -RegisterMath.ExpMinusOne(RegisterMath.Multiply(n, ElementaryMath.Log(q)));
 
                 return x == n - 1
                     ? WholeShapeBeta.GetTails(1, n, q, RegisterMath.Subtract(1, q)).Upper
@@ -565,7 +565,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.NumberInvalid;
 
             // Excel stores the sum and the difference before the division, so a very small number gives 0.
-            return 0.5 * Math.Log(RegisterMath.Divide(RegisterMath.Add(1, x), RegisterMath.Subtract(1, x)));
+            return 0.5 * ElementaryMath.Log(RegisterMath.Divide(RegisterMath.Add(1, x), RegisterMath.Subtract(1, x)));
         }
 
         private static ScalarValue FisherInv(CalcContext ctx, double y)
@@ -1107,15 +1107,15 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var n = Math.Truncate(number);
             var k = Math.Truncate(numberChosen);
-            if (n is <= 0 or >= int.MaxValue || k < 0 || n < k)
+            if (number < 0 || numberChosen < 0 || n >= int.MaxValue || n < k)
                 return XLError.NumberInvalid;
 
-            // The product is infinite before the end of a long loop.
+            // Excel multiplies from the smallest factor to the largest one. The product is infinite before the end of a long loop.
             var result = 1d;
-            for (var i = 0; i < k && double.IsFinite(result); ++i)
-                result *= n - i;
+            for (var factor = n - k + 1; factor <= n && double.IsFinite(result); factor++)
+                result = RegisterMath.Multiply(result, factor);
 
-            return result;
+            return double.IsFinite(result) ? result : XLError.NumberInvalid;
         }
 
         private static ScalarValue PermutationA(CalcContext ctx, double number, double numberChosen)
@@ -1123,10 +1123,11 @@ namespace ClosedXML.Excel.CalcEngine
             var n = Math.Truncate(number);
             var k = Math.Truncate(numberChosen);
             // The documentation has an error for the number 0, but Excel returns 0.
-            if (n is < 0 or >= int.MaxValue || k < 0)
+            if (number < 0 || n >= int.MaxValue || k is < 0 or >= int.MaxValue)
                 return XLError.NumberInvalid;
 
-            return Math.Pow(n, k);
+            var result = n == 10 ? XLMath.PowOfTen((int)k) : XLMath.PowBySquares(n, (uint)k);
+            return double.IsFinite(result) ? result : XLError.NumberInvalid;
         }
 
         private static ScalarValue Poisson(CalcContext ctx, double x, double mean, bool cumulative)
@@ -1891,7 +1892,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             public LogSumState Tally(double number)
             {
-                var logSum = LogSum + Math.Log(number);
+                var logSum = LogSum + ElementaryMath.Log(number);
                 return new(logSum, Count + 1);
             }
         }

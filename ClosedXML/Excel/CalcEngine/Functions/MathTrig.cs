@@ -90,7 +90,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("ISO.CEILING", 1, 2, AdaptLastOptional(static (CalcContext _, double number, double significance) => CeilingMath(number, significance, 0), 1), FunctionFlags.Scalar);
             ce.RegisterFunction("LCM", 1, 255, WithoutLaterOmitted(Adapt(Lcm)), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.All);
             ce.RegisterFunction("LN", 1, 1, Adapt(Ln), FunctionFlags.Scalar);
-            ce.RegisterFunction("LOG", 1, 2, AdaptLastOptional(Log, 10), FunctionFlags.Scalar);
+            ce.RegisterFunction("LOG", 1, 2, LogWithOptionalBase(Adapt(Log10), Adapt(Log)), FunctionFlags.Scalar);
             ce.RegisterFunction("LOG10", 1, 1, Adapt(Log10), FunctionFlags.Scalar);
             ce.RegisterFunction("MDETERM", 1, 1, Adapt(MDeterm), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All);
             ce.RegisterFunction("MINVERSE", 1, 1, Adapt(MInverse), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All);
@@ -178,6 +178,16 @@ namespace ClosedXML.Excel.CalcEngine
             return radians / Math.PI * 200.0;
         }
 
+        /// <summary>
+        /// Get the result of a function that can be too large for a number.
+        /// </summary>
+        private static ScalarValue ToFinite(double number) => double.IsFinite(number) ? number : XLError.NumberInvalid;
+
+        /// <summary>
+        /// Get a reciprocal. It is 0 for a number that is infinite or nearly infinite.
+        /// </summary>
+        private static double GetReciprocal(double number) => XLMath.ToZeroIfSubnormal(RegisterMath.Divide(1, number));
+
         private static ScalarValue Abs(double number)
         {
             return Math.Abs(number);
@@ -188,7 +198,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(number) > 1)
                 return XLError.NumberInvalid;
 
-            return Math.Acos(number);
+            return ElementaryMath.Acos(number);
         }
 
         private static ScalarValue Acosh(double number)
@@ -196,33 +206,20 @@ namespace ClosedXML.Excel.CalcEngine
             if (number < 1)
                 return XLError.NumberInvalid;
 
-            return XLMath.ACosh(number);
+            return ToFinite(ElementaryMath.Acosh(number));
         }
 
         private static ScalarValue Acot(double angle)
         {
-            if (angle == 0)
-                return Math.PI / 2;
-
-            var acot = Math.Atan(1.0 / angle);
-
-            // Acot in Excel calculates the modulus of the function above.
-            // as the % operator is not the modulus, but the remainder, we have to calculate the modulus by hand:
-            while (acot < 0)
-                acot += Math.PI;
-
-            return acot;
+            return ElementaryMath.Acot(angle);
         }
 
         private static ScalarValue Acoth(double angle)
         {
-            if (Math.Abs(angle) < 1)
+            if (Math.Abs(angle) <= 1)
                 return XLError.NumberInvalid;
 
-            // The quotient loses the digits of a large number.
-            return Math.Abs(1 / angle) < XLMath.MaxSeriesATanh
-                ? XLMath.ATanh(1 / angle)
-                : 0.5 * Math.Log((angle + 1) / (angle - 1));
+            return ElementaryMath.Acoth(angle);
         }
 
         private static ScalarValue Arabic(CalcContext ctx, string input)
@@ -272,17 +269,17 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(number) > 1)
                 return XLError.NumberInvalid;
 
-            return Math.Asin(number);
+            return XLMath.ToZeroIfSubnormal(ElementaryMath.Asin(number));
         }
 
         private static ScalarValue Asinh(double number)
         {
-            return XLMath.Asinh(number);
+            return ToFinite(ElementaryMath.Asinh(number));
         }
 
         private static ScalarValue Atan(double number)
         {
-            return Math.Atan(number);
+            return ElementaryMath.Atan(number);
         }
 
         private static ScalarValue Atan2(CalcContext ctx, double x, double y)
@@ -290,7 +287,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (x == 0 && y == 0)
                 return XLError.DivisionByZero;
 
-            return Math.Atan2(y, x);
+            return ToFinite(ElementaryMath.Atan2(y, x));
         }
 
         private static ScalarValue Atanh(double number)
@@ -298,7 +295,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (Math.Abs(number) >= 1)
                 return XLError.NumberInvalid;
 
-            return XLMath.ATanh(number);
+            return ElementaryMath.Atanh(number);
         }
 
         private static ScalarValue Base(CalcContext ctx, double number, double radix, double minLength)
@@ -359,32 +356,26 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Combin(CalcContext ctx, double number, double numberChosen)
         {
-            var combinationsResult = XLMath.CombinChecked(ctx, number, numberChosen);
-            if (!combinationsResult.TryPickT0(out var combinations, out var error))
-                return error;
+            if (number < 0 || numberChosen < 0)
+                return XLError.NumberInvalid;
 
-            return combinations;
+            var n = Math.Truncate(number);
+            var k = Math.Truncate(numberChosen);
+            return n >= int.MaxValue || k > n ? XLError.NumberInvalid : ToFinite(XLMath.Combin(ctx, n, k));
         }
 
         private static ScalarValue CombinA(CalcContext ctx, double number, double chosen)
         {
-            number = Math.Truncate(number); // casting truncates towards 0 as specified
-            chosen = Math.Truncate(chosen);
+            var n = Math.Truncate(number);
+            var k = Math.Truncate(chosen);
+            if (n == 0 && k == 0)
+                return 1;
 
-            if (number < 0)
+            if (n < 0 || chosen < 0)
                 return XLError.NumberInvalid;
 
-            if (chosen < 0)
-                return XLError.NumberInvalid;
-
-            var n = number + chosen - 1;
-            if (n >= int.MaxValue || (number == 0 && chosen > 0))
-                return XLError.NumberInvalid;
-
-            var k = number - 1;
-            return chosen == 0 || k == 0
-                ? 1
-                : XLMath.Combin(ctx, n, k);
+            var total = n + k - 1;
+            return total >= int.MaxValue || k > total ? XLError.NumberInvalid : ToFinite(XLMath.Combin(ctx, total, k));
         }
 
         private static ScalarValue Cos(double number)
@@ -397,11 +388,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Cosh(double number)
         {
-            var cosh = Math.Cosh(number);
-            if (double.IsInfinity(cosh))
-                return XLError.NumberInvalid;
-
-            return cosh;
+            return ToFinite(ElementaryMath.Cosh(number));
         }
 
         private static ScalarValue Cot(double angle)
@@ -418,10 +405,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Coth(double angle)
         {
-            if (angle == 0)
+            var tanh = ElementaryMath.Tanh(angle);
+            if (tanh == 0)
                 return XLError.DivisionByZero;
 
-            return 1 / Math.Tanh(angle);
+            // The reciprocal of a very small number is infinite, and Excel then gives 1.
+            var coth = RegisterMath.Divide(1, tanh);
+            return double.IsFinite(coth) ? coth : Math.Sign(angle);
         }
 
         private static ScalarValue Csc(double angle)
@@ -437,10 +427,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Csch(double angle)
         {
-            if (angle == 0)
+            var sinh = ElementaryMath.Sinh(angle);
+            if (sinh == 0)
                 return XLError.DivisionByZero;
 
-            return 1 / Math.Sinh(angle);
+            return GetReciprocal(sinh);
         }
 
         private static ScalarValue Decimal(CalcContext ctx, string text, double radix)
@@ -498,11 +489,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Exp(double number)
         {
-            var exp = Math.Exp(number);
-            if (double.IsInfinity(exp))
-                return XLError.NumberInvalid;
-
-            return exp;
+            return ToFinite(RegisterMath.Exp(number));
         }
 
         private static ScalarValue Fact(double n)
@@ -516,24 +503,15 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue FactDouble(double n)
         {
-            var num = Math.Floor(n);
-            if (num < -1)
+            if (n < -1)
                 return XLError.NumberInvalid;
 
-            var fact = 1.0;
+            // Excel multiplies from the largest number to the smallest one. A different order changes the last digit.
+            var result = 1d;
+            for (var i = Math.Truncate(n); i > 1 && double.IsFinite(result); i -= 2)
+                result *= i;
 
-            if (num > 1)
-            {
-                var start = XLMath.IsEven(num) ? 2 : 1;
-                for (var i = start; i <= num; i += 2)
-                {
-                    fact *= i;
-                    if (double.IsInfinity(fact))
-                        return XLError.NumberInvalid;
-                }
-            }
-
-            return fact;
+            return ToFinite(result);
         }
 
         /// <summary>
@@ -722,7 +700,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (x <= 0)
                 return XLError.NumberInvalid;
 
-            return Math.Log(x);
+            return ElementaryMath.Log(x);
         }
 
         private static ScalarValue Log(CalcContext ctx, double x, double @base)
@@ -730,17 +708,19 @@ namespace ClosedXML.Excel.CalcEngine
             if (x <= 0 || @base <= 0)
                 return XLError.NumberInvalid;
 
-            if (Math.Abs(@base - 1.0) < XLHelper.Epsilon)
+            if (@base == 1)
                 return XLError.DivisionByZero;
 
-            // The quotient of two logarithms has a rounding error, e.g. it is 2.9999999999999996 for LOG(1000) and
-            // 4.999999999999999 for LOG(243,3).
-            return @base switch
-            {
-                10 => Math.Log10(x),
-                2 => Math.Log2(x),
-                _ => XLMath.SnapToInteger(Math.Log(x, @base)),
-            };
+            // Excel does not correct the quotient, so LOG(1000,10) is 2.9999999999999996. The sum changes a negative zero.
+            return RegisterMath.Divide(ElementaryMath.Log(x), ElementaryMath.Log(@base)) + 0.0;
+        }
+
+        /// <summary>
+        /// Excel uses the function <c>LOG10</c> if there is no base. The result for the base 10 can have a different last digit.
+        /// </summary>
+        private static CalcEngineFunction LogWithOptionalBase(CalcEngineFunction log10, CalcEngineFunction log)
+        {
+            return (ctx, args) => args.Length == 1 ? log10(ctx, args) : log(ctx, args);
         }
 
         private static ScalarValue Log10(double x)
@@ -748,7 +728,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (x <= 0)
                 return XLError.NumberInvalid;
 
-            return Math.Log10(x);
+            return ElementaryMath.Log10(x);
         }
 
         private static AnyValue MDeterm(CalcContext ctx, AnyValue value)
@@ -850,9 +830,12 @@ namespace ClosedXML.Excel.CalcEngine
             // The quotient of two decimal numbers has a small error, e.g. 0.145/0.01 is 14.499999999999998. The largest
             // difference to a half that Excel still rounds up is between 90 and 91 parts of 2^54.
             const double maxDifference = 5e-15;
-            var quotient = number / multiple;
+            var quotient = RegisterMath.Divide(number, multiple);
             var lower = Math.Floor(quotient);
-            return (0.5 - (quotient - lower) <= maxDifference ? lower + 1 : lower) * multiple;
+            var count = 0.5 - (quotient - lower) <= maxDifference ? lower + 1 : lower;
+
+            // The sum changes a negative zero to zero. The product is not a number if the quotient is infinite.
+            return ToFinite(RegisterMath.Multiply(count, multiple) + 0.0);
         }
 
         private static AnyValue MUnit(CalcContext ctx, Span<AnyValue> args)
@@ -869,9 +852,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Multinomial(CalcContext ctx, List<IEnumerable<ScalarValue>> numberCollections)
         {
-            var numbersSum = 0.0;
-            var denominator = 1.0;
-            var multinomial = 1.0;
+            // Excel has no factorial of a larger number.
+            const double maxSum = 170;
+            var numbers = new List<double>();
+            var sum = 0.0;
             foreach (var numberCollection in numberCollections)
             {
                 foreach (var scalar in numberCollection)
@@ -883,29 +867,27 @@ namespace ClosedXML.Excel.CalcEngine
                     if (!scalar.ToNumber(ctx).TryPickT0(out var number, out var error))
                         return error;
 
-                    if (number < 0)
-                        return XLError.NumberInvalid;
-
-                    number = Math.Truncate(number);
-                    numbersSum += number;
-                    denominator *= XLMath.Factorial(number);
-
-                    // The result is also a product of combinations, e.g. (a+b+c)!/(a!*b!*c!) = C(a+b,b)*C(a+b+c,c).
-                    if (!double.IsInfinity(multinomial))
-                        multinomial *= XLMath.Combin(ctx, numbersSum, number);
+                    // The error of a later argument has priority over the size of the numbers.
+                    numbers.Add(number < 0 ? double.PositiveInfinity : Math.Truncate(number));
+                    sum += numbers[^1];
                 }
             }
 
-            // The limit of COMBIN also applies here.
-            if (numbersSum >= int.MaxValue)
+            if (sum > maxSum)
                 return XLError.NumberInvalid;
 
-            // The factorial of the sum has more digits, but it overflows for a large sum.
-            var numerator = XLMath.Factorial(numbersSum);
-            if (!double.IsInfinity(numerator))
-                return numerator / denominator;
+            // Excel adds the logarithms of the factors, so MULTINOMIAL(2,3) is 9.999999999999998.
+            var logarithm = 0.0;
+            for (var i = 2; i <= sum; i++)
+                logarithm += ElementaryMath.Log10(i);
 
-            return double.IsFinite(multinomial) ? multinomial : XLError.NumberInvalid;
+            for (var item = numbers.Count - 1; item >= 0; item--)
+            {
+                for (var i = 2; i <= numbers[item]; i++)
+                    logarithm -= ElementaryMath.Log10(i);
+            }
+
+            return XLMath.Pow(10, logarithm).Match<ScalarValue>(static power => power, static error => error);
         }
 
         private static ScalarValue Odd(double number)
@@ -1085,7 +1067,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sech(double angle)
         {
-            return 1.0 / Math.Cosh(angle);
+            return GetReciprocal(ElementaryMath.Cosh(angle));
         }
 
         private static ScalarValue SeriesSum(CalcContext ctx, double input, double initial, double step, Array coefficients)
@@ -1131,11 +1113,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Sinh(double number)
         {
-            var sinh = Math.Sinh(number);
-            if (double.IsInfinity(sinh))
-                return XLError.NumberInvalid;
-
-            return sinh;
+            return ToFinite(ElementaryMath.Sinh(number));
         }
 
         private static ScalarValue Sqrt(double number)
@@ -1143,7 +1121,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (number < 0)
                 return XLError.NumberInvalid;
 
-            return Math.Sqrt(number);
+            return RegisterMath.Sqrt(number);
         }
 
         private static ScalarValue SqrtPi(double number)
@@ -1151,7 +1129,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (number < 0)
                 return XLError.NumberInvalid;
 
-            return Math.Sqrt(Math.PI * number);
+            return ToFinite(RegisterMath.Sqrt(XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(number, Math.PI))));
         }
 
         private static AnyValue Subtotal(CalcContext ctx, double number, AnyValue[] fnArgs)
@@ -1507,7 +1485,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Tanh(double number)
         {
-            return Math.Tanh(number);
+            return ElementaryMath.Tanh(number);
         }
 
         private static ScalarValue Trunc(CalcContext ctx, double number, double digits)

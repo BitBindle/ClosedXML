@@ -125,7 +125,7 @@ internal static class RegisterMath
             return Multiply(x, Subtract(1, x / 2));
 
         if (size >= maxSeries)
-            return Math.Log(Add(1, x));
+            return ElementaryMath.Log(Add(1, x));
 
         // ln(1+x) is 2*atanh(x/(2+x)).
         var ratio = Divide(x, Add(2, x));
@@ -162,7 +162,7 @@ internal static class RegisterMath
 
         var exponential = Exp(x);
         var difference = Subtract(exponential, 1);
-        return Math.Abs(x) < 1 ? Divide(Multiply(difference, x), Math.Log(exponential)) : difference;
+        return Math.Abs(x) < 1 ? Divide(Multiply(difference, x), ElementaryMath.Log(exponential)) : difference;
     }
 
     /// <summary>
@@ -191,6 +191,11 @@ internal static class RegisterMath
         error = Math.Abs(x) >= Math.Abs(y) ? x - difference - y : -y - difference + x;
         return difference;
     }
+
+    /// <summary>
+    /// Round the sum of two numbers to 64 bits and then to 53 bits.
+    /// </summary>
+    internal static double Round(NumberPair value) => RoundAgain(value.High, value.Low);
 
     /// <summary>
     /// Get the result of the two roundings.

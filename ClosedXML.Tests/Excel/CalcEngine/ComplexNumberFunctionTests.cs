@@ -239,7 +239,7 @@ public class ComplexNumberFunctionTests
     [TestCase("SUM(TRANSPOSE(Few!A1:XFD1048576))", 2)]
     [TestCase("AVERAGEA(TRANSPOSE(Few!A1:XFD1048576))", 1)]
     [TestCase("TEXTJOIN(\",\",TRUE,TRANSPOSE(Few!A1:XFD1048576))", "2,2i")]
-    [TestCase("MULTINOMIAL(TRANSPOSE(Few!A1:XFD1),3)", 10)]
+    [TestCase("MULTINOMIAL(TRANSPOSE(Few!A1:XFD1),3)", 9.999999999999998)]
     [TestCase("AREAS(Data!A1:XFD1048576)", 1)]
     [TestCase("CELL(\"address\",Data!A1:XFD1048576)", "Data!$A$1")]
     public void Full_sheet_can_be_argument(string formula, object expected)

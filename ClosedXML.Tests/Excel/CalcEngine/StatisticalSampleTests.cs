@@ -153,7 +153,6 @@ public class StatisticalSampleTests
     [TestCase("PERCENTRANK({1,2,3},\"x\")", XLError.IncompatibleValue)]
     [TestCase("PERCENTRANK({1,2,3},2,\"x\")", XLError.IncompatibleValue)]
     [TestCase("PERCENTRANK.EXC({1,#N/A,3},2)", XLError.NoValueAvailable)]
-    [TestCase("PERMUT(0,0)", XLError.NumberInvalid)]
     [TestCase("PERMUT(3,-1)", XLError.NumberInvalid)]
     [TestCase("PERMUT(3,4)", XLError.NumberInvalid)]
     [TestCase("PERMUT(1E300,1E299)", XLError.NumberInvalid)]

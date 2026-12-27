@@ -80,7 +80,7 @@ internal static class WholeShapeBeta
     private static (double Lower, double Upper) GetTailsOfPower(double a, double x)
     {
         const double maxPower = 0.9;
-        var exponent = RegisterMath.Multiply(a, Math.Log(x));
+        var exponent = RegisterMath.Multiply(a, ElementaryMath.Log(x));
         if (double.IsInfinity(exponent))
             return (double.NaN, double.NaN);
 
@@ -106,7 +106,7 @@ internal static class WholeShapeBeta
             return (lower, RegisterMath.GetComplement(lower));
         }
 
-        var exponent = RegisterMath.Multiply(b, Math.Log(RegisterMath.Subtract(1, x)));
+        var exponent = RegisterMath.Multiply(b, ElementaryMath.Log(RegisterMath.Subtract(1, x)));
         if (double.IsInfinity(exponent))
             return (double.NaN, double.NaN);
 
@@ -139,7 +139,7 @@ internal static class WholeShapeBeta
     private static double GetPowerSeries(double a, double b, double x)
     {
         var sum = GetPowerSum(a, b, x);
-        var power = RegisterMath.Multiply(a, Math.Log(x));
+        var power = RegisterMath.Multiply(a, ElementaryMath.Log(x));
         var exponent = RegisterMath.Subtract(power, GetLogBeta(a, b), out var error);
         var scaled = RegisterMath.Multiply(RegisterMath.Exp(exponent), sum);
         return double.IsSubnormal(scaled) ? 0 : RegisterMath.Multiply(scaled, RegisterMath.Exp(error));
@@ -170,7 +170,7 @@ internal static class WholeShapeBeta
         var (small, large) = a <= b ? (a, b) : (b, a);
         var sum = RegisterMath.Add(small, large);
         if (small == 1)
-            return -Math.Log(large);
+            return -ElementaryMath.Log(large);
 
         if (large <= maxSmallShape)
         {
@@ -186,13 +186,13 @@ internal static class WholeShapeBeta
             var result = RegisterMath.Add(SpecialFunctions.LogGamma(small), stirlingDifference);
             result = RegisterMath.Add(result, logRatio / 2);
             result = RegisterMath.Add(result, small);
-            result = RegisterMath.Subtract(result, RegisterMath.Multiply(small, Math.Log(sum)));
+            result = RegisterMath.Subtract(result, RegisterMath.Multiply(small, ElementaryMath.Log(sum)));
             return RegisterMath.Subtract(result, RegisterMath.Multiply(large, logRatio));
         }
 
         var smallPart = RegisterMath.Multiply(small, RegisterMath.LogOnePlus(RegisterMath.Divide(large, small)));
         var largePart = RegisterMath.Multiply(large, logRatio);
-        var root = Math.Log(RegisterMath.Divide(sum, RegisterMath.Multiply(small, large))) / 2;
+        var root = ElementaryMath.Log(RegisterMath.Divide(sum, RegisterMath.Multiply(small, large))) / 2;
         var logarithm = RegisterMath.Add(RegisterMath.Subtract(-smallPart, largePart), ProbabilityMass.LogSqrt2Pi);
         logarithm = RegisterMath.Add(RegisterMath.Add(logarithm, root), ProbabilityMass.GetStirlingError(small));
         return RegisterMath.Add(logarithm, stirlingDifference);
@@ -223,7 +223,7 @@ internal static class WholeShapeBeta
 
         // The asymptotic expansion BGRAT has only one term for the shape 1.
         const double maxLogarithm = 0.99;
-        var logarithm = x < maxLogarithm ? Math.Log(x) : RegisterMath.LogOnePlus(-y);
+        var logarithm = x < maxLogarithm ? ElementaryMath.Log(x) : RegisterMath.LogOnePlus(-y);
         var last = RegisterMath.Exp(RegisterMath.Multiply(a, logarithm));
         if (last >= MinTail)
             return RegisterMath.Add(tail, last);
@@ -236,11 +236,11 @@ internal static class WholeShapeBeta
     /// </summary>
     private static double AddSmallPower(double tail, double a, double x)
     {
-        var logScale = -Math.Log(MinTail);
-        var scaledTail = RegisterMath.Exp(RegisterMath.Add(Math.Log(tail), logScale));
-        var power = RegisterMath.Multiply(a, Math.Log(x));
+        var logScale = -ElementaryMath.Log(MinTail);
+        var scaledTail = RegisterMath.Exp(RegisterMath.Add(ElementaryMath.Log(tail), logScale));
+        var power = RegisterMath.Multiply(a, ElementaryMath.Log(x));
         var exponent = RegisterMath.Subtract(power, GetLogBeta(a, 1), out var error);
-        exponent = RegisterMath.Add(RegisterMath.Add(exponent, Math.Log(GetPowerSum(a, 1, x))), error);
+        exponent = RegisterMath.Add(RegisterMath.Add(exponent, ElementaryMath.Log(GetPowerSum(a, 1, x))), error);
         var scaledPower = RegisterMath.Exp(RegisterMath.Add(exponent, logScale));
         return XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(MinTail, RegisterMath.Add(scaledTail, scaledPower)));
     }
@@ -282,7 +282,7 @@ internal static class WholeShapeBeta
         }
 
         var result = RegisterMath.GetPolynomial(factors[..(largest + 1)], x);
-        var logarithm = Math.Log(x);
+        var logarithm = ElementaryMath.Log(x);
         for (var i = largest + 1; i < count; ++i)
             result = RegisterMath.Add(result, RegisterMath.Multiply(factors[i], RegisterMath.Exp(RegisterMath.Multiply(i, logarithm))));
 

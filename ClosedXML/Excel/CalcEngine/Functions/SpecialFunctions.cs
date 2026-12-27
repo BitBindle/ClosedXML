@@ -27,7 +27,7 @@ internal static class SpecialFunctions
     /// </summary>
     internal const double MinNormal = 2.2250738585072014E-308;
 
-    private static readonly double LogSqrt2Pi = Math.Log(2 * Math.PI) / 2;
+    private static readonly double LogSqrt2Pi = ElementaryMath.Log(2 * Math.PI) / 2;
 
     /// <summary>
     /// The value of <c>e^x-1</c>. It is also exact for a value that is so small that <c>e^x-1</c> loses digits.
@@ -39,7 +39,7 @@ internal static class SpecialFunctions
         if (power == 1)
             return x;
 
-        return Math.Abs(x) > 1 ? power - 1 : (power - 1) * x / Math.Log(power);
+        return Math.Abs(x) > 1 ? power - 1 : (power - 1) * x / ElementaryMath.Log(power);
     }
 
     /// <summary>
@@ -81,13 +81,13 @@ internal static class SpecialFunctions
         const double minCenter = 0.7;
         const double minSeries = 8;
         if (x < minCenter)
-            return RegisterMath.Subtract(LogGammaOfCenter(RegisterMath.Add(x, 1)), Math.Log(x));
+            return RegisterMath.Subtract(LogGammaOfCenter(RegisterMath.Add(x, 1)), ElementaryMath.Log(x));
 
         if (x < minSeries)
             return LogGammaOfCenter(x);
 
         // Stirling's formula.
-        var product = RegisterMath.Multiply(x - 0.5, Math.Log(x));
+        var product = RegisterMath.Multiply(x - 0.5, ElementaryMath.Log(x));
         var sum = RegisterMath.Add(RegisterMath.Subtract(product, x), ProbabilityMass.LogSqrt2Pi);
         return RegisterMath.Add(sum, ProbabilityMass.GetStirlingSeries(x));
     }
@@ -148,7 +148,7 @@ internal static class SpecialFunctions
         for (var i = 3; i < whole; ++i)
             factor = RegisterMath.Multiply(factor, fraction + i);
 
-        return RegisterMath.Add(Math.Log(factor), LogGammaOfCenter(fraction + 2));
+        return RegisterMath.Add(ElementaryMath.Log(factor), LogGammaOfCenter(fraction + 2));
 
         static double GetQuotient(ReadOnlySpan<double> numerator, ReadOnlySpan<double> denominator, double x)
         {
@@ -167,8 +167,8 @@ internal static class SpecialFunctions
 
         var sum = a + b;
         return XLMath.StirlingError(a) + XLMath.StirlingError(b) - XLMath.StirlingError(sum)
-               + a * Math.Log(a / sum) + b * XLMath.LogOnePlus(-a / sum)
-               + LogSqrt2Pi - (Math.Log(a) + XLMath.LogOnePlus(-a / sum)) / 2;
+               + a * ElementaryMath.Log(a / sum) + b * XLMath.LogOnePlus(-a / sum)
+               + LogSqrt2Pi - (ElementaryMath.Log(a) + XLMath.LogOnePlus(-a / sum)) / 2;
     }
 
     /// <summary>
@@ -184,7 +184,7 @@ internal static class SpecialFunctions
         {
             // The ratio of numbers with very different exponents is out of the range of a double.
             var quotient = x / mean;
-            var logarithm = quotient == 0 || double.IsPositiveInfinity(quotient) ? Math.Log(x) - Math.Log(mean) : Math.Log(quotient);
+            var logarithm = quotient == 0 || double.IsPositiveInfinity(quotient) ? ElementaryMath.Log(x) - ElementaryMath.Log(mean) : ElementaryMath.Log(quotient);
             return x * logarithm - difference;
         }
 
@@ -322,7 +322,7 @@ internal static class SpecialFunctions
         static double GetLowerQuantile(double a, double b, double probability)
         {
             // The lower tail is less than ratio^a/(a*beta(a,b)).
-            var limit = Math.Exp((Math.Log(probability) + Math.Log(a) + LogBeta(a, b)) / a);
+            var limit = Math.Exp((ElementaryMath.Log(probability) + ElementaryMath.Log(a) + LogBeta(a, b)) / a);
             if (limit < MinNormal && IncompleteBeta(a, b, MinNormal, 1).Lower >= probability)
                 return 0;
 
@@ -380,8 +380,8 @@ internal static class SpecialFunctions
 
             var quotient = tail / probability;
             var difference = quotient is > 0 and < double.PositiveInfinity
-                ? Math.Log(quotient)
-                : Math.Log(tail) - Math.Log(probability);
+                ? ElementaryMath.Log(quotient)
+                : ElementaryMath.Log(tail) - ElementaryMath.Log(probability);
             var step = difference * (tail / density);
             var next = value * Math.Exp(-step);
             if (next > low && next < high)

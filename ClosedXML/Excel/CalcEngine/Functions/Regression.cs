@@ -234,7 +234,7 @@ internal static class Regression
                         return false;
                     }
 
-                    y[row, column] = Math.Log(y[row, column]);
+                    y[row, column] = ElementaryMath.Log(y[row, column]);
                 }
             }
         }

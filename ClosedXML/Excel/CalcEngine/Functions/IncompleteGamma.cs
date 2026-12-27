@@ -46,8 +46,8 @@ internal static class IncompleteGamma
         {
             const double centerLimit = 0.5;
             const double maxDifference = 0.25;
-            var logPower = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(a, Math.Log(x)));
-            var isSmall = x <= centerLimit ? logPower >= -Math.Log(2) : RegisterMath.Subtract(a, x) <= maxDifference;
+            var logPower = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(a, ElementaryMath.Log(x)));
+            var isSmall = x <= centerLimit ? logPower >= -ElementaryMath.Log(2) : RegisterMath.Subtract(a, x) <= maxDifference;
             return isSmall ? GetTailsOfSmallShape(a, x, logPower) : GetLowerFraction(a, x, ProbabilityMass.GetPoisson(a, x));
         }
 
@@ -184,7 +184,7 @@ internal static class IncompleteGamma
         ];
 
         const double inverseSqrtPi = 0.5641895835477563;
-        var exponent = RegisterMath.Subtract(-x, RegisterMath.Multiply(0.5, Math.Log(x)));
+        var exponent = RegisterMath.Subtract(-x, RegisterMath.Multiply(0.5, ElementaryMath.Log(x)));
         var scale = RegisterMath.Multiply(RegisterMath.Exp(exponent), inverseSqrtPi);
         var sum = RegisterMath.Multiply(x, RegisterMath.GetPolynomial(factors[..n], x));
         return RegisterMath.Add(ErrorFunction.UpperTail(RegisterMath.Sqrt(x)), RegisterMath.Multiply(scale, sum));
@@ -354,7 +354,7 @@ internal static class IncompleteGamma
             if (!isUpper)
                 return XLMath.ToZeroIfSubnormal(-RegisterMath.LogOnePlus(-probability));
 
-            return -(probability > minComplement ? RegisterMath.LogOnePlus(probability - 1) : Math.Log(probability));
+            return -(probability > minComplement ? RegisterMath.LogOnePlus(probability - 1) : ElementaryMath.Log(probability));
         }
 
         var start = GetStart(a, probability, isUpper);
@@ -398,9 +398,9 @@ internal static class IncompleteGamma
     {
         // The lower tail is almost x^a/(a*gamma(a)) for a small probability.
         var lowerProbability = isUpper ? RegisterMath.GetComplement(probability) : probability;
-        if (2 * a < RegisterMath.Multiply(-1.24, Math.Log(lowerProbability)))
+        if (2 * a < RegisterMath.Multiply(-1.24, ElementaryMath.Log(lowerProbability)))
         {
-            var sum = RegisterMath.Add(RegisterMath.Add(Math.Log(lowerProbability), SpecialFunctions.LogGamma(a)), Math.Log(a));
+            var sum = RegisterMath.Add(RegisterMath.Add(ElementaryMath.Log(lowerProbability), SpecialFunctions.LogGamma(a)), ElementaryMath.Log(a));
             var logarithm = RegisterMath.Divide(sum, a);
             if (!double.IsFinite(logarithm))
                 return double.NaN;
@@ -419,7 +419,7 @@ internal static class IncompleteGamma
             var variance = RegisterMath.Divide(1, RegisterMath.Multiply(9, a));
             var root = RegisterMath.Add(RegisterMath.Subtract(1, variance), RegisterMath.Multiply(z, RegisterMath.Sqrt(variance)));
             return root > 0
-                ? RegisterMath.Multiply(a, RegisterMath.Exp(RegisterMath.Multiply(3, Math.Log(root))))
+                ? RegisterMath.Multiply(a, RegisterMath.Exp(RegisterMath.Multiply(3, ElementaryMath.Log(root))))
                 : double.NaN;
         }
 
