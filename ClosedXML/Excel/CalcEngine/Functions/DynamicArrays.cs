@@ -309,14 +309,6 @@ internal static class DynamicArrays
     }
 
     /// <summary>
-    /// Is an argument a union of areas? The areas of a 3D reference are not a union.
-    /// </summary>
-    private static bool HasManyAreas(in AnyValue value)
-    {
-        return value.TryPickReference(out var reference, out _) && reference is { Areas.Count: > 1, IsThreeDimensional: false };
-    }
-
-    /// <summary>
     /// Find the first argument in the second one, for XLOOKUP and XMATCH.
     /// </summary>
     /// <param name="ctx">The calculation context.</param>
@@ -331,20 +323,21 @@ internal static class DynamicArrays
         if (!ToScalarValue(args[0], ctx).TryPickT0(out var target, out var error) || target.TryPickError(out error))
             return error;
 
-        // An empty argument is not a blank cell. Excel does not search in more than one area.
-        if (args[1].IsBlank || (modeIndex == 4 && args[2].IsBlank))
-            return XLError.IncompatibleValue;
+        // Excel reads the arguments in their order. An empty argument is not a blank cell.
+        for (var i = 1; i < modeIndex && i < 3; ++i)
+        {
+            if (args[i].TryPickError(out error))
+                return error;
 
-        if (HasManyAreas(args[1]) || (modeIndex == 4 && HasManyAreas(args[2])))
-            return XLError.NoValueAvailable;
+            if (args[i].IsBlank)
+                return XLError.IncompatibleValue;
+        }
 
-        if (!TryGetArray(args[1], ctx, out lookupArray, out error) ||
+        var isUnion = args[1].IsUnion;
+        if ((!isUnion && !TryGetArray(args[1], ctx, out lookupArray, out error)) ||
             !TryGetNumber(args, modeIndex, 0, ctx, out var matchNumber, out error) ||
             !TryGetNumber(args, modeIndex + 1, 1, ctx, out var searchNumber, out error))
             return error;
-
-        if (lookupArray.Width > 1 && lookupArray.Height > 1)
-            return XLError.IncompatibleValue;
 
         var matchMode = XLMath.ToLowerWholeNumber(matchNumber);
         var searchMode = XLMath.ToLowerWholeNumber(searchNumber);
@@ -356,6 +349,16 @@ internal static class DynamicArrays
         var isBinarySearch = searchMode is -2 or 2;
         if (matchMode >= 2 && isBinarySearch)
             return XLError.IncompatibleValue;
+
+        // Excel does not search in more than one area.
+        if (isUnion)
+            return XLError.NoValueAvailable;
+
+        if (lookupArray!.Width > 1 && lookupArray.Height > 1)
+            return XLError.IncompatibleValue;
+
+        if (modeIndex == 4 && args[2].IsUnion)
+            return XLError.NoValueAvailable;
 
         var items = lookupArray.Width == 1 ? lookupArray : new TransposedArray(lookupArray);
         if (matchMode == 3)
