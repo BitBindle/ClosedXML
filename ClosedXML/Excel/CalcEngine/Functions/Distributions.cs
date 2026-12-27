@@ -20,10 +20,10 @@ internal static class Distributions
 
     public static void Register(FunctionRegistry ce)
     {
-        ce.RegisterFunction("BETADIST", 3, 5, AdaptLastTwoOptional(BetaDist, 0, 1), FunctionFlags.Scalar); // Returns the beta cumulative distribution function
-        ce.RegisterFunction("BETA.DIST", 4, 6, AdaptBetaDist(BetaDist), FutureFlags); // Returns the beta distribution
-        ce.RegisterFunction("BETAINV", 3, 5, AdaptLastTwoOptional(BetaInv, 0, 1), FunctionFlags.Scalar); // Returns the inverse of the beta cumulative distribution function
-        ce.RegisterFunction("BETA.INV", 3, 5, AdaptLastTwoOptional(BetaInv, 0, 1), FutureFlags);
+        ce.RegisterFunction("BETADIST", 3, 5, WithDefaults(AdaptLastTwoOptional(BetaDist, 0, 1), 3, 0, 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the beta cumulative distribution function
+        ce.RegisterFunction("BETA.DIST", 4, 6, WithDefaults(AdaptBetaDist(BetaDist), 4, 0, 1), FutureFlags | FunctionFlags.KeepsSingleValue); // Returns the beta distribution
+        ce.RegisterFunction("BETAINV", 3, 5, WithDefaults(AdaptLastTwoOptional(BetaInv, 0, 1), 3, 0, 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the inverse of the beta cumulative distribution function
+        ce.RegisterFunction("BETA.INV", 3, 5, WithDefaults(AdaptLastTwoOptional(BetaInv, 0, 1), 3, 0, 1), FutureFlags | FunctionFlags.KeepsSingleValue);
         ce.RegisterFunction("CHIDIST", 2, 2, Adapt(ChiSquareUpperTail), FunctionFlags.Scalar); // Returns the right-tailed probability of the chi-squared distribution
         ce.RegisterFunction("CHISQ.DIST", 3, 3, Adapt(ChiSquareDist), FutureFlags); // Returns the chi-squared distribution
         ce.RegisterFunction("CHISQ.DIST.RT", 2, 2, Adapt(ChiSquareUpperTail), FutureFlags);

@@ -144,11 +144,15 @@ internal sealed class TimeSeries
                 continue;
 
             var (from, to, length) = marks is null ? (0, count, 1) : (marks[before], marks[i], step);
+            var start = values[positions[before]];
+            var change = RegisterMath.Subtract(values[positions[i]], start);
+            var span = RegisterMath.Subtract(to, from);
             var time = to;
             for (var position = positions[i] - 1; position > positions[before]; --position)
             {
-                time -= length;
-                values[position] = values[positions[before]] + (values[positions[i]] - values[positions[before]]) * (time - from) / (to - from);
+                time = RegisterMath.Subtract(time, length);
+                var part = RegisterMath.Multiply(change, RegisterMath.Subtract(time, from));
+                values[position] = RegisterMath.Add(start, RegisterMath.Divide(part, span));
             }
 
             before = i;
@@ -167,15 +171,30 @@ internal sealed class TimeSeries
                 return values.Max();
             case Aggregation.Median:
                 values.Sort();
-                return (values[(values.Count - 1) / 2] + values[values.Count / 2]) / 2;
+                return ToZeroIfTooLarge(values[(values.Count - 1) / 2] + values[values.Count / 2]) / 2;
             case Aggregation.Min:
                 return values.Min();
             case Aggregation.Sum:
-                return values.Sum();
+                return GetSum(values);
             default:
-                return values.Sum() / values.Count;
+                return GetSum(values) / values.Count;
+        }
+
+        // Excel adds the last value first.
+        static double GetSum(List<double> values)
+        {
+            var sum = 0d;
+            for (var i = values.Count - 1; i >= 0; --i)
+                sum += values[i];
+
+            return ToZeroIfTooLarge(sum);
         }
     }
+
+    /// <summary>
+    /// Excel continues with 0 if a value is too large for a <see cref="double"/>.
+    /// </summary>
+    internal static double ToZeroIfTooLarge(double value) => double.IsFinite(value) ? value : 0;
 }
 
 /// <summary>
