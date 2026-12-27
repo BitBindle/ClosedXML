@@ -58,8 +58,8 @@ internal readonly struct SignificantDigits
 
     private static ulong[] GetHalfDigits()
     {
-        // A number has at most two zeros before the first digit.
-        var halves = new ulong[Count + 3];
+        // A number has at most one zero before the first digit.
+        var halves = new ulong[Count + 2];
         var half = 1UL << 63;
         for (var i = 0; i < halves.Length; i++, half /= 10)
             halves[i] = half;
@@ -83,6 +83,11 @@ internal readonly struct SignificantDigits
             ? ReadWithWholePart(value < 0, number.Bits >> -number.Exponent, number.Bits << wholeBits)
             : ReadScaled(value < 0, number, wholeBits);
     }
+
+    /// <summary>
+    /// Get a number with only the 15 digits that Excel shows. A zero and a number that is not normal do not change.
+    /// </summary>
+    internal static double Limit(double number) => double.IsNormal(number) ? Read(number).ToDouble() : number;
 
     private static SignificantDigits ReadWithWholePart(bool isNegative, ulong whole, ulong fraction)
     {
@@ -114,10 +119,9 @@ internal readonly struct SignificantDigits
             exponent++;
         }
 
-        var fraction = number.Exponent > -128 ? number.Bits >> (-64 - number.Exponent) : 0;
-
-        // The fraction can start with one or two zeros.
-        var zeros = fraction < TenthOfFraction / 10 ? 2 : fraction < TenthOfFraction ? 1 : 0;
+        // The scaled number is more than 0.049, so it starts with a maximum of one zero.
+        var fraction = number.Bits >> (-64 - number.Exponent);
+        var zeros = fraction < TenthOfFraction ? 1 : 0;
         var sum = fraction + HalfDigits[Count + zeros];
         if (sum < fraction)
         {
