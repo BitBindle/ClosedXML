@@ -30,6 +30,7 @@ internal static class ExtensionRules
                 continue;
 
             var rule = rules.Single();
+            var isOfPivotTable = rule.Parent is X14.ConditionalFormatting { Pivot.Value: true };
             var isExtensionOfOtherRule = rule.Type?.Value == ConditionalFormatValues.DataBar && rule.Priority is null;
             if (isExtensionOfOtherRule || GetAreas(rule) is not { Count: > 0 } areas)
                 continue;
@@ -37,7 +38,9 @@ internal static class ExtensionRules
             var extensionRule = new XLConditionalFormat(worksheet, areas)
             {
                 ExtensionRuleId = id,
-                ExtensionElement = (X14.ConditionalFormattingRule)rule.CloneNode(true),
+
+                // Only the copy of a rule needs the element. The rules of a pivot table have no copies.
+                ExtensionElement = isOfPivotTable ? null : (X14.ConditionalFormattingRule)rule.CloneNode(true),
                 Priority = rule.Priority?.Value ?? 0,
             };
             if (rule.Type is not null)
@@ -47,7 +50,7 @@ internal static class ExtensionRules
             foreach (var formula in GetFormulas(rule))
                 extensionRule.Values.Add(new XLFormula { _value = XStringConvert.Decode(formula.Text), IsFormula = true });
 
-            if (rule.Parent is X14.ConditionalFormatting { Pivot.Value: true })
+            if (isOfPivotTable)
                 worksheet.ExtensionRules.PivotTableFormats.Add(extensionRule);
             else
                 worksheet.ExtensionRules.Add(extensionRule);
@@ -77,10 +80,11 @@ internal static class ExtensionRules
 
     private static void AddNewRules(X14.ConditionalFormattings parent, List<XLConditionalFormat> newRules, XLWorksheet worksheet, XLWorkbook.SaveContext context)
     {
-        // A copied range has new rules without a priority. They are after the other rules of the sheet.
+        // A copied range has new rules without a priority. They are after the other rules of the sheet. The rules of a copied
+        // sheet have a priority.
         var lastPriority = parent.Descendants<X14.ConditionalFormattingRule>()
             .Select(rule => rule.Priority?.Value ?? 0)
-            .Concat(worksheet.ConditionalFormats.Select<XLConditionalFormat, int>(cf => cf.Priority))
+            .Concat(worksheet.ConditionalFormats.Concat<XLConditionalFormat>(newRules).Select(rule => rule.Priority))
             .Append(1)
             .Max();
         foreach (var rule in newRules)

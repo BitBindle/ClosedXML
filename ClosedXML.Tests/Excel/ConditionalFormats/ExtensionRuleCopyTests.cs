@@ -122,6 +122,42 @@ public class ExtensionRuleCopyTests
         }, "D6:E7 D6=Source!$A$1");
     }
 
+    [TestCaseSource(nameof(GetCopiesOfTwoRules))]
+    public void Copy_of_cells_keeps_the_order_of_two_rules(Action<IXLWorksheet, IXLWorksheet> copy, string expected)
+    {
+        // The priority gives the order of the rules. The position in the file does not.
+        var firstRule = Expression.Replace(FirstId, SecondId).Replace("priority=\"2\"", "priority=\"1\"").Replace("A1=Source", "A1>Source");
+        using var file = CreateFile(("Rules", CreateFormatting(Expression) + CreateFormatting(firstRule)), ("Target", string.Empty));
+        using var wb = new XLWorkbook(file);
+        copy(wb.Worksheet("Rules"), wb.Worksheet("Target"));
+        using var saved = Save(wb);
+        Assert.AreEqual(expected, GetRules(saved, "Target"));
+        Assert.AreEqual("A1:B9 A1>Source!$A$1 | A1:B9 A1=Source!$A$1", GetRules(saved, "Rules"));
+    }
+
+    private static IEnumerable<TestCaseData<Action<IXLWorksheet, IXLWorksheet>, string>> GetCopiesOfTwoRules()
+    {
+        yield return new((rules, target) => rules.Range("A1:B2").CopyTo(target.Cell("A5")), "A5:B6 A5>Source!$A$1 | A5:B6 A5=Source!$A$1");
+        yield return new((rules, target) => rules.Cell("A1").CopyTo(target.Cell("A5")), "A5:A5 A5>Source!$A$1 | A5:A5 A5=Source!$A$1");
+    }
+
+    [Test]
+    public void Copied_cell_has_its_rule_after_the_rules_of_a_copied_sheet()
+    {
+        var otherRule = CreateFormatting(Expression.Replace("A1=Source!$A$1", "Source!$B$1=1"));
+        using var file = CreateFile(("Rules", CreateFormatting(Expression.Replace("priority=\"2\"", "priority=\"4\""))), ("Other", otherRule));
+        using var wb = new XLWorkbook(file);
+
+        // Both copies are new in the first save.
+        var copy = wb.Worksheet("Rules").CopyTo("Copy");
+        wb.Worksheet("Other").Cell("A1").CopyTo(copy.Cell("A1"));
+        copy.CopyTo("Second copy");
+        using var saved = Save(wb);
+        const string expected = "A1:B9 A1=Source!$A$1 | A1:A1 Source!$B$1=1";
+        Assert.AreEqual(expected, GetRules(saved, "Copy"));
+        Assert.AreEqual(expected, GetRules(saved, "Second copy"));
+    }
+
     [Test]
     public void Copy_does_not_change_a_rule_of_the_target_with_the_same_id()
     {
