@@ -18,6 +18,7 @@ internal static class ExtensionRules
 {
     /// <summary>
     /// Load the areas and the formulas of the rules. The method ignores the extensions of other rules, for example of the data bars.
+    /// It loads the extension of a data bar of a pivot table, because the save does not write this extension again.
     /// </summary>
     internal static void Load(WorksheetExtensionList extensions, XLWorksheet worksheet)
     {
@@ -29,8 +30,9 @@ internal static class ExtensionRules
                 continue;
 
             var rule = rules.Single();
+            var isOfPivotTable = rule.Parent is X14.ConditionalFormatting { Pivot.Value: true };
             var isExtensionOfOtherRule = rule.Type?.Value == ConditionalFormatValues.DataBar && rule.Priority is null;
-            if (isExtensionOfOtherRule || GetAreas(rule) is not { Count: > 0 } areas)
+            if ((isExtensionOfOtherRule && !isOfPivotTable) || GetAreas(rule) is not { Count: > 0 } areas)
                 continue;
 
             var extensionRule = new XLConditionalFormat(worksheet, areas) { ExtensionRuleId = id };
@@ -41,7 +43,7 @@ internal static class ExtensionRules
             foreach (var formula in GetFormulas(rule))
                 extensionRule.Values.Add(new XLFormula { _value = XStringConvert.Decode(formula.Text), IsFormula = true });
 
-            if (rule.Parent is X14.ConditionalFormatting { Pivot.Value: true })
+            if (isOfPivotTable)
                 worksheet.ExtensionRules.PivotTableFormats.Add(extensionRule);
             else
                 worksheet.ExtensionRules.Add(extensionRule);
