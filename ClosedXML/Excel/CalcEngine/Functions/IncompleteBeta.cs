@@ -37,6 +37,14 @@ internal static class IncompleteBeta
     private const int MaxSumShape = 40;
 
     /// <summary>
+    /// Get the lower tail for a number that Excel subtracts from 1.
+    /// </summary>
+    internal static double GetLowerTail(double a, double b, double x)
+    {
+        return x == 1 ? 1 : GetTails(a, b, x, RegisterMath.Subtract(1, x)).Lower;
+    }
+
+    /// <summary>
     /// Get the two tails.
     /// </summary>
     /// <param name="a">The first shape, a number greater than 0.</param>

@@ -48,6 +48,8 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
 - `Financial.cs`
+- `IncompleteBeta.cs`
+- `IncompleteBetaInverse.cs`
 - `IncompleteGamma.cs`
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
@@ -64,7 +66,6 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `TimelineGrid.cs`
 - `TimelineStep.cs`
 - `TimeSeries.cs`
-- `WholeShapeBeta.cs`
 
 The rules for the text of a date are in `ClosedXML/Excel/CalcEngine/DateTextParser.cs`.
 

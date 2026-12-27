@@ -634,13 +634,20 @@ namespace ClosedXML.Excel.CalcEngine
             if (sample1.Variance == 0 || sample2.Variance == 0)
                 return XLError.DivisionByZero;
 
-            // A ratio that is out of the range of a double has no tail.
-            var ratio = RegisterMath.Divide(sample1.Variance, sample2.Variance);
-            if (ratio == 0 || !double.IsFinite(ratio))
+            // The larger variance is the numerator.
+            if (sample1.Variance <= sample2.Variance)
+                (sample1, sample2) = (sample2, sample1);
+
+            double degrees1 = sample1.Count - 1;
+            double degrees2 = sample2.Count - 1;
+            var numerator = RegisterMath.Multiply(degrees1, RegisterMath.Divide(sample1.Variance, sample2.Variance));
+            var divisor = RegisterMath.Add(degrees2, numerator);
+            if (double.IsInfinity(divisor))
                 return XLError.NumberInvalid;
 
-            var (lower, upper) = Distributions.GetTailsOfF(ratio, sample1.Count - 1, sample2.Count - 1);
-            return 2 * Math.Min(lower, upper);
+            var x = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(degrees2, divisor));
+            var tail = IncompleteBeta.GetTails(degrees2 / 2, degrees1 / 2, x, RegisterMath.Divide(numerator, divisor)).Lower;
+            return Distributions.ToResult(2 * Math.Min(tail, 1 - tail)).ToAnyValue();
         }
 
         private static AnyValue GeoMean(CalcContext ctx, Span<AnyValue> args)
@@ -1499,15 +1506,28 @@ namespace ClosedXML.Excel.CalcEngine
                     if (divisor == 0)
                         return XLError.DivisionByZero;
 
-                    degreesOfFreedom = MultiplyOrZero(squareError, squareError) / divisor;
+                    degreesOfFreedom = Divide(MultiplyOrZero(squareError, squareError), divisor);
                 }
             }
 
             if (squareError == 0)
                 return XLError.DivisionByZero;
 
-            var statistic = Math.Abs(RegisterMath.Divide(difference, RegisterMath.Sqrt(squareError)));
-            return Distributions.GetTwoTailsOfT(statistic, degreesOfFreedom) / 2 * tails;
+            var statistic = RegisterMath.Divide(difference, RegisterMath.Sqrt(squareError));
+            var square = RegisterMath.Multiply(statistic, statistic);
+            if (!double.IsFinite(square))
+                return XLError.NumberInvalid;
+
+            var sum = RegisterMath.Add(degreesOfFreedom, square);
+            if (sum == 0)
+                return XLError.DivisionByZero;
+
+            if (degreesOfFreedom == 0)
+                return XLError.NumberInvalid;
+
+            var x = Divide(degreesOfFreedom, sum);
+            var tail = IncompleteBeta.GetTails(degreesOfFreedom / 2, 0.5, x, RegisterMath.Subtract(1, x)).Lower;
+            return Distributions.ToResult(tail / 2 * tails).ToAnyValue();
         }
 
         private static AnyValue Var(CalcContext ctx, Span<AnyValue> args)

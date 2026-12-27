@@ -187,7 +187,7 @@ internal static class ProbabilityMass
     /// <summary>
     /// The value <c>x*ln(x/mean)+mean-x</c>. It is the main part of the exponent of a distribution.
     /// </summary>
-    private static double GetDeviance(double x, double mean)
+    internal static double GetDeviance(double x, double mean)
     {
         const double maxSeries = 0.2;
         var sum = RegisterMath.Add(x, mean);
@@ -221,7 +221,10 @@ internal static class ProbabilityMass
     /// <summary>
     /// The value of <c>exp(start-terms[0]-terms[1]-...)</c>. A second factor has the digits that the subtractions lose.
     /// </summary>
-    private static double GetExponential(double start, ReadOnlySpan<double> terms)
+    /// <param name="start">The number.</param>
+    /// <param name="terms">The terms.</param>
+    /// <param name="divisor">A divisor of the result. Excel divides the factor for the errors.</param>
+    internal static double GetExponential(double start, ReadOnlySpan<double> terms, double divisor = 1)
     {
         var errors = 0d;
         foreach (var term in terms)
@@ -230,6 +233,6 @@ internal static class ProbabilityMass
             errors = RegisterMath.Add(errors, error);
         }
 
-        return RegisterMath.Multiply(RegisterMath.Exp(start), RegisterMath.Exp(errors));
+        return RegisterMath.Multiply(RegisterMath.Exp(start), RegisterMath.Divide(RegisterMath.Exp(errors), divisor));
     }
 }

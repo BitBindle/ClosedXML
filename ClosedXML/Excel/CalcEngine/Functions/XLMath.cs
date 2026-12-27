@@ -58,36 +58,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return sum == 1 ? x : Math.Log(sum) * (x / (sum - 1));
         }
 
-        /// <summary>
-        /// The value of <c>exp(x)-1</c>. It is also exact for a value that is so small that the subtraction loses digits.
-        /// </summary>
-        internal static double ExpMinusOne(double x)
-        {
-            // The quotient removes the rounding error of the exponential.
-            var exponential = Math.Exp(x);
-            if (exponential == 1)
-                return x;
-
-            return exponential is 0 or double.PositiveInfinity ? exponential - 1 : (exponential - 1) * x / Math.Log(exponential);
-        }
-
-        /// <summary>
-        /// The difference between the logarithm of a factorial and Stirling's approximation <c>ln(sqrt(2*pi*n)*(n/e)^n)</c>
-        /// for a number greater than 0. If it is not a whole number, the factorial is <c>gamma(n+1)</c>.
-        /// </summary>
-        internal static double StirlingError(double n)
-        {
-            // The difference between the errors of two consecutive numbers.
-            var error = 0d;
-            for (; n < 10; ++n)
-                error += (n + 0.5) * LogOnePlus(1 / n) - 1;
-
-            // The next term of the series is less than 1E-16.
-            var n2 = n * n;
-            var series = 1 / 12d - (1 / 360d - (1 / 1260d - (1 / 1680d - (1 / 1188d - (691 / 360360d - 1 / 156d / n2) / n2) / n2) / n2) / n2) / n2;
-            return error + series / n;
-        }
-
         public static Boolean IsEven(Int32 value)
         {
             return Math.Abs(value % 2) == 0;
