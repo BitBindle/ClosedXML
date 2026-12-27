@@ -29,7 +29,7 @@ internal static class ThaiBaht
         var rounded = Math.Abs(number) < limit ? Math.Abs(XLMath.Round(number, 2)) : Math.Abs(number);
         var digits = rounded < limit
             ? XLMath.ToDecimalAt15Digits(rounded).ToString("0.00", CultureInfo.InvariantCulture)
-            : GetWholeNumber(rounded) + ".00";
+            : SignificantDigits.Read(rounded).ToWholeNumber().ToString(CultureInfo.InvariantCulture) + ".00";
         var baht = digits.AsSpan(0, digits.Length - 3).TrimStart('0');
         var satang = digits.AsSpan(digits.Length - 2);
 
@@ -79,16 +79,5 @@ internal static class ThaiBaht
             _ => Digits[digit],
         });
         text.Append(Units[unit]);
-    }
-
-    /// <summary>
-    /// Get the digits of a large number without an exponent. The digits after the first 15 digits are zeros.
-    /// </summary>
-    private static string GetWholeNumber(double number)
-    {
-        var scientific = number.ToString("E14", CultureInfo.InvariantCulture);
-        var exponentIndex = scientific.IndexOf('E');
-        var exponent = int.Parse(scientific.AsSpan(exponentIndex + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-        return scientific[..exponentIndex].Replace(".", "").PadRight(exponent + 1, '0');
     }
 }

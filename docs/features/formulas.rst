@@ -313,6 +313,8 @@ The functions that round a number use the steps of Excel:
 
 * ``ROUND``, ``ROUNDUP``, ``ROUNDDOWN`` and ``TRUNC`` first round the number to 15 significant digits. The same applies to
   ``INT`` for a number below 1E15. For example, ``ROUNDDOWN(0.01234567890123456,99)`` is ``0.0123456789012346``.
+* Excel calculates the digits with 64 bits, so a half of the last digit does not always go up. The number 1234567890123455
+  gives ``1234567890123450`` in ``ROUND``, ``TEXT`` and ``&``. A comparison uses ``1234567890123460``.
 * ``CEILING``, ``FLOOR`` and their variants round the quotient to 15 significant digits. For example, ``CEILING(0.3,0.1)``
   uses the quotient ``3``.
 * ``ROUNDUP`` adds a unit of the last place to the binary number. So ``ROUNDUP(3.535,2)`` is ``3.5399999999999996``.
@@ -416,6 +418,9 @@ The functions read their arguments as Excel does:
 * A formula uses the first 15 significant digits of a number in its text. The other digits are zeros, and Excel does
   not round the number. For example, ``=3.2999999999999998`` is ``3.29999999999999``. The same applies to a text that
   a formula converts to a number, and to the parts of a complex number. A cell with a number keeps all digits.
+* A number in a formula is not always the nearest number of its text. For example, ``=4022800.8089836`` is
+  ``4022800.8089835998``, as in Excel. The same applies to a text that a formula or a method such as
+  ``GetValue<double>()`` converts to a number.
 * A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
   zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.

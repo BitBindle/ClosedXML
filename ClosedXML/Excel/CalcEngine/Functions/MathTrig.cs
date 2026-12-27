@@ -518,11 +518,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static double CountSteps(double number, double step)
         {
-            return XLMath.RoundTo15Digits(XLMath.ToZeroIfSubnormal(number / step));
+            return XLMath.RoundTo15Digits(XLMath.ToZeroIfSubnormal(RegisterMath.Divide(number, step)));
         }
 
         /// <remarks>The addition changes a negative zero to a zero.</remarks>
-        private static double MultiplySteps(double count, double step) => count * step + 0.0;
+        private static double MultiplySteps(double count, double step) => RegisterMath.Multiply(count, step) + 0.0;
 
         private static ScalarValue Floor(CalcContext ctx, double number, double significance)
         {

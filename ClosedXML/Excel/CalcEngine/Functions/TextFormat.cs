@@ -73,7 +73,7 @@ internal sealed class TextFormat
 
         var text = Math.Abs(number) >= maxExact
             ? FormatLargeNumber(number, culture, use1904DateSystem)
-            : _format.Format(LimitSmallNumber(number), culture, use1904DateSystem, _resolver);
+            : _format.Format(IsDate ? number : SignificantDigits.Limit(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
         if (_isFraction)
             text = LimitFraction(text, number < 0);
 
@@ -136,9 +136,9 @@ internal sealed class TextFormat
     /// </summary>
     private string FormatLargeNumber(double number, CultureInfo culture, bool use1904DateSystem)
     {
-        var roundedText = Math.Abs(number).ToString("E14", CultureInfo.InvariantCulture);
-        var digits = BigInteger.Parse(roundedText, NumberStyles.Float, CultureInfo.InvariantCulture);
-        var rounded = double.Parse(roundedText, CultureInfo.InvariantCulture);
+        var significant = SignificantDigits.Read(Math.Abs(number));
+        var digits = significant.ToWholeNumber();
+        var rounded = significant.ToDouble();
         if (double.IsInfinity(rounded))
             return _format.Format(number, culture, use1904DateSystem, _resolver);
 
