@@ -124,7 +124,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Round a number to 15 significant digits. A half goes away from zero.
+        /// Round a number to 15 significant digits. A half goes away from zero. As in Excel, a few numbers near 1E-146 and
+        /// 1E-292 keep 16 digits.
         /// </summary>
         internal static double RoundTo15Digits(double value)
         {
