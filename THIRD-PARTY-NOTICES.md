@@ -40,7 +40,7 @@ ClosedXML uses these parts of DnaCalc:
 - The rules of `MODE`, `DVAR`, `DSTDEV` and `NUMBERVALUE`, and of the quantifier `{,2}` of a regular expression. They are in
   `Statistical.cs`, `Database.cs`, `Text.cs` and `PcreTranslator.cs`.
 - The order of the errors of `PERCENTILE.EXC`, the very small significance of the `CEILING` and `FLOOR` functions, and the
-  exponent 0 of `POWER`. They are in `Statistical.cs`, `MathTrig.cs` and `ElementaryMath.cs`.
+  exponent 0 of `POWER`. They are in `Statistical.cs`, `MathTrig.cs` and `XLMath.cs`.
 - The implicit intersection of `FVSCHEDULE`, `Z.TEST`, `TEXTBEFORE`, `TEXTAFTER` and `TEXTSPLIT`. It is in `Financial.cs`,
   `Statistical.cs` and `Text.cs`.
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
