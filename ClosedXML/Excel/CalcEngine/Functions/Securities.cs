@@ -738,8 +738,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private static ScalarValue ToCouponDate(CalcContext ctx, DateParts date)
         {
-            return DateParts.From(Math.Max(date.SerialDate - ctx.DayCountOffset, 0)).ToSerialDate(ctx)
-                .Match<ScalarValue>(static serialDate => serialDate, static error => error);
+            return date.SerialDate - ctx.DayCountOffset - ctx.DateSystemOffset;
         }
 
         /// <summary>
