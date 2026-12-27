@@ -34,7 +34,7 @@ namespace ClosedXML.Excel.CalcEngine
             result = default;
             var i = 0;
             SkipWhitespace(ref i, s);
-            if (!TryReadNumber(ref i, s, out var hoursOrMinutes))
+            if (!TryReadNumber(ref i, s, out var hoursOrMinutes, isFirst: true))
                 return false;
 
             SkipWhitespace(ref i, s);
@@ -117,7 +117,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             return false; // There was some unexpected chars at the end
 
-            static bool TryReadNumber(ref int i, string t, out int num)
+            static bool TryReadNumber(ref int i, string t, out int num, bool isFirst = false)
             {
                 var start = i;
                 num = 0;
@@ -135,8 +135,11 @@ namespace ClosedXML.Excel.CalcEngine
 
                 if (digitCount == 0)
                     return false;
+
+                // Excel reads the zero at the start of "0100:0", but not the ones of "001:30" and "0:01:001".
                 if (t[start] == '0' && digitCount > 2)
-                    return false;
+                    return isFirst && digitCount == 4 && num >= 100;
+
                 return true;
             }
 

@@ -390,7 +390,7 @@ The functions read their arguments as Excel does:
   number is the month or the day. If this is not a date, the numbers are a month and a year, e.g. ``"3/2020"*1`` in the
   culture ``en-US``. A culture with the year first needs the year first here too, e.g. ``"2020/3"*1``.
 * The name of a month needs its first three letters. It can be with a day, with a year or with both, e.g. ``"1jan5"*1``,
-  ``"jan 2020"*1`` and ``"1 sept, 2020"*1``. A number after the name is the day if the culture does not have the day first
+  ``"jan 2020"*1`` and ``"1 sept 2020"*1``. A number after the name is the day if the culture does not have the day first
   and the month has this day. Otherwise, it is the year. So ``"Mar 15"*1`` is 15 March of the current year in the culture
   ``en-US``, and 1 March 2015 in ``en-GB``.
 * A date without a year is in the current year. A year with two digits is between 1930 and 2029.
@@ -400,7 +400,17 @@ The functions read their arguments as Excel does:
   the next day.
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
-* A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``.
+* A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
+* The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
+  accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
+* The whole number of a fraction can have group separators, e.g. ``"1,000 1/2"*1``. A point can be after ``PM``, if the point is a
+  separator of the culture, e.g. ``"6 PM."*1``.
+* In some cultures, a comma can't be directly after the month. So ``"2 Jan, 2026"*1`` is ``#VALUE!`` in a culture with the month
+  first, and in a Chinese, Japanese or Korean culture with the year first.
+* Chinese, Japanese, Korean and Thai cultures accept the English names of the months, e.g. ``"15 March 2024"*1``.
+* Japanese and traditional Chinese cultures accept a time with ``時``, ``分`` and ``秒``. Korean cultures accept ``시``, ``분`` and
+  ``초``. Japanese cultures also accept a date with an era, e.g. ``"令和6年4月1日"*1`` and ``"R6.4.1"*1``.
+  Japanese and simplified Chinese cultures accept a date without a year, e.g. ``"1月2日"*1``.
 * The ASCII percent sign is valid in each culture. A culture of .NET can have other separators for a currency than for a
   number, e.g. ``de-AT``. A text can then have the separators of both.
 

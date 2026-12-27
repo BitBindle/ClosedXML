@@ -159,7 +159,7 @@ public class TextRuleTests
                 var item = items[random.Next(items.Length)];
                 kinds += kind;
                 value += item.Value;
-                hasDate |= previousText == "5" && item.Text == "-3";
+                hasDate |= item.Text == "-3" && (previousText == "5" || (previousText == "-3" && kinds == "tnn"));
                 previousText = item.Text;
                 text += (j > 0 ? new string(' ', random.Next(1, 4)) : string.Empty) + item.Text;
             }
@@ -169,7 +169,7 @@ public class TextRuleTests
             if (hasSymbol)
                 text = random.Next(6) switch { 0 => "$" + text, 1 => text + "$", 2 => text + "%", 3 => "%" + text, 4 => "-" + text, _ => $"({text})" };
 
-            // Two numbers can be a date, e.g. "5 -3", also with a time. The value depends on the year of the clock.
+            // Two numbers can be a date, e.g. "5 -3", also with a time. A hyphen can be after a time, e.g. "1:30 -3 -3". The value depends on the year of the clock.
             if (hasDate && !hasSymbol && kinds is "nn" or "nnt" or "tnn")
                 continue;
 
@@ -210,7 +210,7 @@ public class TextRuleTests
 
     // The names of AM and PM have the letters of the language or the English letters.
     [TestCase("de-DE", "1:30 PM,", 13.5 / 24)]
-    [TestCase("de-DE", "1:30 PM.", null)]
+    [TestCase("de-DE", "1:30 PM.", 13.5 / 24)]
     [TestCase("de-DE", "6 PM", 0.75)]
     [TestCase("ja-JP", "6:30 \u5348\u5F8C", 18.5 / 24)]
     [TestCase("nl-NL", "6 p.m.", null)]
