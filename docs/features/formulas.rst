@@ -566,6 +566,8 @@ item, row or column.
   * The name is an argument of a lambda in the same place, e.g. ``LAMBDA(f,f(-2))(ABS)``.
 
 * In other places, the name can be a defined name. Then write the prefix, e.g. ``TYPE(_xleta.SUM)``.
+* ``GROUPBY`` and ``PIVOTBY`` accept several functions only if ``HSTACK`` or ``VSTACK`` is directly the argument, not in a
+  name of ``LET``.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.
 * If the lambda gives an array with more than one item, the result is ``#CALC!``. Only ``REDUCE`` accepts such a
   result.
