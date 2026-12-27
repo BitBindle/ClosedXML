@@ -127,6 +127,24 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Remove rows and move the rows below them up.
+        /// </summary>
+        public void DeleteRows(Int32 firstRow, Int32 numberOfRows)
+        {
+            foreach (var row in _dictionary.Keys.Where(k => k >= firstRow).Order().ToList())
+            {
+                var movedRow = _dictionary[row];
+                Remove(row);
+                var newRow = row - numberOfRows;
+                if (newRow < firstRow)
+                    continue;
+
+                movedRow.SetRowNumber(newRow);
+                Add(newRow, movedRow);
+            }
+        }
+
         public void RemoveAll(Func<XLRow, Boolean> predicate)
         {
             foreach (var row in _dictionary.Values.Where(predicate).Where(row1 => !Deleted.ContainsKey(row1.RowNumber())))
