@@ -180,6 +180,19 @@ public class DeletedCellFormatTests
         Assert.AreEqual(expectedFirstColumn, ws.Internals.ColumnsCollection.Tail?.FirstColumn);
     }
 
+    [TestCase(16381, 16384, null)]
+    [TestCase(16382, 16384, 16381)]
+    public void Delete_of_full_columns_one_by_one_removes_the_common_properties_with_all_their_columns(int first, int last, int? expectedFirstColumn)
+    {
+        using var file = CreateFile(true);
+        using var wb = new XLWorkbook(file);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+
+        ws.Range(1, first, XLHelper.MaxRowNumber, last).Columns().Delete();
+
+        Assert.AreEqual(expectedFirstColumn, ws.Internals.ColumnsCollection.Tail?.FirstColumn);
+    }
+
     /// <summary>
     /// Create a file with formats in the last rows and columns of the sheet, and with formats of cells.
     /// </summary>
