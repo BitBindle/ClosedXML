@@ -47,7 +47,7 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Get the rules of the extension list that the load does not read, sorted by the priority. The save keeps them.
+        /// Get the rules of the extension list that are not extensions of other rules, sorted by the priority. The save keeps them.
         /// </summary>
         /// <param name="worksheet">The element with the extension list.</param>
         /// <param name="conditionalFormats">The rules of the sheet and of its pivot tables.</param>
@@ -60,24 +60,6 @@ namespace ClosedXML.Excel.IO
                 .Where(rule => rule.Priority is { HasValue: true } && !(rule.Id?.Value is { } id && ids.Contains(id)))
                 .OrderBy(rule => rule.Priority!.Value)
                 .ToList();
-        }
-
-        /// <summary>
-        /// Get the areas of a rule of the extension list. If the text of the areas is not valid, the rule gets the full sheet.
-        /// </summary>
-        private static XLAreaList GetAreas(X14.ConditionalFormattingRule rule)
-        {
-            var areas = new List<Area>();
-            var references = rule.Parent?.GetFirstChild<OfficeExcel.ReferenceSequence>()?.Text ?? string.Empty;
-            foreach (var reference in references.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (!Area.TryParse(reference, out var area))
-                    return new XLAreaList(Area.Full);
-
-                areas.Add(area);
-            }
-
-            return new XLAreaList(areas);
         }
 
         /// <summary>
@@ -128,8 +110,8 @@ namespace ClosedXML.Excel.IO
         }
 
         /// <summary>
-        /// Remove the extensions of the data bars that the user deleted. A rule of the extension list with a priority is
-        /// not an extension of a different rule, so it stays.
+        /// Remove the extensions of the data bars that the user deleted, and the elements without a rule. A rule of the
+        /// extension list with a priority is not an extension of a different rule, so it stays.
         /// </summary>
         private static void RemoveExtensionsOfDeletedDataBars(Worksheet worksheet, List<XLConditionalFormat> conditionalFormats, XLWorksheetContentManager cm)
         {
@@ -141,10 +123,7 @@ namespace ClosedXML.Excel.IO
                 .Where(rule => rule.Type?.Value == ConditionalFormatValues.DataBar && rule.Priority is null && rule.Id?.Value is { } id && !ids.Contains(id))
                 .ToList();
             foreach (var rule in deletedRules)
-                RemoveExtensionRule(rule);
-
-            if (deletedRules.Count == 0)
-                return;
+                ExtensionRules.Remove(rule);
 
             foreach (var extension in extensionList.Elements<WorksheetExtension>().ToList())
             {
@@ -157,18 +136,6 @@ namespace ClosedXML.Excel.IO
                 extensionList.Remove();
                 cm.SetElement(XLWorksheetContents.WorksheetExtensionList, null);
             }
-        }
-
-        /// <summary>
-        /// Remove a rule of the extension list. Other rules can have the same areas, so the parent element can also
-        /// contain them. Remove the parent element only if it has no other rule.
-        /// </summary>
-        private static void RemoveExtensionRule(X14.ConditionalFormattingRule rule)
-        {
-            var parent = rule.Parent;
-            rule.Remove();
-            if (parent?.Elements<X14.ConditionalFormattingRule>().Any() is false)
-                parent.Remove();
         }
 
         private static Worksheet GetWorksheetDom(
@@ -807,12 +774,15 @@ namespace ClosedXML.Excel.IO
                 lastPriority = sheetCf.Priority;
             }
 
+            ExtensionRules.Save(worksheet, xlWorksheet, context);
             var extensionRules = GetExtensionRules(worksheet, xlWorksheet.ConditionalFormats.Concat<XLConditionalFormat>(xlSheetPivotCfs));
             var sheetFormats = xlWorksheet.ConditionalFormats;
             if (options.ConsolidateConditionalFormatRanges)
             {
+                // If the text of the areas is not valid, the rule can be for each cell.
+                var fullSheet = new XLAreaList(Area.Full);
                 var otherRules = xlSheetPivotCfs.Select(cf => (cf.Priority, cf.Areas))
-                    .Concat(extensionRules.Select(rule => (Priority: rule.Priority!.Value, Areas: GetAreas(rule))))
+                    .Concat(extensionRules.Select(rule => (Priority: rule.Priority!.Value, Areas: ExtensionRules.GetAreas(rule) ?? fullSheet)))
                     .OrderBy(rule => rule.Priority)
                     .ToList();
                 sheetFormats = sheetFormats.GetConsolidated(otherRules);
@@ -917,7 +887,7 @@ namespace ClosedXML.Excel.IO
                         var conditionalFormattingRule = conditionalFormattings.Descendants<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormattingRule>()
                                 .SingleOrDefault(r => String.Equals(r.Id?.Value, xlConditionalFormat.Id.WrapInBraces(), StringComparison.OrdinalIgnoreCase));
                         if (conditionalFormattingRule != null)
-                            RemoveExtensionRule(conditionalFormattingRule);
+                            ExtensionRules.Remove(conditionalFormattingRule);
 
                         var conditionalFormatting = new DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormatting();
                         conditionalFormatting.AddNamespaceDeclaration("xm", XmMain2006);
@@ -1600,7 +1570,7 @@ namespace ClosedXML.Excel.IO
         /// <param name="worksheet">The sheet of the areas.</param>
         /// <param name="areas">The areas.</param>
         /// <param name="relative">Write the areas without a <c>$</c> before a fixed row or column.</param>
-        private static string GetSequenceOfReferences(XLWorksheet worksheet, XLAreaList areas, bool relative)
+        internal static string GetSequenceOfReferences(XLWorksheet worksheet, XLAreaList areas, bool relative)
         {
             var sequence = new StringBuilder();
             Span<char> address = stackalloc char[XLRangeAddress.MaxTextLength];

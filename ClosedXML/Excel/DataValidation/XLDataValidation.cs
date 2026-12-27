@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Extensions;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel
@@ -125,8 +127,8 @@ namespace ClosedXML.Excel
 
             var origin = Areas[0].FirstPoint;
             return (
-                ConvertFormula(minValue, FormulaConversionType.A1ToR1C1, origin) ?? minValue,
-                ConvertFormula(maxValue, FormulaConversionType.A1ToR1C1, origin) ?? maxValue);
+                ConvertToR1C1(minValue, origin) ?? minValue,
+                ConvertToR1C1(maxValue, origin) ?? maxValue);
         }
 
         /// <inheritdoc/>
@@ -154,16 +156,27 @@ namespace ClosedXML.Excel
 
         private static string MoveFormula(string formula, Point origin, Point destination)
         {
-            return ConvertFormula(formula, FormulaConversionType.A1ToR1C1, origin) is { } formulaR1C1 &&
-                   ConvertFormula(formulaR1C1, FormulaConversionType.R1C1ToA1, destination) is { } movedFormula
-                ? movedFormula
-                : formula;
+            // A user can write the formula with an equal sign. The parser does not accept it.
+            var text = formula.Trim();
+            var formulaStart = text.StartsWith('=') ? 1 : 0;
+            if (text.Length == formulaStart)
+                return formula;
+
+            try
+            {
+                return text[..formulaStart] + MovedFormulaVisitor.Move(text[formulaStart..], origin, destination);
+            }
+            catch (ParsingException)
+            {
+                // The value can be a text that is not a formula.
+                return formula;
+            }
         }
 
         /// <summary>
-        /// Convert the notation of a formula. The result is null when the value is not a formula.
+        /// Convert a formula to the R1C1 notation. The result is null when the value is not a formula.
         /// </summary>
-        private static string? ConvertFormula(string formula, FormulaConversionType conversionType, Point cell)
+        private static string? ConvertToR1C1(string formula, Point cell)
         {
             formula = formula.Trim();
             if (formula is "" or "=")
@@ -171,7 +184,7 @@ namespace ClosedXML.Excel
 
             try
             {
-                return XLCellFormula.GetFormula(formula, conversionType, cell);
+                return XLCellFormula.GetFormula(formula, FormulaConversionType.A1ToR1C1, cell);
             }
             catch (ParsingException)
             {

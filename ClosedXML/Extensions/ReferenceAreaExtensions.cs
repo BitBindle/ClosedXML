@@ -41,15 +41,36 @@ namespace ClosedXML.Extensions
         }
 
         /// <summary>
-        /// Convert an R1C1 reference to an A1 reference. The result is null when it is outside of the sheet.
+        /// Convert an R1C1 reference to an A1 reference. A reference that goes over the edge of the sheet continues at the
+        /// other side.
         /// </summary>
         /// <param name="reference">The reference to convert.</param>
         /// <param name="anchor">The cell of the formula.</param>
-        public static ReferenceArea? ToA1(this ReferenceArea reference, Point anchor)
+        public static ReferenceArea ToA1(this ReferenceArea reference, Point anchor)
         {
-            return ToA1(reference.First, anchor) is { } first && ToA1(reference.Second, anchor) is { } second
-                ? new ReferenceArea(first, second)
-                : null;
+            return new ReferenceArea(reference.First.ToA1(anchor.Row, anchor.Column), reference.Second.ToA1(anchor.Row, anchor.Column));
+        }
+
+        /// <summary>
+        /// Move the relative rows and columns of an A1 reference. A reference that goes over the edge of the sheet continues at
+        /// the other side.
+        /// </summary>
+        public static ReferenceArea MoveRelative(this ReferenceArea reference, int rows, int columns)
+        {
+            return new ReferenceArea(MoveCell(reference.First), MoveCell(reference.Second));
+
+            RowCol MoveCell(RowCol cell)
+            {
+                var row = cell.RowType == ReferenceAxisType.Relative ? MovePosition(cell.RowValue, rows, XLHelper.MaxRowNumber) : cell.RowValue;
+                var column = cell.ColumnType == ReferenceAxisType.Relative ? MovePosition(cell.ColumnValue, columns, XLHelper.MaxColumnNumber) : cell.ColumnValue;
+                return new RowCol(cell.RowType, row, cell.ColumnType, column, cell.Style);
+            }
+
+            // The position and the move are not larger than the sheet.
+            static int MovePosition(int position, int move, int maxPosition)
+            {
+                return (position + move + maxPosition - 1) % maxPosition + 1;
+            }
         }
 
         public static Area ToAreaFromA1(this ReferenceArea area)
@@ -322,17 +343,6 @@ namespace ClosedXML.Extensions
                 default:
                     throw new NotSupportedException();
             }
-        }
-
-        private static RowCol? ToA1(RowCol cell, Point anchor)
-        {
-            var row = cell.RowType == ReferenceAxisType.Relative ? anchor.Row + cell.RowValue : cell.RowValue;
-            var column = cell.ColumnType == ReferenceAxisType.Relative ? anchor.Column + cell.ColumnValue : cell.ColumnValue;
-            if ((cell.RowType == ReferenceAxisType.Relative && row is < XLHelper.MinRowNumber or > XLHelper.MaxRowNumber) ||
-                (cell.ColumnType == ReferenceAxisType.Relative && column is < XLHelper.MinColumnNumber or > XLHelper.MaxColumnNumber))
-                return null;
-
-            return new RowCol(cell.RowType, row, cell.ColumnType, column, ReferenceStyle.A1);
         }
 
         private static RowCol Set(RowCol rowCol, int row, int column)

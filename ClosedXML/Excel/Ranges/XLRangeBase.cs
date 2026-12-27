@@ -400,7 +400,10 @@ namespace ClosedXML.Excel
             }
 
             if (clearOptions.HasFlag(XLClearOptions.ConditionalFormats))
+            {
                 Worksheet.ConditionalFormats.Clear(SheetRange);
+                Worksheet.ExtensionRules.Clear(SheetRange);
+            }
 
             if (clearOptions.HasFlag(XLClearOptions.DataValidation))
             {
@@ -1020,12 +1023,15 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Check that an insert of rows or columns that expands this range does not put a table on cells of a different table or autofilter.
+        /// The insert also must not move only some cells of a different table.
         /// </summary>
         /// <param name="expandedAddress">The address of this range after the insert.</param>
         /// <param name="rows"><c>true</c> for an insert of rows, <c>false</c> for an insert of columns.</param>
         /// <param name="firstLine">The first new row or column.</param>
         /// <param name="numberOfLines">The number of new rows or columns.</param>
-        /// <exception cref="InvalidOperationException">The insert puts a table on cells of a different table or autofilter.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The insert puts a table on cells of a different table or autofilter, or it moves only some cells of a different table.
+        /// </exception>
         private void ThrowIfTableOverlaps(XLRangeAddress expandedAddress, Boolean rows, Int32 firstLine, Int32 numberOfLines)
         {
             // The insert throws if the new lines do not fit in the sheet.
@@ -1039,7 +1045,7 @@ namespace ClosedXML.Excel
                 ? new Area(firstLine, area.LeftColumn, lastLine, area.RightColumn)
                 : new Area(area.TopRow, firstLine, area.BottomRow, lastLine);
             var insert = new XLCellShift(Worksheet, inserted, IsInsert: true, rows);
-            TableOverlapCheck.ThrowIfTablesOverlap(Worksheet, [insert], table, Area.FromRangeAddress(expandedAddress));
+            TableOverlapCheck.ThrowIfShiftBreaksTables(Worksheet, [insert], table, Area.FromRangeAddress(expandedAddress));
         }
 
         /// <summary>
@@ -1174,32 +1180,10 @@ namespace ClosedXML.Excel
 
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
-            // We deliberately ignore conditional formats and data validation here. Their shifting is handled elsewhere
-            var contentFlags = XLCellsUsedOptions.All
-                & ~XLCellsUsedOptions.ConditionalFormats
-                & ~XLCellsUsedOptions.DataValidation;
-
-            if (formatFromLeft && rangeToReturn.RangeAddress.FirstAddress.ColumnNumber > 1)
-            {
+            if (formatFromLeft && insertedRange.LeftColumn > XLHelper.MinColumnNumber)
                 ShiftedCellFormats.CopyFromLeft(Worksheet, insertedRange, areColumnsMoved);
-            }
-            else
-            {
-                var lastRoUsed = rangeToReturn.LastRowUsed(contentFlags);
-                if (lastRoUsed != null)
-                {
-                    Int32 lastRoReturned = lastRoUsed.RowNumber();
-                    for (Int32 ro = 1; ro <= lastRoReturned; ro++)
-                    {
-                        var styleToUse =
-                            Worksheet.Internals.RowsCollection.TryGetValue(ro, out var row)
-                                ? row.Style
-                                : Worksheet.Style;
-
-                        rangeToReturn.Row(ro).Style = styleToUse;
-                    }
-                }
-            }
+            else if (formatFromLeft && !areColumnsMoved)
+                ShiftedCellFormats.SetDefaultFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }
@@ -1322,32 +1306,10 @@ namespace ClosedXML.Excel
 
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
-            // We deliberately ignore conditional formats and data validation here. Their shifting is handled elsewhere
-            var contentFlags = XLCellsUsedOptions.All
-                & ~XLCellsUsedOptions.ConditionalFormats
-                & ~XLCellsUsedOptions.DataValidation;
-
-            if (formatFromAbove && rangeToReturn.RangeAddress.FirstAddress.RowNumber > 1)
-            {
+            if (formatFromAbove && insertedRange.TopRow > XLHelper.MinRowNumber)
                 ShiftedCellFormats.CopyFromAbove(Worksheet, insertedRange, areRowsMoved);
-            }
-            else
-            {
-                var lastCoUsed = rangeToReturn.LastColumnUsed(contentFlags);
-                if (lastCoUsed != null)
-                {
-                    Int32 lastCoReturned = lastCoUsed.ColumnNumber();
-                    for (Int32 co = 1; co <= lastCoReturned; co++)
-                    {
-                        var styleToUse =
-                            Worksheet.Internals.ColumnsCollection.TryGetValue(co, out var column)
-                                ? column.Style
-                                : Worksheet.Style;
-
-                        rangeToReturn.Style = styleToUse;
-                    }
-                }
-            }
+            else if (formatFromAbove && !areRowsMoved)
+                ShiftedCellFormats.SetDefaultFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }
@@ -1404,7 +1366,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Throw when a delete of this range changes only part of an array formula or a data table.
+        /// Throw when a delete of this range changes only part of an array formula or a data table. A move of only some cells of a table also throws.
         /// </summary>
         internal void ThrowIfDeleteSplitsArrayFormula(XLShiftDeletedCells shiftDeleteCells)
         {
