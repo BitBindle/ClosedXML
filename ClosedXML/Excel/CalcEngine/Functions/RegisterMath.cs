@@ -62,11 +62,10 @@ internal static class RegisterMath
     /// </summary>
     internal static double Exp(double x)
     {
-        // A result below the smallest normal number has fewer digits, so the error is not visible. The result of a number above
-        // the maximum is infinite.
-        const double minNumber = -708;
-        const double maxNumber = 710;
-        if (!(x >= minNumber && x <= maxNumber) || x == 0)
+        // A result below the smallest normal number has fewer digits, so the error is not visible.
+        const double minNormal = -708.39;
+        const double maxFinite = 709.79;
+        if (x is not (>= minNormal and <= maxFinite) || x == 0)
             return Math.Exp(x);
 
         var log2E = new NumberPair(1.4426950408889634, 2.0355273740931033E-17).To64Bits();
@@ -98,6 +97,15 @@ internal static class RegisterMath
 
             return term * sum;
         }
+    }
+
+    /// <summary>
+    /// The value of <c>exp(x-term1-term2)</c>. Two factors have the digits that the subtractions lose.
+    /// </summary>
+    internal static double ExpOfDifference(double x, double term1, double term2)
+    {
+        var difference = Subtract(Subtract(x, term1, out var error1), term2, out var error2);
+        return Multiply(Multiply(Exp(difference), Exp(error1)), Exp(error2));
     }
 
     /// <summary>

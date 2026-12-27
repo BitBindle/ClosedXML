@@ -19,6 +19,7 @@ ClosedXML uses these parts of DnaCalc:
 - The steps and the coefficients of the binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal
   distributions.
 - The steps and the coefficients of the functions `CHISQ.TEST`, `ERF`, `ERFC` and `GAMMALN`.
+- The steps and the coefficients of the beta, F and Student's t-distributions.
 - The steps and the coefficients of the Bessel functions, e.g. `BESSELJ`, and the angle reduction of `SIN` and `COS`.
 - The steps of the logarithms, the inverse circular functions, the hyperbolic functions and `POWER`. They are in
   `ElementaryMath.cs`, `MathTrig.cs` and `XLMath.cs`.
@@ -49,6 +50,8 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
 - `Financial.cs`
+- `IncompleteBeta.cs`
+- `IncompleteBetaInverse.cs`
 - `IncompleteGamma.cs`
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
@@ -65,7 +68,6 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `TimelineGrid.cs`
 - `TimelineStep.cs`
 - `TimeSeries.cs`
-- `WholeShapeBeta.cs`
 
 The rules for the text of a date are in `ClosedXML/Excel/CalcEngine/DateTextParser.cs`.
 

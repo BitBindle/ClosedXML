@@ -43,7 +43,7 @@ public class SpecialFunctionsTests
     [TestCase(1e15, 1e15, 0.5, 0.5, 0.5)]
     public void IncompleteBeta_has_accurate_tails(double a, double b, double x, double lower, double upper)
     {
-        var actual = SpecialFunctions.IncompleteBeta(a, b, x, 1 - x);
+        var actual = IncompleteBeta.GetTails(a, b, x, 1 - x);
         Assert.AreEqual(lower, actual.Lower, lower * 1e-12);
         Assert.AreEqual(upper, actual.Upper, upper * 1e-12);
     }
@@ -72,8 +72,8 @@ public class SpecialFunctionsTests
     public void LogBeta_is_symmetric()
     {
         // The value of 1/6 is the beta function at 2 and 2.
-        Assert.AreEqual(-Math.Log(6), SpecialFunctions.LogBeta(2, 2), 1e-15);
-        Assert.AreEqual(SpecialFunctions.LogBeta(0.5, 1e8), SpecialFunctions.LogBeta(1e8, 0.5));
+        Assert.AreEqual(-Math.Log(6), IncompleteBeta.GetLogBeta(2, 2), 1e-15);
+        Assert.AreEqual(IncompleteBeta.GetLogBeta(0.5, 1e8), IncompleteBeta.GetLogBeta(1e8, 0.5));
     }
 
     [Test]
@@ -88,11 +88,12 @@ public class SpecialFunctionsTests
                     // The result is not a number if no result is found.
                     var gamma = IncompleteGamma.GetQuantile(a, probability, isUpper, 1);
                     Assert.IsFalse(gamma < 0, $"{a}, {probability}, {isUpper}");
-                    foreach (var b in new[] { 1e-10, 2, 1e9 })
-                    {
-                        var beta = SpecialFunctions.InverseIncompleteBeta(a, b, probability, isUpper);
-                        Assert.IsFalse(beta < 0, $"{a}, {b}, {probability}, {isUpper}");
-                    }
+                }
+
+                foreach (var b in new[] { 1e-10, 2, 1e9 })
+                {
+                    var beta = IncompleteBetaInverse.GetQuantile(probability, a, b);
+                    Assert.IsFalse(beta < 0, $"{a}, {b}, {probability}");
                 }
             }
         }

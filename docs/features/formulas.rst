@@ -299,6 +299,10 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   ``CORREL``, ``KURT``, ``SKEW`` and ``Z.TEST``. The mean of equal numbers can have a different last digit. So
   ``SKEW(0.1,0.1,0.1)`` is ``-2.449489742783179`` and not ``#DIV/0!``. This value comes from the steps, and it is not a
   recorded result. ``STEYX`` gives ``#NUM!`` if a rounding error makes the sum of the squares negative.
+* The beta, F and Student's t-distributions, ``F.TEST``, ``T.TEST`` and ``CONFIDENCE.T``. The right tail of the F distribution
+  has fewer digits for 2 degrees of freedom of the numerator, so ``F.DIST.RT(100,2,200002)`` is ``0``. The inverse functions can
+  stop too early for a very small probability. For example, ``F.INV.RT(1E-100,5,200002)`` is about ``39916``, and the exact
+  result is about ``95``. These two values come from the steps, and they are not recorded results.
 
 Rounding
 ========

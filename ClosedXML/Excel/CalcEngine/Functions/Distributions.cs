@@ -20,10 +20,10 @@ internal static class Distributions
 
     public static void Register(FunctionRegistry ce)
     {
-        ce.RegisterFunction("BETADIST", 3, 5, AdaptLastTwoOptional(BetaDist, 0, 1), FunctionFlags.Scalar); // Returns the beta cumulative distribution function
-        ce.RegisterFunction("BETA.DIST", 4, 6, AdaptBetaDist(BetaDist), FutureFlags); // Returns the beta distribution
-        ce.RegisterFunction("BETAINV", 3, 5, AdaptLastTwoOptional(BetaInv, 0, 1), FunctionFlags.Scalar); // Returns the inverse of the beta cumulative distribution function
-        ce.RegisterFunction("BETA.INV", 3, 5, AdaptLastTwoOptional(BetaInv, 0, 1), FutureFlags);
+        ce.RegisterFunction("BETADIST", 3, 5, WithDefaults(AdaptLastTwoOptional(BetaDist, 0, 1), 3, 0, 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the beta cumulative distribution function
+        ce.RegisterFunction("BETA.DIST", 4, 6, WithDefaults(AdaptBetaDist(BetaDist), 4, 0, 1), FutureFlags | FunctionFlags.KeepsSingleValue); // Returns the beta distribution
+        ce.RegisterFunction("BETAINV", 3, 5, WithDefaults(AdaptLastTwoOptional(BetaInv, 0, 1), 3, 0, 1), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the inverse of the beta cumulative distribution function
+        ce.RegisterFunction("BETA.INV", 3, 5, WithDefaults(AdaptLastTwoOptional(BetaInv, 0, 1), 3, 0, 1), FutureFlags | FunctionFlags.KeepsSingleValue);
         ce.RegisterFunction("CHIDIST", 2, 2, Adapt(ChiSquareUpperTail), FunctionFlags.Scalar); // Returns the right-tailed probability of the chi-squared distribution
         ce.RegisterFunction("CHISQ.DIST", 3, 3, Adapt(ChiSquareDist), FutureFlags); // Returns the chi-squared distribution
         ce.RegisterFunction("CHISQ.DIST.RT", 2, 2, Adapt(ChiSquareUpperTail), FutureFlags);
@@ -72,28 +72,45 @@ internal static class Distributions
     /// <summary>
     /// The probability of a value that is not between <c>-t</c> and <c>t</c> in the Student's t-distribution.
     /// </summary>
-    /// <param name="t">A number that is 0 or more.</param>
-    /// <param name="degreesOfFreedom">The degrees of freedom. The number can have a fraction.</param>
-    internal static double GetTwoTailsOfT(double t, double degreesOfFreedom)
+    private static double GetTwoTailsOfT(double t, double degreesOfFreedom)
     {
-        // The square of a large value is infinite, but the probability of one degree of freedom is not 0.
-        if (degreesOfFreedom == 1)
-            return 2 * Math.Atan(1 / t) / Math.PI;
+        var square = RegisterMath.Multiply(t, t);
+        if (double.IsInfinity(square))
+            return double.NaN;
 
-        return GetTailsOfF(t * t, 1, degreesOfFreedom).Upper;
+        var sum = RegisterMath.Add(degreesOfFreedom, square);
+        var x = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(degreesOfFreedom, sum));
+        return x == 1 ? 1 : IncompleteBeta.GetTails(degreesOfFreedom / 2, 0.5, x, RegisterMath.Divide(square, sum)).Lower;
     }
 
     /// <summary>
     /// The two tails of the F distribution.
     /// </summary>
-    internal static (double Lower, double Upper) GetTailsOfF(double f, double degreesOfFreedom1, double degreesOfFreedom2)
+    private static (double Lower, double Upper) GetTailsOfF(double f, double degreesOfFreedom1, double degreesOfFreedom2)
     {
-        // If the ratio is infinite, x is 1. Then y is the reciprocal of the ratio.
-        var ratio = f * (degreesOfFreedom1 / degreesOfFreedom2);
-        var (x, y) = double.IsPositiveInfinity(ratio)
-            ? (1, 1 / f * (degreesOfFreedom2 / degreesOfFreedom1))
-            : SpecialFunctions.SplitRatio(ratio);
-        return SpecialFunctions.IncompleteBeta(degreesOfFreedom1 / 2, degreesOfFreedom2 / 2, x, y);
+        var product = RegisterMath.Multiply(degreesOfFreedom1, f);
+        if (double.IsInfinity(product) || double.IsSubnormal(product))
+            return (double.PositiveInfinity, double.PositiveInfinity);
+
+        if (product == 0)
+            return (0, 1);
+
+        // Excel calculates the smaller number with the reciprocal of the ratio.
+        var isUpper = product > degreesOfFreedom2;
+        var ratio = isUpper
+            ? RegisterMath.Divide(product, degreesOfFreedom2)
+            : RegisterMath.Divide(degreesOfFreedom2, product);
+        if (double.IsInfinity(ratio))
+            return (double.NaN, double.NaN);
+
+        var divisor = RegisterMath.Add(1, ratio);
+        var small = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(1, divisor));
+        var large = RegisterMath.Divide(ratio, divisor);
+        if (!isUpper)
+            return IncompleteBeta.GetTails(degreesOfFreedom1 / 2, degreesOfFreedom2 / 2, small, large);
+
+        var (upper, lower) = IncompleteBeta.GetTails(degreesOfFreedom2 / 2, degreesOfFreedom1 / 2, small, large);
+        return (lower, upper);
     }
 
     private static AnyValue BetaDist(double x, double alpha, double beta, double lowerBound, double upperBound)
@@ -103,37 +120,69 @@ internal static class Distributions
 
     private static ScalarValue BetaDist(double x, double alpha, double beta, bool cumulative, double lowerBound, double upperBound)
     {
-        if (alpha <= 0 || beta <= 0 || x < lowerBound || x > upperBound || lowerBound == upperBound)
+        if (!IsBetaShape(alpha) || !IsBetaShape(beta) || x < lowerBound || x > upperBound || lowerBound >= upperBound)
             return XLError.NumberInvalid;
 
-        var width = upperBound - lowerBound;
-        if (!double.IsFinite(width))
-            return XLError.NumberInvalid;
-
-        var z = (x - lowerBound) / width;
-        var complement = (upperBound - x) / width;
         if (cumulative)
-            return SpecialFunctions.IncompleteBeta(alpha, beta, z, complement).Lower;
+        {
+            // Excel does not use the width for a bound.
+            if (x == lowerBound)
+                return 0;
 
-        if (z == 0)
-            return GetDensityAtBound(alpha, beta / width);
+            if (x == upperBound)
+                return 1;
+        }
+        else if ((x == 0 && alpha <= 1) || (x == 1 && beta <= 1))
+        {
+            // Excel compares the number itself, also for other bounds.
+            return XLError.NumberInvalid;
+        }
 
-        if (complement == 0)
-            return GetDensityAtBound(beta, alpha / width);
+        var width = RegisterMath.Subtract(upperBound, lowerBound);
+        var isInfiniteSum = double.IsInfinity(RegisterMath.Add(alpha, beta));
+        if (!double.IsNormal(width))
+            return cumulative && isInfiniteSum ? XLError.NumberInvalid : XLError.DivisionByZero;
 
-        return SpecialFunctions.BetaKernel(alpha, beta, z, complement) / z / complement / width;
+        var z = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(RegisterMath.Subtract(x, lowerBound), width));
+        if (cumulative)
+        {
+            if (z is 0 or 1 && isInfiniteSum)
+                return XLError.NumberInvalid;
+
+            // This tail is a power, and Excel does not change a power that is less than the smallest normal number.
+            var tail = IncompleteBeta.GetLowerTail(alpha, beta, z);
+            return beta == 1 ? tail : ToResult(tail);
+        }
+
+        if (z is 0 or 1)
+            return 0;
+
+        // Excel stores the density before the division, so a small width does not give a number for a density without all digits.
+        var density = ProbabilityMass.GetBetaDensity(z, alpha, beta);
+        return ToResult(double.IsFinite(density)
+            ? ToNumber(RegisterMath.Divide(XLMath.ToZeroIfSubnormal(density), width))
+            : density);
     }
+
+    private static bool IsBetaShape(double shape) => shape > 0 && !XLMath.IsZeroAsLogical(shape);
+
+    /// <summary>
+    /// Excel has the error <see cref="XLError.NumberInvalid"/> for a number that is too large for a double.
+    /// </summary>
+    private static double ToNumber(double value) => double.IsFinite(value) ? value : double.NaN;
 
     private static AnyValue BetaInv(double probability, double alpha, double beta, double lowerBound, double upperBound)
     {
         // Excel does not accept the probability 1. Its documentation accepts it.
-        if (probability is <= 0 or >= 1 || alpha <= 0 || beta <= 0 || lowerBound >= upperBound)
+        if (!IsBetaShape(probability) || !IsBetaShape(alpha) || !IsBetaShape(beta) || lowerBound >= upperBound)
             return XLError.NumberInvalid;
 
-        // The ratio is infinite at the upper bound.
-        var (x, y) = SpecialFunctions.SplitRatio(SpecialFunctions.InverseIncompleteBeta(alpha, beta, probability, false));
-        var width = upperBound - lowerBound;
-        return x <= 0.5 ? lowerBound + width * x : upperBound - width * y;
+        var x = IncompleteBetaInverse.GetQuantile(probability, alpha, beta);
+        if (!double.IsFinite(x))
+            return XLError.NumberInvalid;
+
+        var offset = RegisterMath.Multiply(x, RegisterMath.Subtract(upperBound, lowerBound));
+        return RegisterMath.Add(lowerBound, XLMath.ToZeroIfSubnormal(offset));
     }
 
     private static ScalarValue ChiSquareUpperTail(CalcContext ctx, double x, double degreesOfFreedom)
@@ -203,14 +252,16 @@ internal static class Distributions
     private static ScalarValue ConfidenceT(CalcContext ctx, double alpha, double standardDeviation, double size)
     {
         size = Math.Truncate(size);
-        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || size < 1)
+        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || XLMath.IsZeroAsLogical(standardDeviation) || size < 1)
             return XLError.NumberInvalid;
 
         // One value has no standard deviation.
         if (size == 1)
             return XLError.DivisionByZero;
 
-        return GetTwoTailsOfTInv(alpha, size - 1) * standardDeviation / Math.Sqrt(size);
+        var scale = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(standardDeviation, RegisterMath.Sqrt(size)));
+        var quantile = GetUpperQuantileOfT(XLMath.ToZeroIfSubnormal(alpha / 2), size - 1);
+        return ToResult(ToNumber(RegisterMath.Multiply(scale, quantile)));
     }
 
     private static ScalarValue ExponentialDist(CalcContext ctx, double x, double lambda, bool cumulative)
@@ -233,7 +284,7 @@ internal static class Distributions
         if (x < 0 || !TryGetDegreesOfF(ref degreesOfFreedom1, ref degreesOfFreedom2))
             return XLError.NumberInvalid;
 
-        return GetTailsOfF(x, degreesOfFreedom1, degreesOfFreedom2).Upper;
+        return GetTailOfF(GetTailsOfF(x, degreesOfFreedom1, degreesOfFreedom2).Upper, degreesOfFreedom1);
     }
 
     private static AnyValue FDist(CalcContext ctx, double x, double degreesOfFreedom1, double degreesOfFreedom2, bool cumulative)
@@ -241,15 +292,60 @@ internal static class Distributions
         if (x < 0 || !TryGetDegreesOfF(ref degreesOfFreedom1, ref degreesOfFreedom2))
             return XLError.NumberInvalid;
 
-        if (cumulative)
-            return GetTailsOfF(x, degreesOfFreedom1, degreesOfFreedom2).Lower;
+        var result = cumulative
+            ? GetTailOfF(GetTailsOfF(x, degreesOfFreedom1, degreesOfFreedom2).Lower, degreesOfFreedom2)
+            : ToResult(GetDensityOfF(x, degreesOfFreedom1, degreesOfFreedom2));
+        return result.ToAnyValue();
+    }
+
+    /// <summary>
+    /// Get the result for a tail of the F distribution.
+    /// </summary>
+    /// <param name="tail">The probability of the tail.</param>
+    /// <param name="degreesOfFreedom">The degrees of freedom of the other tail.</param>
+    private static ScalarValue GetTailOfF(double tail, double degreesOfFreedom)
+    {
+        // This tail is a power, and Excel does not change a power that is less than the smallest normal number.
+        return degreesOfFreedom == 2 && double.IsFinite(tail) ? tail : ToResult(tail);
+    }
+
+    private static double GetDensityOfF(double x, double degreesOfFreedom1, double degreesOfFreedom2)
+    {
+        var product = RegisterMath.Multiply(degreesOfFreedom1, x);
+        if (double.IsInfinity(product))
+            return double.NaN;
+
+        if (double.IsSubnormal(x))
+            return double.PositiveInfinity;
 
         if (x == 0)
-            return GetDensityAtBound(degreesOfFreedom1 / 2, 1);
+            return degreesOfFreedom1 < 2 ? double.NaN : degreesOfFreedom1 == 2 ? 1 : 0;
 
-        var ratio = x * (degreesOfFreedom1 / degreesOfFreedom2);
-        var (z, complement) = SpecialFunctions.SplitRatio(ratio);
-        return SpecialFunctions.BetaKernel(degreesOfFreedom1 / 2, degreesOfFreedom2 / 2, z, complement) / x;
+        var a = degreesOfFreedom1 / 2;
+        var b = degreesOfFreedom2 / 2;
+        var sum = RegisterMath.Add(a, b);
+        var logarithm = ElementaryMath.Log(x);
+        var isLarge = product > degreesOfFreedom2;
+        var power = isLarge ? -RegisterMath.Multiply(b, logarithm) : RegisterMath.Multiply(a, logarithm);
+        var (ratio1, ratio2) = isLarge
+            ? (RegisterMath.Divide(degreesOfFreedom2, degreesOfFreedom1), RegisterMath.Divide(degreesOfFreedom2, product))
+            : (RegisterMath.Divide(degreesOfFreedom1, degreesOfFreedom2), RegisterMath.Divide(product, degreesOfFreedom2));
+        var difference = RegisterMath.Subtract(RegisterMath.LogOnePlus(ratio1), RegisterMath.LogOnePlus(ratio2));
+        var exponent = RegisterMath.Add(power, RegisterMath.Multiply(sum, difference));
+
+        // The factor is the gamma functions of Stirling's formula. It does not depend on x.
+        const double logOfTwoSqrtPi = 1.2655121234846454;
+        var (small, large) = a <= b ? (a, b) : (b, a);
+        var factor = RegisterMath.Add(
+            -ElementaryMath.Log(2 * small) / 2,
+            RegisterMath.Multiply(0.5, RegisterMath.LogOnePlus(RegisterMath.Divide(small, large))));
+        return ToNumber(ProbabilityMass.GetExponential(
+            0,
+            [
+                ProbabilityMass.GetStirlingError(a), ProbabilityMass.GetStirlingError(b), -ProbabilityMass.GetStirlingError(sum),
+                logOfTwoSqrtPi, factor, -exponent
+            ],
+            x));
     }
 
     private static ScalarValue FUpperInv(CalcContext ctx, double probability, double degreesOfFreedom1, double degreesOfFreedom2)
@@ -267,15 +363,44 @@ internal static class Distributions
         if (probability is < 0 or > 1 || !TryGetDegreesOfF(ref degreesOfFreedom1, ref degreesOfFreedom2))
             return XLError.NumberInvalid;
 
-        var ratio = SpecialFunctions.InverseIncompleteBeta(degreesOfFreedom1 / 2, degreesOfFreedom2 / 2, probability, isUpper);
-        return ratio * (degreesOfFreedom2 / degreesOfFreedom1);
+        // The other bound of the distribution is infinite.
+        if (probability == (isUpper ? 0 : 1))
+            return XLError.NumberInvalid;
+
+        if (probability is 0 or 1)
+            return 0;
+
+        if (probability > 0.5)
+        {
+            probability = 1 - probability;
+            isUpper = !isUpper;
+        }
+
+        var (a, b) = isUpper
+            ? (degreesOfFreedom2 / 2, degreesOfFreedom1 / 2)
+            : (degreesOfFreedom1 / 2, degreesOfFreedom2 / 2);
+        var x = IncompleteBetaInverse.GetQuantile(probability, a, b);
+        if (!double.IsFinite(x))
+            return ToResult(x);
+
+        // The result is the quotient of x and 1-x, times the quotient of the degrees of freedom.
+        const double maxLogOnePlus = 0.375;
+        var complement = RegisterMath.Subtract(1, x);
+        var numerator = complement < maxLogOnePlus ? RegisterMath.LogOnePlus(-complement) : ElementaryMath.Log(x);
+        var denominator = RegisterMath.LogOnePlus(-x);
+        if (isUpper)
+            (numerator, denominator) = (denominator, numerator);
+
+        return ToResult(ToNumber(ProbabilityMass.GetExponential(
+            ElementaryMath.Log(degreesOfFreedom2),
+            [-numerator, ElementaryMath.Log(degreesOfFreedom1), denominator])));
     }
 
     private static bool TryGetDegreesOfF(ref double degreesOfFreedom1, ref double degreesOfFreedom2)
     {
         degreesOfFreedom1 = Math.Truncate(degreesOfFreedom1);
         degreesOfFreedom2 = Math.Truncate(degreesOfFreedom2);
-        return degreesOfFreedom1 is >= 1 and < MaxDegreesOfFreedom && degreesOfFreedom2 is >= 1 and < MaxDegreesOfFreedom;
+        return degreesOfFreedom1 is >= 1 and <= MaxDegreesOfFreedom && degreesOfFreedom2 is >= 1 and <= MaxDegreesOfFreedom;
     }
 
     private static ScalarValue Gamma(CalcContext ctx, double x)
@@ -339,7 +464,7 @@ internal static class Distributions
     /// Get the result of a function that uses infinity for a division by zero. Excel uses zero for a number that is less than
     /// the smallest normal number.
     /// </summary>
-    private static ScalarValue ToResult(double value)
+    internal static ScalarValue ToResult(double value)
     {
         if (double.IsNaN(value))
             return XLError.NumberInvalid;
@@ -532,7 +657,7 @@ internal static class Distributions
         if (cumulative)
         {
             var complement = RegisterMath.Subtract(1, successProbability);
-            return ToResult(WholeShapeBeta.GetTails(successes, secondShape, successProbability, complement).Lower);
+            return ToResult(IncompleteBeta.GetTails(successes, secondShape, successProbability, complement).Lower);
         }
 
         var trials = RegisterMath.Add(successes, failures);
@@ -561,11 +686,11 @@ internal static class Distributions
     private static ScalarValue TTails(CalcContext ctx, double x, double degreesOfFreedom, double tails)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
-        tails = Math.Truncate(tails);
+        tails = XLMath.ToWholeNumber(tails);
         if (x < 0 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom || tails is not (1 or 2))
             return XLError.NumberInvalid;
 
-        return GetTwoTailsOfT(x, degreesOfFreedom) / 2 * tails;
+        return ToResult(GetTwoTailsOfT(x, degreesOfFreedom) / 2 * tails);
     }
 
     private static ScalarValue TDist(CalcContext ctx, double x, double degreesOfFreedom, bool cumulative)
@@ -574,20 +699,63 @@ internal static class Distributions
         if (degreesOfFreedom == 0 && !cumulative)
             return XLError.DivisionByZero;
 
+        if (!cumulative)
+            return GetDensityOfT(x, degreesOfFreedom);
+
         // Excel has the upper limit only for the probability, not for the density.
-        if (degreesOfFreedom < 1 || (cumulative && degreesOfFreedom > MaxDegreesOfFreedom))
+        if (degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
-        if (cumulative)
-            return GetLowerTailOfT(x, degreesOfFreedom);
+        return ToResult(GetLowerTailOfT(x, degreesOfFreedom));
+    }
 
-        // The density is 0 if the square is infinite.
-        var square = x / degreesOfFreedom * x;
-        if (double.IsPositiveInfinity(square))
-            return 0;
+    private static ScalarValue GetDensityOfT(double x, double degreesOfFreedom)
+    {
+        // Excel finds a divisor of 0 before it finds a wrong argument.
+        var square = RegisterMath.Multiply(x, x);
+        if (double.IsInfinity(square))
+            return XLError.NumberInvalid;
 
-        var exponent = -(degreesOfFreedom + 1) / 2 * XLMath.LogOnePlus(square);
-        return Math.Exp(exponent - SpecialFunctions.LogBeta(0.5, degreesOfFreedom / 2)) / Math.Sqrt(degreesOfFreedom);
+        if (degreesOfFreedom == -square)
+            return XLError.DivisionByZero;
+
+        if (degreesOfFreedom < 0)
+            return XLError.NumberInvalid;
+
+        if (degreesOfFreedom == 1)
+        {
+            var divisor = RegisterMath.Multiply(Math.PI, RegisterMath.Add(1, square));
+            return ToResult(double.IsInfinity(divisor) ? divisor : RegisterMath.Divide(1, divisor));
+        }
+
+        // This density is a power, and Excel does not change a power that is less than the smallest normal number.
+        if (degreesOfFreedom == 2)
+            return RegisterMath.Exp(RegisterMath.Multiply(-1.5, ElementaryMath.Log(RegisterMath.Add(2, square))));
+
+        var half = degreesOfFreedom / 2;
+        var mean = (degreesOfFreedom + 1) / 2;
+        var exponent = RegisterMath.Subtract(
+            RegisterMath.Subtract(ProbabilityMass.GetStirlingError(mean), ProbabilityMass.GetStirlingError(half)),
+            ProbabilityMass.GetDeviance(half, mean));
+        var ratio = RegisterMath.Divide(square, degreesOfFreedom);
+        var sumOfOne = RegisterMath.Add(1, ratio);
+        if (ratio < 1)
+        {
+            var sum = RegisterMath.Add(degreesOfFreedom, square);
+            if (double.IsInfinity(sum))
+                return XLError.NumberInvalid;
+
+            var deviance = ProbabilityMass.GetDeviance(half, RegisterMath.Multiply(0.5, sum));
+            exponent = RegisterMath.Subtract(exponent, RegisterMath.Subtract(RegisterMath.Multiply(0.5, square), deviance));
+        }
+        else
+        {
+            exponent = RegisterMath.Subtract(exponent, RegisterMath.Multiply(half, ElementaryMath.Log(sumOfOne)));
+        }
+
+        const double reciprocalOfSqrtTwoPi = 0.3989422804014327;
+        var factor = RegisterMath.Divide(reciprocalOfSqrtTwoPi, RegisterMath.Sqrt(sumOfOne));
+        return ToResult(RegisterMath.Multiply(RegisterMath.Exp(exponent), factor));
     }
 
     private static ScalarValue TTwoTails(CalcContext ctx, double x, double degreesOfFreedom)
@@ -601,29 +769,24 @@ internal static class Distributions
         if (degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
-        return GetLowerTailOfT(-x, degreesOfFreedom);
+        return ToResult(GetLowerTailOfT(-x, degreesOfFreedom));
     }
 
     private static double GetLowerTailOfT(double x, double degreesOfFreedom)
     {
         var tail = GetTwoTailsOfT(Math.Abs(x), degreesOfFreedom) / 2;
-        return x > 0 ? 1 - tail : tail;
+        return x > 0 ? RegisterMath.Subtract(1, tail) : tail;
     }
 
     private static ScalarValue TTwoTailsInv(CalcContext ctx, double probability, double degreesOfFreedom)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
 
-        // Excel has a check only for the half of the probability. Above 1, the result is the one for the other tail.
-        if (probability is < 0 or >= 2 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
+        if (degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
-        if (XLMath.ToZeroIfSubnormal(probability / 2) == 0)
-            return GetTInvOfZero(degreesOfFreedom);
-
-        return probability > 1
-            ? -GetTwoTailsOfTInv(2 - probability, degreesOfFreedom)
-            : GetTwoTailsOfTInv(probability, degreesOfFreedom);
+        // Excel has a check only for the half of the probability. Above 1, the result is the one for the other tail.
+        return ToResult(GetUpperQuantileOfT(XLMath.ToZeroIfSubnormal(probability / 2), degreesOfFreedom));
     }
 
     private static ScalarValue TInv(CalcContext ctx, double probability, double degreesOfFreedom)
@@ -632,37 +795,50 @@ internal static class Distributions
         if (probability is < 0 or >= 1 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
-        // Excel uses zero for a product without all digits. The product is an angle or the probability of two tails.
-        if (XLMath.ToZeroIfSubnormal(probability * (degreesOfFreedom == 1 ? Math.PI : 2)) == 0)
-            return GetTInvOfZero(degreesOfFreedom);
+        if (XLMath.IsZeroAsLogical(probability))
+            probability = 0;
 
-        return probability < 0.5
-            ? -GetTwoTailsOfTInv(2 * probability, degreesOfFreedom)
-            : GetTwoTailsOfTInv(2 * (1 - probability), degreesOfFreedom);
+        // The smaller tail has more digits.
+        return ToResult(probability < 0.5
+            ? -GetUpperQuantileOfT(probability, degreesOfFreedom)
+            : GetUpperQuantileOfT(1 - probability, degreesOfFreedom));
     }
 
     /// <summary>
-    /// The inverse of the probability 0. Excel divides by the tangent only for one degree of freedom.
+    /// The value for which the upper tail has a probability.
     /// </summary>
-    private static XLError GetTInvOfZero(double degreesOfFreedom)
+    private static double GetUpperQuantileOfT(double probability, double degreesOfFreedom)
     {
-        return degreesOfFreedom == 1 ? XLError.DivisionByZero : XLError.NumberInvalid;
-    }
+        if (probability is < 0 or >= 1)
+            return double.NaN;
 
-    /// <summary>
-    /// The value for which <see cref="GetTwoTailsOfT"/> gives the probability.
-    /// </summary>
-    private static double GetTwoTailsOfTInv(double probability, double degreesOfFreedom)
-    {
-        // The square of the value can be infinite only for one degree of freedom.
+        if (probability == 0.5)
+            return 0;
+
+        if (probability > 0.5)
+            return -GetUpperQuantileOfT(1 - probability, degreesOfFreedom);
+
         if (degreesOfFreedom == 1)
         {
-            return probability > 0.5
-                ? Math.Tan(Math.PI * (1 - probability) / 2)
-                : 1 / Math.Tan(Math.PI * probability / 2);
+            var angle = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(Math.PI, probability));
+            return angle == 0 ? double.PositiveInfinity : RegisterMath.Divide(1, CircularMath.Tan(angle));
         }
 
-        return Math.Sqrt(degreesOfFreedom * SpecialFunctions.InverseIncompleteBeta(0.5, degreesOfFreedom / 2, probability, true));
+        var tails = XLMath.ToZeroIfSubnormal(2 * probability);
+        if (tails == 0)
+            return double.NaN;
+
+        // The complement has more digits for a result near 0.
+        const double maxTails = 0.9;
+        if (tails <= maxTails)
+        {
+            var x = IncompleteBetaInverse.GetQuantile(tails, degreesOfFreedom / 2, 0.5);
+            var ratio = RegisterMath.Subtract(RegisterMath.Divide(1, XLMath.ToZeroIfSubnormal(x)), 1);
+            return ToNumber(RegisterMath.Sqrt(RegisterMath.Multiply(degreesOfFreedom, ratio)));
+        }
+
+        var y = XLMath.ToZeroIfSubnormal(IncompleteBetaInverse.GetQuantile(1 - tails, 0.5, degreesOfFreedom / 2));
+        return ToNumber(RegisterMath.Sqrt(RegisterMath.Divide(RegisterMath.Multiply(degreesOfFreedom, y), RegisterMath.Subtract(1, y))));
     }
 
     private static AnyValue Weibull(CalcContext ctx, double x, double alpha, double beta, bool cumulative)
@@ -697,7 +873,7 @@ internal static class Distributions
     }
 
     /// <summary>
-    /// The density of a gamma or beta distribution at a bound.
+    /// The density of a Weibull distribution at zero.
     /// </summary>
     /// <param name="shape">The shape for this bound.</param>
     /// <param name="density">The density for the shape 1.</param>

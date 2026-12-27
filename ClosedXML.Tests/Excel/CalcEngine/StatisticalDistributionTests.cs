@@ -60,18 +60,18 @@ public class StatisticalDistributionTests
     [TestCase("F.INV(0.001,12,1)", 0.05363851051490185)]
     [TestCase("FINV(0.6,1,1)", 0.5278640450004207)]
     [TestCase("T.DIST(-40,5,TRUE)", 9.205981085886477E-8)]
-    [TestCase("T.DIST(-1E200,1,TRUE)", 3.183098861837907E-201)]
+    [TestCase("T.DIST(-1E150,1,TRUE)", 3.183098861837907E-151)]
     [TestCase("T.DIST(0.5,1000000,TRUE)", 0.6914624062638143)]
     [TestCase("T.DIST(-9,2.9,FALSE)", 1.322460963731209E-3)]
     [TestCase("T.DIST(2,1E10,FALSE)", 0.05399096652263647)]
     [TestCase("T.DIST.RT(30,200)", 2.862080604413926E-76)]
-    [TestCase("T.DIST.2T(1E-9,4)", 0.99999999925)]
+    [TestCase("T.DIST.2T(1E-9,4)", 1)] // Excel uses the square of the first argument
     [TestCase("T.DIST.2T(1E30,3)", 2.205315581687168E-90)]
     [TestCase("TDIST(3.5,12,1)", 2.190934715874074E-3)]
     [TestCase("T.INV(1E-100,4)", -1.316074012952492E+25)]
     [TestCase("T.INV(0.4999999,9)", -2.577087723722015E-7)]
     [TestCase("T.INV.2T(1E-250,1)", 6.366197723675813E+249)]
-    [TestCase("T.INV.2T(0.001,1000000)", 3.290536461248691)]
+    [TestCase("T.INV.2T(0.001,1000000)", 3.290536461259913)]
     [TestCase("TINV(0.99,3)", 0.01360405469103669)]
     [TestCase("EXPON.DIST(1E-15,2,TRUE)", 1.999999999999998E-15)]
     [TestCase("EXPONDIST(3,0.5,FALSE)", 0.1115650800742149)]
@@ -165,6 +165,7 @@ public class StatisticalDistributionTests
     [TestCase("POISSON.DIST(2,5,TRUE)", 0.124652, 1e-6)]
     [TestCase("POISSON.DIST(2,5,FALSE)", 0.084224, 1e-6)]
     [TestCase("TDIST(1.959999998,60,2)", 0.05464493, 1e-8)]
+    [TestCase("TDIST(1.959999998,60,1.9999999)", 0.05464493, 1e-8)]
     [TestCase("TDIST(1.959999998,60,1)", 0.027322465, 1e-9)]
     [TestCase("T.DIST(60,1,TRUE)", 0.99469533, 1e-8)]
     [TestCase("T.DIST(8,3,FALSE)", 0.00073691, 1e-8)]
@@ -182,12 +183,10 @@ public class StatisticalDistributionTests
 
     [TestCase("BETADIST(0,2,3)", 0)]
     [TestCase("BETADIST(1,2,3)", 1)]
-    [TestCase("BETADIST(-1,2,3,-1,)", 0)] // An omitted bound of the interval is 0
-    [TestCase("BETA.DIST(0,1,3,FALSE)", 3)]
+    [TestCase("BETADIST(-1,2,3,-1,)", 0)]
     [TestCase("BETA.DIST(0,2,3,FALSE)", 0)]
-    [TestCase("BETA.DIST(3,3,1,FALSE,1,3)", 1.5)]
+    [TestCase("BETA.DIST(3,3,1,FALSE,1,3)", 0)]
     [TestCase("BETA.DIST(1,3,2,FALSE)", 0)]
-    [TestCase("BETA.INV(1E-300,0.001,1)", 0)] // The value is too small for a double
     [TestCase("CHIDIST(0,1)", 1)]
     [TestCase("CHISQ.DIST(0,1,TRUE)", 0)]
     [TestCase("CHISQ.DIST(0,2,FALSE)", 0.5)]
@@ -200,7 +199,6 @@ public class StatisticalDistributionTests
     [TestCase("F.DIST(0,1,1,TRUE)", 0)]
     [TestCase("F.DIST(0,2,5,FALSE)", 1)]
     [TestCase("F.DIST(0,3,5,FALSE)", 0)]
-    [TestCase("F.DIST(1E308,1000,1,TRUE)", 1)] // The product with the degrees of freedom is infinite
     [TestCase("F.INV(0,3,5)", 0)]
     [TestCase("F.INV.RT(1,3,5)", 0)]
     [TestCase("GAMMA(1)", 1)]
@@ -221,8 +219,8 @@ public class StatisticalDistributionTests
     [TestCase("HYPGEOM.DIST(0,0,0,0,TRUE)", 1)]
     [TestCase("POISSON.DIST(0,800,FALSE)", 0)]
     [TestCase("T.DIST(0,3,TRUE)", 0.5)]
-    [TestCase("T.DIST(1E200,3,FALSE)", 0)]
-    [TestCase("T.DIST(1E200,3,TRUE)", 1)]
+    [TestCase("T.DIST(1E150,3,FALSE)", 0)]
+    [TestCase("T.DIST(1E150,3,TRUE)", 1)]
     [TestCase("T.DIST.2T(0,1)", 1)]
     [TestCase("T.DIST.2T(0,2)", 1)]
     [TestCase("T.INV(0.5,1)", 0)]
@@ -256,7 +254,6 @@ public class StatisticalDistributionTests
     [TestCase("CHISQ.INV(1,3)")]
     [TestCase("FINV(0,3,5)")]
     [TestCase("F.INV(1,3,5)")]
-    [TestCase("F.INV.RT(1E-300,1,1)")]
     [TestCase("GAMMA.INV(1,3,5)")]
     [TestCase("T.INV(1,5)")]
     [TestCase("GAMMA(172)")]
@@ -300,14 +297,15 @@ public class StatisticalDistributionTests
     [TestCase("CONFIDENCE.NORM(0.5,1,0.9)")]
     [TestCase("CONFIDENCE.T(0,1,5)")]
     [TestCase("CONFIDENCE.T(0.5,0,5)")]
+    [TestCase("CONFIDENCE.T(0.5,2^-1030,5)")]
     [TestCase("CONFIDENCE.T(0.5,1,0)")]
     [TestCase("EXPONDIST(-1,1,TRUE)")]
     [TestCase("EXPON.DIST(1,0,TRUE)")]
     [TestCase("FDIST(-1,1,1)")]
     [TestCase("FDIST(1,0.9,1)")]
     [TestCase("F.DIST.RT(1,1,0.9)")]
-    [TestCase("F.DIST.RT(1,10000000000,1)")]
-    [TestCase("F.DIST(1,1,10000000000,TRUE)")]
+    [TestCase("F.DIST.RT(1,10000000001,1)")]
+    [TestCase("F.DIST(1,1,10000000001,TRUE)")]
     [TestCase("F.DIST(-1,1,1,TRUE)")]
     [TestCase("FINV(-0.1,1,1)")]
     [TestCase("F.INV(1.1,1,1)")]
@@ -346,6 +344,7 @@ public class StatisticalDistributionTests
     [TestCase("TDIST(1,0.9,1)")]
     [TestCase("TDIST(1,5,0.9)")]
     [TestCase("TDIST(1,5,3)")]
+    [TestCase("TDIST(1,5,2.9999999)")] // Nearly a whole number
     [TestCase("T.DIST(1,0,TRUE)")]
     [TestCase("T.DIST.2T(-1,5)")]
     [TestCase("T.DIST.2T(1,0)")]
@@ -447,8 +446,8 @@ public class StatisticalDistributionTests
             {
                 foreach (var probability in new[] { 1E-100, 1E-9, 0.01, 0.3, 0.5, 0.7, 0.999999 })
                 {
-                    // A value near 1 has no digits for the upper tail.
-                    if (probability < 0.9)
+                    // A value near 1 has no digits for the upper tail. Excel can stop too early for a small tail.
+                    if (probability is > 1E-50 and < 0.9)
                         AssertProbability(probability, FormattableString.Invariant($"BETA.DIST(BETA.INV({probability:R},{shape1},{shape2}),{shape1},{shape2},TRUE)"));
                     AssertProbability(probability, FormattableString.Invariant($"GAMMA.DIST(GAMMA.INV({probability:R},{shape1},3),{shape1},3,TRUE)"));
 
@@ -456,7 +455,9 @@ public class StatisticalDistributionTests
                     if (probability > (shape1 == 0.5 ? 0.001 : 1E-50))
                         AssertProbability(probability, FormattableString.Invariant($"CHISQ.DIST.RT(CHISQ.INV.RT({probability:R},{2 * shape1}),{2 * shape1})"));
 
-                    AssertProbability(probability, FormattableString.Invariant($"F.DIST.RT(F.INV.RT({probability:R},{2 * shape1},{2 + 2 * shape2}),{2 * shape1},{2 + 2 * shape2})"));
+                    // Excel has only an absolute accuracy for 2 degrees of freedom, and it can stop too early for a small tail.
+                    if (probability > (shape1 == 1 ? 1E-5 : 1E-50))
+                        AssertProbability(probability, FormattableString.Invariant($"F.DIST.RT(F.INV.RT({probability:R},{2 * shape1},{2 + 2 * shape2}),{2 * shape1},{2 + 2 * shape2})"));
                     AssertProbability(probability, FormattableString.Invariant($"T.DIST(T.INV({probability:R},{2 * shape1}),{2 * shape1},TRUE)"));
                     AssertProbability(probability, FormattableString.Invariant($"T.DIST.2T(T.INV.2T({probability:R},{2 * shape1}),{2 * shape1})"));
                 }
@@ -514,7 +515,6 @@ public class StatisticalDistributionTests
     [TestCase("WEIBULL.DIST(1E300,0.00001,1E-10,FALSE)", 3.678700469954830e-306)]
     [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,TRUE)", 0.3284099508721993)]
     [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,FALSE)", 2.673648142301530e196)]
-    [TestCase("F.DIST.RT(1E308,1000,1)", 7.976851146277163e-155)]
     [TestCase("GAUSS(1E-170)", 3.989422804014327e-171)]
     public void Range_of_double_does_not_change_result(string formula, double expected)
     {
@@ -548,7 +548,10 @@ public class StatisticalDistributionTests
     }
 
     [TestCase("BETA.DIST(0.999,EXP(-737),EXP(-737),TRUE)")]
-    [TestCase("BETA.DIST(0,2,2,TRUE,-1E308,1E308)")]
+    [TestCase("BETA.DIST(0,1,3,FALSE)")]
+    [TestCase("BETA.INV(1E-300,0.001,1)")]
+    [TestCase("T.DIST(1E200,3,FALSE)")]
+    [TestCase("T.DIST(1E200,3,TRUE)")]
     [TestCase("BETA.INV(0.5,2,2,-1E308,1E308)")]
     [TestCase("BETA.INV(1E-300,1E300,EXP(-737))")]
     [TestCase("GAMMA.DIST(1E308,EXP(-737),1,TRUE)")]

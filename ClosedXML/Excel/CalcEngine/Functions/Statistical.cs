@@ -302,8 +302,8 @@ namespace ClosedXML.Excel.CalcEngine
                     return -RegisterMath.ExpMinusOne(RegisterMath.Multiply(n, ElementaryMath.Log(q)));
 
                 return x == n - 1
-                    ? WholeShapeBeta.GetTails(1, n, q, RegisterMath.Subtract(1, q)).Upper
-                    : XLMath.ToZeroIfSubnormal(WholeShapeBeta.GetTails(x + 1, n - x, p, q).Lower);
+                    ? IncompleteBeta.GetTails(1, n, q, RegisterMath.Subtract(1, q)).Upper
+                    : XLMath.ToZeroIfSubnormal(IncompleteBeta.GetTails(x + 1, n - x, p, q).Lower);
             }
         }
 
@@ -344,7 +344,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (x == n)
                 return 1;
 
-            return x == 0 ? ProbabilityMass.GetBinomial(0, n, p, q) : WholeShapeBeta.GetTails(x + 1, n - x, p, q).Upper;
+            return x == 0 ? ProbabilityMass.GetBinomial(0, n, p, q) : IncompleteBeta.GetTails(x + 1, n - x, p, q).Upper;
         }
 
         /// <summary>
@@ -634,16 +634,20 @@ namespace ClosedXML.Excel.CalcEngine
             if (sample1.Variance == 0 || sample2.Variance == 0)
                 return XLError.DivisionByZero;
 
-            // The larger variance is the numerator. A product that is too large for a number has no tail.
+            // The larger variance is the numerator.
             if (sample1.Variance <= sample2.Variance)
                 (sample1, sample2) = (sample2, sample1);
 
-            var ratio = RegisterMath.Divide(sample1.Variance, sample2.Variance);
-            if (!double.IsFinite(RegisterMath.Multiply(sample1.Count - 1, ratio)))
+            double degrees1 = sample1.Count - 1;
+            double degrees2 = sample2.Count - 1;
+            var numerator = RegisterMath.Multiply(degrees1, RegisterMath.Divide(sample1.Variance, sample2.Variance));
+            var divisor = RegisterMath.Add(degrees2, numerator);
+            if (double.IsInfinity(divisor))
                 return XLError.NumberInvalid;
 
-            var (lower, upper) = Distributions.GetTailsOfF(ratio, sample1.Count - 1, sample2.Count - 1);
-            return XLMath.ToZeroIfSubnormal(2 * Math.Min(lower, upper));
+            var x = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(degrees2, divisor));
+            var tail = IncompleteBeta.GetTails(degrees2 / 2, degrees1 / 2, x, RegisterMath.Divide(numerator, divisor)).Lower;
+            return Distributions.ToResult(2 * Math.Min(tail, 1 - tail)).ToAnyValue();
         }
 
         private static AnyValue GeoMean(CalcContext ctx, Span<AnyValue> args)
@@ -1554,15 +1558,21 @@ namespace ClosedXML.Excel.CalcEngine
             if (squareError == 0)
                 return XLError.DivisionByZero;
 
-            var statistic = Math.Abs(RegisterMath.Divide(difference, RegisterMath.Sqrt(squareError)));
-            if (!double.IsFinite(RegisterMath.Multiply(statistic, statistic)))
+            var statistic = RegisterMath.Divide(difference, RegisterMath.Sqrt(squareError));
+            var square = RegisterMath.Multiply(statistic, statistic);
+            if (!double.IsFinite(square))
                 return XLError.NumberInvalid;
 
-            // The square of the error is too large for a number.
-            if (degreesOfFreedom == 0)
-                return statistic == 0 ? XLError.DivisionByZero : XLError.NumberInvalid;
+            var sum = RegisterMath.Add(degreesOfFreedom, square);
+            if (sum == 0)
+                return XLError.DivisionByZero;
 
-            return XLMath.ToZeroIfSubnormal(Distributions.GetTwoTailsOfT(statistic, degreesOfFreedom) / 2 * tails);
+            if (degreesOfFreedom == 0)
+                return XLError.NumberInvalid;
+
+            var x = Divide(degreesOfFreedom, sum);
+            var tail = IncompleteBeta.GetTails(degreesOfFreedom / 2, 0.5, x, RegisterMath.Subtract(1, x)).Lower;
+            return Distributions.ToResult(tail / 2 * tails).ToAnyValue();
         }
 
         private static AnyValue Var(CalcContext ctx, Span<AnyValue> args)

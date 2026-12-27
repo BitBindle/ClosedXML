@@ -3,8 +3,8 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// The regularized incomplete beta functions for shapes that are whole numbers, with the steps of Excel. They are the tails
-/// of the binomial and the negative binomial distribution.
+/// The regularized incomplete beta functions with the steps of Excel. They are the tails of the beta distribution. The binomial
+/// distribution, the F-distribution and Student's t-distribution also use them.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -16,7 +16,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// <see cref="double.NaN"/> is <see cref="XLError.NumberInvalid"/>.
 /// </para>
 /// </remarks>
-internal static class WholeShapeBeta
+internal static class IncompleteBeta
 {
     private const double Epsilon = 1d / (1L << 52);
 
@@ -27,7 +27,7 @@ internal static class WholeShapeBeta
     private const double MinTail = 1.0020841800044864E-292;
 
     /// <summary>
-    /// The number that Excel adds to a small first shape.
+    /// The number that Excel adds to a small shape before the asymptotic expansion.
     /// </summary>
     private const int ShapeSteps = 20;
 
@@ -37,12 +37,20 @@ internal static class WholeShapeBeta
     private const int MaxSumShape = 40;
 
     /// <summary>
+    /// Get the lower tail for a number that Excel subtracts from 1.
+    /// </summary>
+    internal static double GetLowerTail(double a, double b, double x)
+    {
+        return x == 1 ? 1 : GetTails(a, b, x, RegisterMath.Subtract(1, x)).Lower;
+    }
+
+    /// <summary>
     /// Get the two tails.
     /// </summary>
-    /// <param name="a">The first shape, a whole number greater than 0.</param>
-    /// <param name="b">The second shape, a whole number greater than 0.</param>
+    /// <param name="a">The first shape, a number greater than 0.</param>
+    /// <param name="b">The second shape, a number greater than 0.</param>
     /// <param name="x">A number from 0 to 1.</param>
-    /// <param name="y">The value <c>1-x</c>.</param>
+    /// <param name="y">The value <c>1-x</c>. It is a parameter, because the difference can lose digits.</param>
     internal static (double Lower, double Upper) GetTails(double a, double b, double x, double y)
     {
         if (x == 0)
@@ -51,11 +59,20 @@ internal static class WholeShapeBeta
         if (y == 0)
             return (1, 0);
 
+        if (a == 0.5 && b == 0.5)
+            return GetTailsOfHalfShapes(x);
+
         if (b == 1)
             return GetTailsOfPower(a, x);
 
         if (a == 1)
             return GetTailsOfFirstUnitShape(b, x);
+
+        if (Math.Max(a, b) < Epsilon * Epsilon)
+            return GetTailsOfTinyShapes(a, b);
+
+        if (Math.Min(a, b) <= 1)
+            return GetTailsOfSmallShape(a, b, x, y);
 
         // Calculate the tail that is not near 1.
         var sum = RegisterMath.Add(a, b);
@@ -72,6 +89,100 @@ internal static class WholeShapeBeta
 
         var complement = RegisterMath.GetComplement(tail);
         return isUpper ? (complement, tail) : (tail, complement);
+    }
+
+    /// <summary>
+    /// The tails for two shapes of 1/2. They are inverse sines.
+    /// </summary>
+    private static (double Lower, double Upper) GetTailsOfHalfShapes(double x)
+    {
+        const double maxLower = 0.9;
+        var isLower = x < maxLower;
+        var angle = ElementaryMath.Asin(RegisterMath.Sqrt(isLower ? x : RegisterMath.Subtract(1, x)));
+        var tail = RegisterMath.Divide(2 * angle, Math.PI);
+        var complement = RegisterMath.GetComplement(tail);
+        return isLower ? (tail, complement) : (complement, tail);
+    }
+
+    /// <summary>
+    /// The tails for two shapes that are almost 0. All values are almost 0 or almost 1.
+    /// </summary>
+    private static (double Lower, double Upper) GetTailsOfTinyShapes(double a, double b)
+    {
+        // Excel uses zero for a divisor without all digits.
+        var sum = RegisterMath.Add(a, b);
+        if (!double.IsNormal(sum))
+            return (double.PositiveInfinity, double.PositiveInfinity);
+
+        return (RegisterMath.Divide(b, sum), RegisterMath.Divide(a, sum));
+    }
+
+    /// <summary>
+    /// The tails if one of the shapes is not more than 1.
+    /// </summary>
+    private static (double Lower, double Upper) GetTailsOfSmallShape(double a, double b, double x, double y)
+    {
+        var isUpper = x > 0.5;
+        if (isUpper)
+            (a, b, x, y) = (b, a, y, x);
+
+        double lower, upper;
+        const double minUpperSeries = 0.3;
+        const double maxShapeForSum = 15;
+        if (IsLowerSeries(out var isValid))
+        {
+            lower = GetPowerSeries(a, b, x);
+            upper = RegisterMath.GetComplement(lower);
+        }
+        else if (!isValid)
+        {
+            return (double.NaN, double.NaN);
+        }
+        else
+        {
+            if (x >= minUpperSeries && !(Math.Max(a, b) > 1 && b <= 1))
+            {
+                upper = GetPowerSeries(b, a, y);
+            }
+            else
+            {
+                var sum = 0d;
+                if (b <= maxShapeForSum)
+                {
+                    sum = GetShapeSum(b, a, y, x, ShapeSteps);
+                    b = RegisterMath.Add(b, ShapeSteps);
+                }
+
+                upper = AddExpansion(sum, b, a, y, x, out _);
+            }
+
+            lower = RegisterMath.GetComplement(upper);
+        }
+
+        if (!double.IsFinite(lower) || !double.IsFinite(upper))
+            return double.IsPositiveInfinity(upper) ? (upper, upper) : (double.NaN, double.NaN);
+
+        return isUpper ? (upper, lower) : (lower, upper);
+
+        bool IsLowerSeries(out bool isValid)
+        {
+            const double maxPower = 0.7;
+            const double maxSmallValue = 0.1;
+            isValid = true;
+            if (Math.Max(a, b) > 1)
+            {
+                if (b <= 1 || x >= maxSmallValue)
+                    return b <= 1;
+
+                var product = XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(x, b));
+                isValid = product != 0;
+                return isValid && RegisterMath.Exp(RegisterMath.Multiply(a, ElementaryMath.Log(product))) <= maxPower;
+            }
+
+            const double minShape = 0.2;
+            const double minPower = 0.9;
+            return a >= Math.Min(minShape, b) || RegisterMath.Multiply(a, ElementaryMath.Log(x)) < ElementaryMath.Log(minPower);
+        }
     }
 
     /// <summary>
@@ -134,7 +245,7 @@ internal static class WholeShapeBeta
     }
 
     /// <summary>
-    /// The power series BPSER. It is a finite sum, because the second shape is a whole number.
+    /// The power series BPSER.
     /// </summary>
     private static double GetPowerSeries(double a, double b, double x)
     {
@@ -162,9 +273,9 @@ internal static class WholeShapeBeta
     }
 
     /// <summary>
-    /// The logarithm of the beta function. Unlike <see cref="SpecialFunctions.LogBeta"/>, it has the steps of Excel.
+    /// The logarithm of the beta function.
     /// </summary>
-    private static double GetLogBeta(double a, double b)
+    internal static double GetLogBeta(double a, double b)
     {
         const double maxSmallShape = 8;
         var (small, large) = a <= b ? (a, b) : (b, a);
@@ -199,50 +310,160 @@ internal static class WholeShapeBeta
     }
 
     /// <summary>
-    /// The tail for a second shape below <see cref="MaxSumShape"/>. A finite sum reduces the second shape to 1.
+    /// The tail for a second shape below <see cref="MaxSumShape"/>. A finite sum reduces the second shape to 1 or less.
     /// </summary>
     private static double GetTailOfSmallSecondShape(double a, double b, double x, double y)
     {
         const double maxPower = 0.7;
         const double maxSmallShape = 15;
-        var tail = GetShapeSum(1, a, y, x, (int)b - 1);
+        var steps = (int)b;
+        b -= steps;
+        if (b == 0)
+            (b, steps) = (1, steps - 1);
+
+        var tail = GetShapeSum(b, a, y, x, steps);
         if (x <= maxPower)
         {
-            // The rest is x^a.
-            var power = XLMath.ToZeroIfSubnormal(GetPowerSeries(a, 1, x));
-            return power == 0 && tail is > 0 and <= MinTail
-                ? AddSmallPower(tail, a, x)
-                : XLMath.ToZeroIfSubnormal(RegisterMath.Add(tail, power));
+            var series = XLMath.ToZeroIfSubnormal(GetPowerSeries(a, b, x));
+            return series == 0 && tail is > 0 and <= MinTail
+                ? AddSmallSeries(tail, a, b, x)
+                : XLMath.ToZeroIfSubnormal(RegisterMath.Add(tail, series));
         }
 
         if (a <= maxSmallShape)
         {
-            tail = RegisterMath.Add(tail, GetShapeSum(a, 1, x, y, ShapeSteps));
+            tail = RegisterMath.Add(tail, GetShapeSum(a, b, x, y, ShapeSteps));
             a += ShapeSteps;
         }
 
-        // The asymptotic expansion BGRAT has only one term for the shape 1.
-        const double maxLogarithm = 0.99;
-        var logarithm = x < maxLogarithm ? ElementaryMath.Log(x) : RegisterMath.LogOnePlus(-y);
-        var last = RegisterMath.Exp(RegisterMath.Multiply(a, logarithm));
-        if (last >= MinTail)
-            return RegisterMath.Add(tail, last);
-
-        return tail <= MinTail ? 0 : tail;
+        tail = AddExpansion(tail, a, b, x, y, out var isAdded);
+        return !isAdded && tail <= MinTail ? 0 : tail;
     }
 
     /// <summary>
-    /// Add <c>x^a</c> to a tail. Both are so small that Excel adds the numbers times <c>2^970</c>.
+    /// Add the asymptotic expansion BGRAT to a tail. The first shape is more than 15 and the second shape is not more than 1.
     /// </summary>
-    private static double AddSmallPower(double tail, double a, double x)
+    /// <param name="tail">The tail that has the other part of the result.</param>
+    /// <param name="a">The first shape.</param>
+    /// <param name="b">The second shape.</param>
+    /// <param name="x">A number from 0 to 1.</param>
+    /// <param name="y">The value <c>1-x</c>.</param>
+    /// <param name="isAdded">Is the expansion large enough to change the tail?</param>
+    private static double AddExpansion(double tail, double a, double b, double x, double y, out bool isAdded)
+    {
+        const double maxLogarithm = 0.99;
+        var shapeMinusOne = new RegisterMath.Register(b, 0).Add(-0.5).Add(-0.5).High;
+        var center = RegisterMath.Add(a, shapeMinusOne / 2);
+        var logarithm = x < maxLogarithm ? ElementaryMath.Log(x) : RegisterMath.LogOnePlus(-y);
+        var z = RegisterMath.Multiply(-center, logarithm);
+        var main = GetUpperTailOfGamma(b, z);
+        isAdded = false;
+        if (!double.IsFinite(main))
+            return main;
+
+        if (b == 1)
+        {
+            isAdded = main >= MinTail;
+            return isAdded ? RegisterMath.Add(tail, main) : tail < MinTail ? 0 : tail;
+        }
+
+        var hasCorrection = main != 0 && b * z != 0
+                            && double.IsNormal(RegisterMath.Exp(b * ElementaryMath.Log(z) - z - SpecialFunctions.LogGamma(b)));
+        var correction = hasCorrection ? XLMath.ToZeroIfSubnormal(GetExpansionCorrection(a, b, center, logarithm, z)) : 0;
+        if (correction == 0 && main <= MinTail)
+            return XLMath.ToZeroIfSubnormal(tail);
+
+        isAdded = true;
+        return RegisterMath.Add(tail, correction == 0 ? main : RegisterMath.Add(main, correction));
+
+        static double GetUpperTailOfGamma(double shape, double z)
+        {
+            return shape switch
+            {
+                0.5 => ErrorFunction.UpperTail(RegisterMath.Sqrt(z)),
+                1 => RegisterMath.Exp(-z),
+                _ => IncompleteGamma.GetTails(shape, z).Upper
+            };
+        }
+    }
+
+    /// <summary>
+    /// The part of the asymptotic expansion after the tail of the gamma distribution.
+    /// </summary>
+    /// <param name="a">The first shape.</param>
+    /// <param name="b">The second shape.</param>
+    /// <param name="center">The value <c>a+(b-1)/2</c>.</param>
+    /// <param name="logarithm">The logarithm of the value.</param>
+    /// <param name="z">The value <c>-center*logarithm</c>.</param>
+    private static double GetExpansionCorrection(double a, double b, double center, double logarithm, double z)
+    {
+        const int orderCount = 16;
+        var logBase = ElementaryMath.Log(-logarithm);
+        var evenPower = RegisterMath.Exp(RegisterMath.Multiply(RegisterMath.Add(b, 1), logBase));
+        var oddPower = RegisterMath.Exp(RegisterMath.Multiply(b, logBase));
+        var square = RegisterMath.Multiply(logarithm, logarithm);
+
+        // Each step of the loop calculates the next derivative of the terms.
+        Span<double> terms = stackalloc double[ExpansionPolynomials.Length];
+        for (var i = 0; i < terms.Length; ++i)
+            terms[i] = Math.ScaleB(RegisterMath.GetPolynomial(ExpansionPolynomials[i], b), -2 * (i + 1));
+
+        Span<double> coefficients = stackalloc double[orderCount];
+        for (var order = 0; order < orderCount; ++order)
+        {
+            var polynomial = RegisterMath.GetPolynomial(terms[(order / 2)..], square);
+            coefficients[order] = RegisterMath.Multiply(order % 2 == 0 ? evenPower : oddPower, polynomial);
+            for (var i = (order + 1) / 2; i < terms.Length; ++i)
+                terms[i] = RegisterMath.Multiply(terms[i], RegisterMath.Add(b, 2 * i + 1 - order));
+        }
+
+        var sum = RegisterMath.GetPolynomial(coefficients, RegisterMath.Divide(1, center));
+        var factor = RegisterMath.ExpOfDifference(-z, ElementaryMath.Log(center), GetLogBeta(a, b));
+        return RegisterMath.Multiply(factor, sum);
+    }
+
+    /// <summary>
+    /// The coefficients of the even powers of <c>t</c>, from <c>t^2</c>, in the series of <c>(sinh(t)/t)^(b-1)</c>. Each one is a
+    /// polynomial of <c>b</c>.
+    /// </summary>
+    private static readonly double[][] ExpansionPolynomials =
+    [
+        [-1d / 6, 1d / 6],
+        [7d / 360, -1d / 30, 1d / 72],
+        [-31d / 15120, 41d / 9072, -7d / 2160, 1d / 1296],
+        [127d / 604800, -13d / 24300, 1357d / 2721600, -1d / 4860, 1d / 31104],
+        [-73d / 3421440, 21481d / 359251200, -71d / 1088640, 577d / 16329600, -1d / 103680, 1d / 933120],
+        [
+            1414477d / 653837184000, -10727d / 1651104000, 3569201d / 452656512000, -1237d / 244944000, 2147d / 1175731200,
+            -1d / 2799360, 1d / 33592320
+        ],
+        [
+            -8191d / 37362124800, 628913d / 905313024000, -4601501d / 5043886848000, 1781471d / 2715939072000,
+            -9973d / 35271936000, 521d / 7054387200, -11d / 1007769600, 1d / 1410877440
+        ],
+        [
+            16931177d / 762187345920000, -22066379d / 300111267456000, 43513387d / 423686495232000, -284203d / 3530720793600,
+            4262257d / 108637562880000, -31d / 2519424000, 23d / 9405849600, -1d / 3527193600, 1d / 67722117120
+        ],
+        [
+            -5749691557d / 2554547108585472000, 52253575489d / 6762036463902720000, -17167359017d / 1512560787978240000,
+            693025267d / 72797043271680000, -43120613d / 8473729904640000, 10650833d / 5866428395520000, -41d / 94058496000,
+            521d / 7618738176000, -13d / 2031663513600, 1d / 3656994324480
+        ]
+    ];
+
+    /// <summary>
+    /// Add the power series to a tail. Both are so small that Excel adds the numbers times <c>2^970</c>.
+    /// </summary>
+    private static double AddSmallSeries(double tail, double a, double b, double x)
     {
         var logScale = -ElementaryMath.Log(MinTail);
         var scaledTail = RegisterMath.Exp(RegisterMath.Add(ElementaryMath.Log(tail), logScale));
         var power = RegisterMath.Multiply(a, ElementaryMath.Log(x));
-        var exponent = RegisterMath.Subtract(power, GetLogBeta(a, 1), out var error);
-        exponent = RegisterMath.Add(RegisterMath.Add(exponent, ElementaryMath.Log(GetPowerSum(a, 1, x))), error);
-        var scaledPower = RegisterMath.Exp(RegisterMath.Add(exponent, logScale));
-        return XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(MinTail, RegisterMath.Add(scaledTail, scaledPower)));
+        var exponent = RegisterMath.Subtract(power, GetLogBeta(a, b), out var error);
+        exponent = RegisterMath.Add(RegisterMath.Add(exponent, ElementaryMath.Log(GetPowerSum(a, b, x))), error);
+        var scaledSeries = RegisterMath.Exp(RegisterMath.Add(exponent, logScale));
+        return XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(MinTail, RegisterMath.Add(scaledTail, scaledSeries)));
     }
 
     /// <summary>
