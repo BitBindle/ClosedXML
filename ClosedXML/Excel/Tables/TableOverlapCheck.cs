@@ -5,19 +5,15 @@ using System.Linq;
 namespace ClosedXML.Excel;
 
 /// <summary>
-/// Stops an insert or a delete of cells that puts a table on cells of a different table or of the autofilter of the sheet.
-/// A shift that moves only some cells of a table does not move the table, so a different table can move to its place.
-/// ClosedXML can't load a file with such tables.
+/// Stops an insert or a delete of cells that moves only some cells of a table, as in Excel. Also stops a shift that puts a table
+/// on cells of a different table or of the autofilter of the sheet. ClosedXML can't load a file with such tables.
 /// </summary>
 internal static class TableOverlapCheck
 {
     /// <summary>
-    /// Does the sheet have two tables, or a table and an autofilter? In a different sheet, a shift can't cause an overlap.
+    /// Does the sheet have a table? In a different sheet, the check has no effect.
     /// </summary>
-    internal static bool CanOverlap(XLWorksheet sheet)
-    {
-        return sheet.Tables.Skip<XLTable>(sheet.AutoFilter.IsEnabled ? 0 : 1).Any();
-    }
+    internal static bool HasTable(XLWorksheet sheet) => sheet.Tables.Any<XLTable>();
 
     /// <summary>
     /// Check the tables before the first change of the sheet.
@@ -25,23 +21,27 @@ internal static class TableOverlapCheck
     /// <param name="sheet">The sheet of the change.</param>
     /// <param name="shifts">The inserts and the deletes in the order of the operation.</param>
     /// <param name="changedTable">The table that gets a new area from the operation, or <c>null</c>.</param>
-    /// <param name="newArea">The new area of <paramref name="changedTable"/>. Without an area, the check ignores the table.</param>
+    /// <param name="newArea">The new area of <paramref name="changedTable"/>. Without an area, a resize gives a new area to the table. The
+    /// check then ignores the table, and <see cref="TableResizeCheck"/> finds the tables with only some moved cells.</param>
     /// <exception cref="InvalidOperationException">
-    /// The operation puts a table on cells of a different table or of the autofilter of the sheet.
+    /// The operation moves only some cells of a table. Or it puts a table on cells of a different table or of the autofilter of
+    /// the sheet.
     /// </exception>
-    internal static void ThrowIfTablesOverlap(XLWorksheet sheet, IReadOnlyList<XLCellShift> shifts, XLTable? changedTable = null, Area? newArea = null)
+    internal static void ThrowIfShiftBreaksTables(XLWorksheet sheet, IReadOnlyList<XLCellShift> shifts, XLTable? changedTable = null, Area? newArea = null)
     {
         // A shift of full rows or full columns moves each table with all its cells.
         if (newArea is null && shifts.All(static shift => shift.IsRowShift ? shift.Area.HasFullRowWidth : shift.Area.HasFullColumnHeight))
             return;
 
+        // The delete and the insert of a resize can move only some cells of a table to a different row and back.
+        var isResize = changedTable is not null && newArea is null;
         var tables = new List<MovedTable>();
         if (newArea is { } area)
             tables.Add(new MovedTable(changedTable is null ? $"new table {area}" : GetDescription(changedTable), changedTable?.Area ?? area.SliceFromTop(1), area));
 
         foreach (var table in sheet.Tables.Cast<XLTable>())
         {
-            if (table != changedTable && table.RangeAddress.IsValid && Apply(shifts, table.Area) is { } movedArea)
+            if (table != changedTable && table.RangeAddress.IsValid && Apply(shifts, table.Area, isResize ? null : table) is { } movedArea)
                 tables.Add(new MovedTable(GetDescription(table), table.Area, movedArea));
         }
 
@@ -66,13 +66,16 @@ internal static class TableOverlapCheck
 
     private static string GetDescription(XLTable table) => $"table '{table.Name}'";
 
-    private static Area? Apply(IReadOnlyList<XLCellShift> shifts, Area area)
+    private static Area? Apply(IReadOnlyList<XLCellShift> shifts, Area area, XLTable? table = null)
     {
         Area? moved = area;
         foreach (var shift in shifts)
         {
             if (moved is not { } current)
                 return null;
+
+            if (table is not null && shift.MovedArea.Intersects(current) && !shift.MovesFullWidthOf(current))
+                throw new InvalidOperationException($"The operation would move only some cells of the {GetDescription(table)}.");
 
             moved = shift.MoveRange(current);
         }

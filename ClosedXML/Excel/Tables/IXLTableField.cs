@@ -136,8 +136,8 @@ namespace ClosedXML.Excel
         /// Deletes this table field from the table.
         /// </summary>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method moves no cell. An empty header cell can get the name of its field.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method moves no cell. An empty header cell can get the name of its field.
         /// </exception>
         void Delete();
 

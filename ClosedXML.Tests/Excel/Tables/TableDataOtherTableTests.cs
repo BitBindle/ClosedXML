@@ -33,7 +33,7 @@ internal class TableDataOtherTableTests
         }
     }
 
-    // The insert of the new rows does not move a table that is only partly below the table.
+    // The insert of the new rows would move only some columns of the table below.
     [TestCase("A4:B6")]
     [TestCase("C4:E6")]
     [TestCase("A4:D6")]
@@ -50,7 +50,7 @@ internal class TableDataOtherTableTests
 
             var exception = Assert.Throws<InvalidOperationException>(() => _ = append ? table.AppendData(data) : table.ReplaceData(data));
 
-            Assert.AreEqual("The operation would put the table 'T' on cells of the table 'U'.", exception.Message);
+            Assert.AreEqual("The operation would move only some cells of the table 'U'.", exception.Message);
             CollectionAssert.AreEqual(oldState, GetState(ws));
         }
     }

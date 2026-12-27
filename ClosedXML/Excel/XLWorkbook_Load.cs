@@ -256,7 +256,11 @@ namespace ClosedXML.Excel
             }
 
             foreach (var externalReference in workbook.ExternalReferences?.Elements<ExternalReference>() ?? [])
-                ExternalBooks.Add(ExternalLinkReader.Read(workbookPart, externalReference, CreateTreeReader, _graphicEngine));
+            {
+                ExternalBooks.Add(ExternalLinkReader.Read(workbookPart, externalReference, CreateTreeReader, _graphicEngine, out var programLink));
+                if (programLink is not null)
+                    ProgramLinks.Add(ExternalBooks.Count, programLink);
+            }
 
             // Styles part is optional and each workbook must have a default style
             var stylesPart = workbookPart.WorkbookStylesPart;
