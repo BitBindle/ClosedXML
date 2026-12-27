@@ -26,6 +26,9 @@ internal static class RegisterMath
     internal static double Multiply(double x, double y)
     {
         var product = x * y;
+        if (IsBelowNormal(product))
+            return product;
+
         if (IsErrorTooSmall(product))
             return Math.ScaleB(Multiply(Math.ScaleB(x, ScaleOfSmallResult), y), -ScaleOfSmallResult);
 
@@ -35,6 +38,9 @@ internal static class RegisterMath
     internal static double Divide(double x, double y)
     {
         var quotient = x / y;
+        if (IsBelowNormal(quotient))
+            return quotient;
+
         if (IsErrorTooSmall(quotient) || IsErrorTooSmall(x))
             return Math.ScaleB(Divide(Math.ScaleB(x, ScaleOfSmallResult), y), -ScaleOfSmallResult);
 
@@ -206,6 +212,15 @@ internal static class RegisterMath
     /// The exponent of the factor for a result that is too small to calculate its error.
     /// </summary>
     private const int ScaleOfSmallResult = 200;
+
+    /// <summary>
+    /// Has the exact number fewer than 53 bits? Then it has one rounding, because the second one drops many bits of the register.
+    /// </summary>
+    private static bool IsBelowNormal(double number)
+    {
+        const double minNormal = 2.2250738585072014E-308;
+        return Math.Abs(number) <= minNormal;
+    }
 
     /// <summary>
     /// Is the error of a number not a normal number? A quotient has its error from the dividend.

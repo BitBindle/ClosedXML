@@ -157,12 +157,18 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(expectedResult, actual, XLHelper.Epsilon);
         }
 
-        [TestCase("NPER(0,0,1000)")] // Zero interest rate and no payment
         [TestCase("NPER(0.1,-50,1000)")] // Payment is less than interest, logarithm of negative number
         [TestCase("NPER(-1,-100,1000)")] // Rate less or equal -1
         public void Nper_WithoutResultReturnsNumError(string formula)
         {
             Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+        }
+
+        [Test]
+        [Issue("339")]
+        public void Nper_WithoutRateAndPaymentIsDivisionByZero()
+        {
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("NPER(0,0,1000)"));
         }
 
         [TestCase("NPV(10%,-10000,3000,4200,6800)", 1188.4434123352216)]
@@ -665,9 +671,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
         [Test]
         [Issue("20")]
-        public void PDuration_is_exact_for_a_small_rate()
+        [Issue("339")]
+        public void PDuration_uses_the_logarithm_of_the_rounded_growth()
         {
-            Assert.AreEqual(System.Math.Log(2) / 1e-12, (double)XLWorkbook.EvaluateExpr("PDURATION(1E-12,1,2)"), 1);
+            // Excel calculates ln(1+1E-12), so the result has an error of 1E-4.
+            Assert.AreEqual(693085564849.96448, (double)XLWorkbook.EvaluateExpr("PDURATION(1E-12,1,2)"));
         }
     }
 }

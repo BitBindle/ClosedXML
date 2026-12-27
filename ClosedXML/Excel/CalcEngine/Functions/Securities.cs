@@ -19,6 +19,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         private const int MinYear = 1900;
 
+        /// <summary>
+        /// The last year of the dates in Excel.
+        /// </summary>
+        private const int MaxYear = 9999;
+
         public static void Register(FunctionRegistry ce)
         {
             ce.RegisterFunction("ACCRINT", 6, 8, WithDefaults(WithoutOmitted(AdaptAccruedInterest(AccrInt), 6), 4, DefaultPar), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the accrued interest for a security that pays periodic interest
@@ -858,6 +863,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 {
                     ctx.ThrowIfCancelled();
                     var end = start.AddMonths(12 / couponsPerYear);
+                    if (end.Year > MaxYear)
+                        return XLError.NumberInvalid;
+
                     double periodDays = dayCount.GetScheduleDays(start, end);
                     var paidDays = period > 1 ? periodDays : dayCount.GetScheduleDays(start, maturityDate);
                     length += paidDays / periodDays;

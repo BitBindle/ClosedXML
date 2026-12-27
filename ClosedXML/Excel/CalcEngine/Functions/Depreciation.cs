@@ -201,16 +201,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // Excel subtracts each depreciation from the value. A long life needs too many steps, so it starts with a power.
             var skippedPeriods = Math.Max(Math.Min(fullPeriods, lastPeriod - 1) - 1 - MaxPeriods, 0);
             value *= GetRemainingPart(degressiveRate, skippedPeriods);
-            for (var i = skippedPeriods + 1; value >= salvage && value > 0; i++)
+            for (var periodsLeft = (int)(fullPeriods - skippedPeriods) - 1; value >= salvage && value > 0; periodsLeft--)
             {
                 ctx.ThrowIfCancelled();
 
                 // The period before the last one has 50% of the value, and the last period has the rest.
-                var depreciation = value;
-                if (i < lastPeriod)
-                    depreciation = Multiply(value, i < lastPeriod - 1 ? degressiveRate : 0.5);
-
-                if (i == fullPeriods)
+                var periodsToEnd = lastPeriod - fullPeriods + periodsLeft;
+                var depreciation = periodsToEnd switch
+                {
+                    0 => value,
+                    1 => Multiply(value, 0.5),
+                    _ => Multiply(value, degressiveRate),
+                };
+                if (periodsLeft == 0)
                     return RoundDepreciation(depreciation);
 
                 value = Math.Max(RegisterMath.Subtract(value, depreciation), 0);

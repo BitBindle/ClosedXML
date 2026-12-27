@@ -575,6 +575,7 @@ public class SecurityFunctionTests
     // The longest term has 32,399 coupons. The coupon date before the settlement must not be before 1900.
     [TestCase("ACCRINT(91,2958465,2958464,0.05,100,4,1)")]
     [TestCase("ACCRINT(40,130,2958464,0.05,100,4,1)")]
+    [TestCase("ACCRINT(91,2958465,2958464,1E308,1E308,4,1)")] // A coupon that is too large is 0.
     [TestCase("ACCRINT(91,2958465,92,0.05,100,4,1,FALSE)")]
     [TestCase("COUPDAYBS(0,59,1,1)")]
     [TestCase("COUPDAYS(1,2958465,4,1)")]
@@ -583,16 +584,14 @@ public class SecurityFunctionTests
     [TestCase("COUPNCD(2958464,2958465,4,1)")]
     [TestCase("DURATION(91,2958465,0.05,0.07,4,0)")]
     [TestCase("DURATION(91,2958465,0,0.07,4,0)")]
-    [TestCase("DURATION(91,2958465,0.05,1E300,4,0)")]
-    [TestCase("DURATION(91,2958465,1E-300,5,4,0)")]
     [TestCase("MDURATION(91,2958465,0.05,0,4,1)")]
     [TestCase("ODDFPRICE(400,2958465,399,2958373,0.05,0.05,100,4,1)")]
     [TestCase("ODDFPRICE(456,2958465,399,547,0.05,0.05,100,4,1)")]
     [TestCase("ODDFYIELD(400,2958465,399,2958373,0,99,100,4,1)")]
     [TestCase("ODDFYIELD(39763,2958465,39736,39813,0.05,97,100,4,1)")]
-    [TestCase("ODDLPRICE(2,2958465,1,0.05,0.05,100,4,1)")]
-    [TestCase("ODDLYIELD(2958464,2958465,2958463,0.05,97,100,4,1)")]
-    [TestCase("ODDLYIELD(2,2958465,1,0.05,97,100,4,1)")]
+    [TestCase("ODDLPRICE(92,2958374,1,0.05,0.05,100,4,1)")]
+    [TestCase("ODDLYIELD(2958372,2958373,2958371,0.05,97,100,4,1)")]
+    [TestCase("ODDLYIELD(92,2958374,1,0.05,97,100,4,1)")]
     [TestCase("PRICE(91,2958465,0.05,0,100,4,0)")]
     [TestCase("PRICE(91,2958465,1E308,0,1E308,4,0)")] // Excel uses 0 for a coupon that is too large.
     [TestCase("TBILLEQ(2958100,2958465,0.05)")]
@@ -608,7 +607,10 @@ public class SecurityFunctionTests
         Assert.That(double.IsFinite(Evaluate(formula)));
     }
 
-    [TestCase("ACCRINT(91,2958465,2958464,1E308,1E308,4,1)")]
+    [TestCase("DURATION(91,2958465,0.05,1E300,4,0)")] // The growth of all periods is too large.
+    [TestCase("DURATION(91,2958465,1E-300,5,4,0)")]
+    [TestCase("ODDLPRICE(2,2958465,1,0.05,0.05,100,4,1)")] // The last coupon date is after 9999.
+    [TestCase("ODDLYIELD(2958464,2958465,2958463,0.05,97,100,4,1)")]
     [TestCase("ODDFYIELD(2,2958465,1,2958373,0,100,-100,4,1)")] // No yield gives this price.
     [TestCase("PRICE(91,2958465,0.05,1E300,100,4,0)")] // The discount of the last payment is too large.
     [CancelAfter(30_000)]
