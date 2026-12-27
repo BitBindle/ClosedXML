@@ -122,6 +122,11 @@ namespace ClosedXML.Excel
         internal readonly List<XLExternalBook?> ExternalBooks = [];
 
         /// <summary>
+        /// The links to data of a different program. The key is the number of the link in a formula.
+        /// </summary>
+        internal readonly Dictionary<int, XLProgramLink> ProgramLinks = [];
+
+        /// <summary>
         /// The numbers of the external books that a copy of formulas took from a different workbook.
         /// </summary>
         private readonly ConditionalWeakTable<XLExternalBook, CopiedExternalBook> _copiedExternalBooks = [];
@@ -1417,6 +1422,9 @@ namespace ClosedXML.Excel
 
         private int GetNumberOfCopiedBook(XLWorkbook source, int number)
         {
+            if (source.ProgramLinks.TryGetValue(number, out var programLink))
+                return GetNumberOfProgramLink(programLink.GetForCopy(source.FilePath, FilePath));
+
             // The number 0 is the workbook of the formula. A link without a file has no source for a copy.
             if (number < 1 || number > source.ExternalBooks.Count || source.ExternalBooks[number - 1] is not { File: { } file } book)
                 return number;
@@ -1442,6 +1450,19 @@ namespace ClosedXML.Excel
 
             _copiedExternalBooks.AddOrUpdate(book, new CopiedExternalBook(index + 1, book.Version, source.FilePath, FilePath));
             return index + 1;
+        }
+
+        private int GetNumberOfProgramLink(XLProgramLink link)
+        {
+            foreach (var (number, other) in ProgramLinks)
+            {
+                if (other == link)
+                    return number;
+            }
+
+            ExternalBooks.Add(null);
+            ProgramLinks.Add(ExternalBooks.Count, link);
+            return ExternalBooks.Count;
         }
 
         private sealed record CopiedExternalBook(int Number, int Version, string? SourcePath, string? TargetPath);
