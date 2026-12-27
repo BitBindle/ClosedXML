@@ -49,7 +49,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
         get => _name;
         set
         {
-            if (XLHelper.NameComparer.Equals(_name, value))
+            if (_name == value)
                 return;
 
             if (!XLHelper.ValidateName("named range", value, out var error))
@@ -62,12 +62,15 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
                 return;
             }
 
-            if (_container.Contains(value))
+            // The new text can differ only in the case of its letters.
+            if (!XLHelper.NameComparer.Equals(_name, value) && _container.Contains(value))
                 throw new InvalidOperationException($"There is already a name '{value}'.");
 
-            _container.Delete(_name);
+            var oldName = _name;
+            _container.Delete(oldName);
             _name = value;
-            _container.Add(_name, this);
+            _container.Add(value, this);
+            _container.OnRenamed(oldName, value);
         }
     }
 
@@ -184,16 +187,20 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
         RenameFormulaSheet(oldSheetName, newSheetName);
     }
 
-    void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor)
+    void IWorkbookListener.OnSheetDeleted(DeletedSheetVisitor visitor) => ChangeSheet(visitor);
+
+    void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor) => ChangeSheet(visitor);
+
+    private void ChangeSheet(SheetRangeEndVisitor visitor)
     {
         if (visitor.IsUsedBy(_references))
-            WriteFormula(FormulaConverter.ModifyA1(_formula, visitor.DeletedSheetName, 1, 1, visitor));
+            WriteFormula(FormulaConverter.ModifyA1(_formula, visitor.ChangedSheetName, 1, 1, visitor));
     }
 
     void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
     {
         // A defined name of a file can have a formula that the setter does not accept.
-        var renamedFormula = rename.Rename(_formula);
+        var renamedFormula = rename.Rename(_formula, _container.SheetName);
         if (renamedFormula == _formula)
             return;
 

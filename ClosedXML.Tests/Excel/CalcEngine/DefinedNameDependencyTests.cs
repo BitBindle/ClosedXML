@@ -67,7 +67,10 @@ internal class DefinedNameDependencyTests
         ws.Cell("B2").Value = 20;
         Assert.AreEqual(21, ws.Cell("A1").Value);
 
+        // The formula gets the new name.
         name.Name = "other";
+        Assert.AreEqual(21, ws.Cell("A1").Value);
+        ws.Cell("A1").FormulaA1 = "nm+1";
         Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("A1").Value);
         name.Name = "nm";
         Assert.AreEqual(21, ws.Cell("A1").Value);
@@ -93,7 +96,7 @@ internal class DefinedNameDependencyTests
             yield return Case("Delete_all", "Cost", wb => wb.DefinedNames.DeleteAll(), XLError.NameNotRecognized);
             yield return Case("Add", "New", wb => wb.DefinedNames.Add("New", "Sheet1!$B$4"), 4);
             yield return Case("Add_range", "New", wb => wb.DefinedNames.Add("New", wb.Worksheet(2).Range("B2")), 20);
-            yield return Case("Rename_from_used_name", "Cost", wb => GetCost(wb).Name = "New", XLError.NameNotRecognized);
+            yield return Case("Rename_from_used_name", "Cost", wb => GetCost(wb).Name = "New", 1);
             yield return Case("Rename_to_used_name", "New", wb => GetCost(wb).Name = "New", 1);
             yield return Case("Sheet_name", "Cost", wb => wb.Worksheet(1).DefinedNames.Add("Cost", "Sheet1!$B$9"), 9);
             yield return Case("Sheet_name_with_prefix", "Sheet2!Cost", wb => wb.Worksheet(2).DefinedNames.Add("Cost", "Sheet2!$B$9"), 90);
