@@ -558,8 +558,14 @@ item, row or column.
    ws.Cell("G1").SetDynamicFormulaA1("SCAN(0,A1:A9,LAMBDA(total,x,total+x))");
 
 * The name of a function can replace the lambda. A file has the prefix ``_xleta.`` for it. A set of a cell formula or
-  of a defined name adds the prefix. It does this if the formula calls the function, e.g. ``LET(f,ABS,f(-2))`` or
-  ``IF(A1,SUM,MAX)(1,2)``. In other places, the name can be a defined name, so write the prefix, e.g. ``TYPE(_xleta.SUM)``.
+  of a defined name adds the prefix if the formula calls the function in one of these ways:
+
+  * The name is an argument that ``MAP``, ``GROUPBY`` or a similar function calls.
+  * The name is the value of a name of ``LET``, e.g. ``LET(f,ABS,f(-2))``.
+  * ``IF`` or ``CHOOSE`` selects the function, e.g. ``IF(A1,SUM,MAX)(1,2)``.
+  * The name is an argument of a lambda in the same place, e.g. ``LAMBDA(f,f(-2))(ABS)``.
+
+* In other places, the name can be a defined name. Then write the prefix, e.g. ``TYPE(_xleta.SUM)``.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.
 * If the lambda gives an array with more than one item, the result is ``#CALC!``. Only ``REDUCE`` accepts such a
   result.

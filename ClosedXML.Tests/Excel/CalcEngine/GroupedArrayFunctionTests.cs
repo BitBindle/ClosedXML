@@ -338,6 +338,8 @@ public class GroupedArrayFunctionTests
     [TestCase("LET(x,Rate,x*2)", "_xlfn.LET(_xlpm.x,Rate,_xlpm.x*2)")]
     [TestCase("LET(x,IF(Count,Rate,Price),x+1)", "_xlfn.LET(_xlpm.x,IF(Count,Rate,Price),_xlpm.x+1)")]
     [TestCase("LET(f,IF(Count,SUM,Total),f(1))", "_xlfn.LET(_xlpm.f,IF(Count,_xleta.SUM,Total),_xlpm.f(1))")]
+    [TestCase("LAMBDA(f,f+1)(Rate)", "_xlfn.LAMBDA(_xlpm.f,_xlpm.f+1)(Rate)")]
+    [TestCase("LAMBDA(1)(Rate)", "_xlfn.LAMBDA(1)(Rate)")]
     [TestCase("LET(sum,1,f,sum,f(1))", "_xlfn.LET(_xlpm.sum,1,_xlpm.f,_xlpm.sum,_xlpm.f(1))")]
     public void Set_of_formula_adds_prefixes(string formula, string expected)
     {

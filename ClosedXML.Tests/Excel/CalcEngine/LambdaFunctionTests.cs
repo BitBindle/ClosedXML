@@ -97,6 +97,36 @@ public class LambdaFunctionTests
         Assert.AreEqual(expected, Calculate(formula));
     }
 
+    [Issue("338")]
+    [TestCase("LET(f,ABS,f(-2))", "2")]
+    [TestCase("LET(f,ABS,g,f,g(-2)+f(-3))", "5")]
+    [TestCase("LET(f,IF(A1=1,SUM,MAX),f(4,5))", "9")]
+    [TestCase("LET(f,LET(g,MAX,g),f(1,2))", "2")]
+    [TestCase("LET(f,SUM,BYROW(E1:G2,f))", "6;15")]
+    [TestCase("CHOOSE(2,SUM,ABS)(-5)", "5")]
+    [TestCase("IF(A1=2,SUM,MAX)(4,5)", "5")]
+    [TestCase("LAMBDA(f,x,f(x))(ABS,-2)", "2")]
+    [TestCase("LAMBDA(f,x,f(x))(ABS)", "#VALUE!")]
+    public void Name_of_function_is_a_value_that_the_formula_calls(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    [Issue("338")]
+    [Test]
+    public void Set_of_formula_with_nested_names_visits_each_name_one_time()
+    {
+        // Two visits of each level would need 2^60 visits.
+        var formula = "ABS";
+        for (var i = 0; i < 60; ++i)
+            formula = $"LET(f,{formula},f)";
+
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = $"LET(f,{formula},f(-2))";
+        Assert.That(ws.Cell("A1").FormulaA1, Does.Contain("_xleta.ABS"));
+    }
+
     [TestCase("SUM(MAP(A:A,LAMBDA(x,x*2)))", 20)]
     [TestCase("SUM(MAP(A:A,LAMBDA(x,x+1)))", 1048586)]
     [TestCase("SUM(MAP(A:B,LAMBDA(x,IF(ISBLANK(x),1,0))))", 2097148)]
@@ -279,6 +309,7 @@ public class LambdaFunctionTests
     [TestCase("SCAN(0,A1:A2,SUM)", "_xlfn.SCAN(0,A1:A2,_xleta.SUM)")]
     [TestCase("MAKEARRAY(1,2,SUM)", "_xlfn.MAKEARRAY(1,2,_xleta.SUM)")]
     [TestCase("LAMBDA(x,[y],ISOMITTED(y))(1)", "_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlfn.ISOMITTED(_xlpm.y))(1)")]
+    [TestCase("LAMBDA(f,x,f(x))(ABS,A1)", "_xlfn.LAMBDA(_xlpm.f,_xlpm.x,_xlpm.f(_xlpm.x))(_xleta.ABS,A1)")]
     [TestCase("LET(f,ABS,f(-2))", "_xlfn.LET(_xlpm.f,_xleta.ABS,_xlpm.f(-2))")]
     [TestCase("LET(f,SUM,g,f,BYROW(A1:A2,g))", "_xlfn.LET(_xlpm.f,_xleta.SUM,_xlpm.g,_xlpm.f,_xlfn.BYROW(A1:A2,_xlpm.g))")]
     [TestCase("LET(f,IF(A1=1,SUM,MAX),f(4,5))", "_xlfn.LET(_xlpm.f,IF(A1=1,_xleta.SUM,_xleta.MAX),_xlpm.f(4,5))")]
