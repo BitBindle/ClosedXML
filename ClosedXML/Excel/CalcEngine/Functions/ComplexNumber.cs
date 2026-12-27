@@ -178,7 +178,8 @@ internal readonly struct ComplexNumber
         if (text[0] is '+' or '-')
             text = text[1..];
 
-        // Excel converts other texts, e.g. "12%" or "1 1/2", as it converts an argument of a function.
+        // Excel converts other texts, e.g. "12%" or "1 1/2", as it converts an argument of a function. An argument can have a tab or a
+        // line break around a date, but a complex number can't.
         if (!TryReadDecimalNumber(text, ctx.Culture, out number) &&
             (text.IndexOfAny("\t\n\v\f\r") >= 0 || !ScalarValue.TextToNumber(text.ToString(), ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem, isArgument: true).TryPickT0(out number, out _)))
             return false;

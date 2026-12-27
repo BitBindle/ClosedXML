@@ -834,8 +834,8 @@ namespace ClosedXML.Excel.CalcEngine
                 // The format of a text is the last section of the format, e.g. ">@<".
                 if (value.IsText && !string.IsNullOrWhiteSpace(format))
                 {
-                    // The names of colors and the meaning of some letters depend on the language, e.g. in "[Rot]@".
-                    if (format.Any(char.IsLetter))
+                    // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
+                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ','))
                         CalculationRecorder.Current?.Locale();
 
                     return FormatValue(TextFormat.TryCreate(format, ctx.Culture), value.GetText());

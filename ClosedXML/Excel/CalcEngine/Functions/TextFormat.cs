@@ -114,7 +114,11 @@ internal sealed class TextFormat
     private string FormatDatePart(LocalFormatCode.DatePart part, NumberFormat format, double number, CultureInfo culture, bool use1904DateSystem)
     {
         if (!part.IsMinute)
-            return format.Format(number, culture, use1904DateSystem, _resolver);
+        {
+            var month = format.Format(number, culture, use1904DateSystem, _resolver);
+            var end = month.IndexOf(LocalFormatCode.EndOfMonth);
+            return end < 0 ? month : month[..end];
+        }
 
         var time = format.Format(number, CultureInfo.InvariantCulture, use1904DateSystem);
         var minute = time.AsSpan(time.IndexOf(':') + 1, 2);
@@ -450,7 +454,7 @@ internal sealed class TextFormat
     /// </summary>
     internal static bool IsDateLetterA(ReadOnlySpan<char> token, CultureInfo culture)
     {
-        return token[0] is 'a' or 'A' && IsRepeated(token) && token.Length >= (IsLetterAYear(culture) ? 2 : 3);
+        return token[0] is 'a' or 'A' && IsRepeated(token) && (IsLetterAYear(culture) || token.Length > 2);
     }
 
     private static bool IsLetterAYear(CultureInfo culture) => culture.TwoLetterISOLanguageName is "es" or "fr" or "it" or "pt";
