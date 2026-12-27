@@ -32,6 +32,7 @@ internal sealed class TextFormat
     /// <c>'\0'</c>, if the format has no such slash.
     /// </summary>
     private char _literalSlash;
+    private char _endOfText;
     private readonly LocaleCultureResolver? _resolver;
     private readonly bool _isLiteral;
     private readonly bool _showsSignOfSmallNumber;
@@ -96,36 +97,29 @@ internal sealed class TextFormat
         if (_showsSystemTime && culture.NumberFormat.NumberGroupSeparator is not "\u202F")
             text = text.Replace('\u202F', ' ');
 
+        // The end of the text has a day that only the library needs.
+        var end = _endOfText == default ? -1 : text.LastIndexOf(_endOfText);
+        if (end >= 0)
+            text = text[..end];
+
         // The section that shows the number does not have each part.
         foreach (var (part, format) in _dateParts)
         {
             if (text.Contains(part.Placeholder))
-                text = text.Replace(part.Placeholder.ToString(), FormatDatePart(part, format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
+                text = text.Replace(part.Placeholder.ToString(), FormatDatePart(format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
         }
-
-        // For the library, a format with only these parts is a text, so it does not add a minus sign.
-        if (number < 0 && _dateParts.Count > 0 && !_hasSections && !_format.IsDateTimeFormat && !_format.IsTimeSpanFormat)
-            text = "-" + text;
 
         return _literalSlash == default ? text : text.Replace(_literalSlash, '/');
     }
 
-    private string FormatDatePart(LocalFormatCode.DatePart part, NumberFormat format, double number, CultureInfo culture, bool use1904DateSystem)
+    private string FormatDatePart(NumberFormat format, double number, CultureInfo culture, bool use1904DateSystem)
     {
-        if (!part.IsMinute)
-        {
-            var month = format.Format(number, culture, use1904DateSystem, _resolver);
-            var end = month.IndexOf(LocalFormatCode.EndOfMonth);
-            return end < 0 ? month : month[..end];
-        }
-
-        var time = format.Format(number, CultureInfo.InvariantCulture, use1904DateSystem);
-        var colon = time.IndexOf(':');
-        if (colon < 0)
+        var text = format.Format(number, culture, use1904DateSystem, _resolver);
+        var start = text.IndexOf(LocalFormatCode.PartMark) + 1;
+        if (start == 0)
             throw new FormatException("The time rounds to a day after the last day.");
 
-        var minute = time.AsSpan(colon + 1, 2);
-        return (part.Length == 1 ? minute.TrimStart('0') is { IsEmpty: false } digits ? digits : "0" : minute).ToString();
+        return text[start..text.LastIndexOf(LocalFormatCode.PartMark)];
     }
 
     /// <summary>
@@ -270,6 +264,10 @@ internal sealed class TextFormat
         var condition = string.Empty;
         var system = SystemPattern.None;
         var showsSystemTime = false;
+        var endOfText = LocalFormatCode.PartMark;
+        while (dateParts.Count > 0 && text.Contains(endOfText))
+            endOfText--;
+
         for (var i = 0; i < text.Length;)
         {
             var rest = text.AsSpan(i);
@@ -418,7 +416,10 @@ internal sealed class TextFormat
         var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate, isLiteral, hasSections, showsSignOfSmallNumber);
         format._showsSystemTime = showsSystemTime;
         if (dateParts.Count > 0)
+        {
+            format._endOfText = endOfText;
             format._dateParts = [.. dateParts.Select(part => (part, new NumberFormat(part.Format)))];
+        }
 
         format._isFraction = !hasSections && !format.IsDate && section.HasOneSlash;
         format._hasFixedDenominator = hasFixedDenominator;
@@ -430,6 +431,11 @@ internal sealed class TextFormat
         void EndSection()
         {
             isFormatDate |= section.IsDate;
+
+            // For the library, a section with only marks is a text. It has no minus sign, and it can't have the code of a calendar.
+            if (dateParts.Count > 0 && section.HasOnlyMarksOfDate)
+                result.Append('"').Append(endOfText).Append("\"d");
+
             if (system == SystemPattern.None || section.IsText)
                 return;
 

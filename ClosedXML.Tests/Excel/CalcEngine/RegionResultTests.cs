@@ -122,7 +122,7 @@ public class RegionResultTests
     public void Result_has_the_separators_and_the_letters_of_the_culture(string culture, string formula, string expected)
     {
         var current = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        CultureInfo.CurrentCulture = culture == "en-ZA" ? NumberAndDateTextTests.CreateSouthAfrica() : CultureInfo.GetCultureInfo(culture);
         try
         {
             using var wb = new XLWorkbook();
