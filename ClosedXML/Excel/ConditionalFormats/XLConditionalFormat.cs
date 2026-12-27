@@ -182,6 +182,7 @@ namespace ClosedXML.Excel
             DataBarOptions = other.DataBarOptions;
             AverageOptions = other.AverageOptions;
             StopIfTrue = other.StopIfTrue;
+            ExtensionRuleId = other.ExtensionRuleId;
 
             var sourceAnchor = other.Areas[0].FirstPoint;
             var targetAnchor = Areas[0].FirstPoint;
@@ -200,6 +201,11 @@ namespace ClosedXML.Excel
         #endregion Constructors
 
         public Guid Id { get; internal set; }
+
+        /// <summary>
+        /// The id of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. A copy has the same id until the save.
+        /// </summary>
+        internal string? ExtensionRuleId { get; set; }
 
         /// <summary>
         /// Priority of formatting rule. Lower values have higher priority than higher values.

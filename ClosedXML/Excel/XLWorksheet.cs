@@ -77,6 +77,7 @@ namespace ClosedXML.Excel
             _protection = new XLSheetProtection(DefaultProtectionAlgorithm);
             AutoFilter = new XLAutoFilter();
             ConditionalFormats = new XLConditionalFormats(this);
+            ExtensionRules = new XLExtensionRules(this);
             SparklineGroupsInternal = new XLSparklineGroups(this);
             Internals = new XLWorksheetInternals
             {
@@ -1674,6 +1675,7 @@ namespace ClosedXML.Excel
                 sheetListeners.Add(worksheet.DataValidations);
                 sheetListeners.AddRange(worksheet.SparklineGroupsInternal);
                 sheetListeners.Add(worksheet.ConditionalFormats);
+                sheetListeners.Add(worksheet.ExtensionRules);
             }
 
             return sheetListeners;
@@ -2170,6 +2172,7 @@ namespace ClosedXML.Excel
             // A shift does not remove the rules of full rows and full columns.
             DataValidations.Delete(Excel.Area.Full);
             ConditionalFormats.RemoveAll();
+            ExtensionRules.RemoveAll();
 
             var otherDateRanges = Workbook.WorksheetsInternal
                 .SelectMany<XLWorksheet, IXLSparklineGroup>(sheet => sheet.SparklineGroupsInternal)
@@ -2422,6 +2425,11 @@ namespace ClosedXML.Excel
         IXLConditionalFormats IXLWorksheet.ConditionalFormats => ConditionalFormats;
 
         internal XLConditionalFormats ConditionalFormats { get; }
+
+        /// <summary>
+        /// The conditional formats that the file has only in the extension list of the sheet.
+        /// </summary>
+        internal XLExtensionRules ExtensionRules { get; }
 
         public IXLSparklineGroups SparklineGroups => SparklineGroupsInternal;
 

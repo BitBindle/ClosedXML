@@ -298,6 +298,7 @@ namespace ClosedXML.Excel
 
                 yield return sheet.DataValidations;
                 yield return sheet.ConditionalFormats;
+                yield return sheet.ExtensionRules;
 
                 foreach (var sparklineGroup in sheet.SparklineGroupsInternal)
                     yield return sparklineGroup;
