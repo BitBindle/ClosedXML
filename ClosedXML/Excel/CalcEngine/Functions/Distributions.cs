@@ -243,7 +243,7 @@ internal static class Distributions
     private static ScalarValue Confidence(CalcContext ctx, double alpha, double standardDeviation, double size)
     {
         size = Math.Truncate(size);
-        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || size < 1)
+        if (alpha is <= 0 or >= 1 || standardDeviation <= 0 || XLMath.IsZeroAsLogical(standardDeviation) || size < 1)
             return XLError.NumberInvalid;
 
         // Excel rounds the other probability, so a very small alpha has no result.
