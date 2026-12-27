@@ -14,6 +14,7 @@ ClosedXML uses these parts of DnaCalc:
 - The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
 - The rules for the arguments of `GETPIVOTDATA`.
+- The sizes of the units of `CONVERT` and the steps of the conversion.
 - The steps of the functions of complex numbers, e.g. `IMSQRT`, and their limits.
 - The steps of the financial functions, e.g. `PMT`, `IRR`, `XNPV`, `VDB`, `AMORLINC`, `PRICE`, `DURATION` and `TBILLEQ`.
 - The steps and the coefficients of the binomial, negative binomial, hypergeometric, Poisson, gamma, chi-squared and normal
@@ -75,6 +76,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `TimelineGrid.cs`
 - `TimelineStep.cs`
 - `TimeSeries.cs`
+- `UnitConverter.cs`
 
 The rules for the text of a date are in `ClosedXML/Excel/CalcEngine/DateTextParser.cs`.
 
