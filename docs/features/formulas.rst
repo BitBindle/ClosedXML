@@ -508,7 +508,7 @@ The number format of ``TEXT`` has these rules:
   ``de-DE``, ``TEXT(A1,"#.##0,00")`` gives ``1.234,50``, and ``TEXT(A1,"#,##0.00")`` gives ``1234,5000``.
 * If the culture has a space as the group separator, e.g. ``fr-FR``, a space after a digit has the function of the comma in
   English. A space after the last digit divides the number by 1,000. With ``1234567`` in ``A1``, ``TEXT(A1,"# ##0 €")`` gives
-  ``1 235€``. For the full number, write the space in quotes, e.g. ``# ##0" €"``. A fraction with this space, e.g. ``# ?/?``, is
+  ``1 235€``. For the full number, write the space in quotes, e.g. ``# ##0" €"``. A no-break space (U+00A0) is a text. A fraction with this space, e.g. ``# ?/?``, is
   ``#VALUE!``.
 * For the same result in each culture, set the culture of the calculation, e.g.
   ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
@@ -521,6 +521,8 @@ The number format of ``TEXT`` has these rules:
   ``#VALUE!``. The fraction of a second is valid with at most three digits, e.g. ``ss.000``.
 * A format has at most four sections. Only the last section can have ``@``. The fourth section has no number and no date.
 * The exponent has a capital ``E``, e.g. ``0.00E+00``.
+* The languages ``[$-F800]`` and ``[$-x-sysdate]`` select the long date of the culture. The languages ``[$-F400]`` and
+  ``[$-x-systime]`` select the time.
 * A condition reads the longest number after its sign, e.g. ``[>1,5]`` is ``[>1]`` in English. It is valid in the first two
   sections.
 * An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.

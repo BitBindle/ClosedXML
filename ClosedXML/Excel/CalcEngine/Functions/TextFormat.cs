@@ -271,6 +271,10 @@ internal sealed class TextFormat
         var section = new FormatSection();
         var sectionIndex = 0;
         var sectionStart = 0;
+        var resultStart = 0;
+        var condition = string.Empty;
+        var system = SystemPattern.None;
+        var showsSystemTime = false;
         for (var i = 0; i < text.Length;)
         {
             var rest = text.AsSpan(i);
@@ -285,12 +289,15 @@ internal sealed class TextFormat
                     if (!section.IsValid(sectionIndex, isLast: false))
                         return null;
 
-                    isFormatDate |= section.IsDate;
+                    EndSection();
                     hasSections = true;
                     section = new FormatSection();
                     sectionIndex++;
                     sectionStart = i + 1;
                     result.Append(';');
+                    resultStart = result.Length;
+                    condition = string.Empty;
+                    system = SystemPattern.None;
                     break;
 
                 // The function does not repeat the character after * to the width of a cell.
@@ -322,12 +329,27 @@ internal sealed class TextFormat
                         return null;
 
                     section.IsJapanese |= LanguageNames.IsJapanese(token[1..^1]);
-                    if (!IsCondition(token))
+                    if (token[1] == '$')
+                    {
+                        // The symbol of a currency can have a space at its end.
+                        if (GetSystemPattern(token[2..^1]) is not SystemPattern.None and var pattern)
+                            system = pattern;
+
+                        result.Append(token);
+                    }
+                    else if (!IsCondition(token))
+                    {
                         result.Append(token[..^1].TrimEnd(' ')).Append(']');
-                    else if (ReadCondition(token, '.') is { } condition)
-                        result.Append(condition);
+                    }
+                    else if (ReadCondition(token, '.') is { } sectionCondition)
+                    {
+                        condition = sectionCondition;
+                        result.Append(sectionCondition);
+                    }
                     else
+                    {
                         return null;
+                    }
 
                     break;
 
@@ -375,6 +397,11 @@ internal sealed class TextFormat
                         AppendSeparator(result);
 
                     result.Append(token);
+
+                    // Only a capital E before a sign is an exponent. For the library, a small letter is one too.
+                    if (token[0] == 'e' && length < rest.Length && rest[length] is '+' or '-')
+                        AppendSeparator(result);
+
                     break;
             }
 
@@ -384,14 +411,17 @@ internal sealed class TextFormat
         if (!section.IsValid(sectionIndex, isLast: true))
             return null;
 
+        var isLiteral = !hasSections && section.IsLiteral && system == SystemPattern.None;
+        EndSection();
+
         // An empty format shows the number, but Excel shows nothing for a format without a visible part, e.g. "ggg".
         if (result.Length == 0)
             result.Append("\"\"");
 
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
         var formatText = result.ToString();
-        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate || section.IsDate, !hasSections && section.IsLiteral, hasSections, showsSignOfSmallNumber);
-        format._showsSystemTime = text.Contains("[$-F400]", StringComparison.OrdinalIgnoreCase);
+        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate, isLiteral, hasSections, showsSignOfSmallNumber);
+        format._showsSystemTime = showsSystemTime;
         if (dateParts.Count > 0)
             format._dateParts = [.. dateParts.Select(part => (part, new NumberFormat(part.Format)))];
 
@@ -401,6 +431,55 @@ internal sealed class TextFormat
             format.SetFraction(formatText, slashIndex, numerator);
 
         return format;
+
+        void EndSection()
+        {
+            isFormatDate |= section.IsDate;
+            if (system == SystemPattern.None || section.IsText)
+                return;
+
+            // Excel shows the long date or the time of the operating system in place of a section for a number.
+            isFormatDate = true;
+            showsSystemTime |= system == SystemPattern.Time;
+            result.Length = resultStart;
+            result.Append(condition).Append(system == SystemPattern.Time ? "[$-F400]h:mm:ss" : "[$-F800]yyyy");
+        }
+    }
+
+    /// <summary>
+    /// The patterns of the operating system that a language can select.
+    /// </summary>
+    private enum SystemPattern
+    {
+        None,
+        LongDate,
+        Time,
+    }
+
+    /// <summary>
+    /// Get the pattern of the operating system for a language, e.g. <c>-F800</c> or <c>-x-sysdate</c> for the long date. The id of the
+    /// language can have a calendar before its last four digits.
+    /// </summary>
+    /// <param name="text">The text between <c>[$</c> and <c>]</c>.</param>
+    private static SystemPattern GetSystemPattern(ReadOnlySpan<char> text)
+    {
+        const int languageId = 0xFFFF;
+        const int longDateId = 0xF800;
+        const int timeId = 0xF400;
+        var language = text[(text.IndexOf('-') is >= 0 and var hyphen ? hyphen + 1 : text.Length)..];
+        if (int.TryParse(language, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id))
+        {
+            return (id & languageId) switch
+            {
+                longDateId => SystemPattern.LongDate,
+                timeId => SystemPattern.Time,
+                _ => SystemPattern.None,
+            };
+        }
+
+        return language.Equals("x-sysdate", StringComparison.OrdinalIgnoreCase) ? SystemPattern.LongDate
+            : language.Equals("x-systime", StringComparison.OrdinalIgnoreCase) ? SystemPattern.Time
+            : SystemPattern.None;
     }
 
     /// <summary>
@@ -585,11 +664,13 @@ internal sealed class TextFormat
 
     /// <summary>
     /// Read a condition in brackets. Excel reads the longest number after the sign, and it ignores the other characters. The
-    /// number is 0, if there are no digits.
+    /// number is 0, if there are no digits. It has the limits of a number in a text.
     /// </summary>
     /// <param name="token">The condition, e.g. <c>[&gt;1.5]</c>.</param>
     /// <param name="decimalSeparator">The decimal separator of the number.</param>
-    /// <returns>The condition with a point as the decimal separator, or null if the exponent has no digits.</returns>
+    /// <returns>
+    /// The condition in the form that the library reads. It is null if the exponent has no digits or the number is too large.
+    /// </returns>
     internal static string? ReadCondition(ReadOnlySpan<char> token, char decimalSeparator)
     {
         var text = token[1..].TrimEnd(']');
@@ -619,7 +700,12 @@ internal sealed class TextFormat
                 return null;
         }
 
-        return $"[{text[..signLength]}{number[..end].ToString().Replace(decimalSeparator, '.')}]";
+        var digitText = number[..end].ToString().Replace(decimalSeparator, '.').ToCharArray();
+        ScalarValue.CutDigits(digitText);
+        var parsed = double.Parse(digitText, NumberStyles.Float, CultureInfo.InvariantCulture);
+        return ScalarValue.LimitNumber(parsed, digitText).TryPickT0(out var limited, out _)
+            ? string.Create(CultureInfo.InvariantCulture, $"[{text[..signLength]}{limited}]")
+            : null;
 
         static int SkipDigits(ReadOnlySpan<char> number, int index)
         {
