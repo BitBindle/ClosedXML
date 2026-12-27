@@ -516,6 +516,8 @@ The number format of ``TEXT`` has these rules:
   of a date, and a fraction with a decimal point.
 * The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
+* A digit beside a part of a date is also ``#VALUE!``, e.g. ``0 mmm``. The fraction of a second is valid with at most three
+  digits, e.g. ``ss.000``.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
   has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.

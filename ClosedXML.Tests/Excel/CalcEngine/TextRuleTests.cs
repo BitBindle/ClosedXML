@@ -673,6 +673,17 @@ public class TextRuleTests
     [TestCase("fr-FR", "TEXT(46000,\"j/m/a\")", "9/12/25")]
     [TestCase("da-DK", "TEXT(46000.75,\"dd-mm-\u00E5\u00E5\u00E5\u00E5 tt:mm\")", "09-12-2025 18:00")]
     [TestCase("nn-NO", "TEXT(46000.75,\"dd.mm.\u00E5\u00E5\u00E5\u00E5 tt:mm\")", "09.12.2025 18:00")]
+    // A time in brackets is a part of a date for the separators after it.
+    [TestCase("ja-JP", "TEXT(0.5,\"[mm].ss\")", "720.00")]
+    [TestCase("ja-JP", "TEXT(0.5,\"[m]:ss\")", "720:00")]
+    [TestCase("de-DE", "TEXT(0.5,\"[mm],ss\")", "720,00")]
+    [TestCase("de-DE", "TEXT(0.5,\"[mm]:ss,0\")", "720:00,0")]
+    [TestCase("de-DE", "TEXT(0.5,\"[MM]/ss\")", "720/00")]
+    [TestCase("de-DE", "TEXT(0.75,\"hh:mm,0\")", "18:00,0")]
+    // The time of the operating system keeps the condition of the section.
+    [TestCase("de-DE", "TEXT(2,\"[<1][$-F400]h:mm:ss;0\")", "2")]
+    [TestCase("de-DE", "TEXT(0.75,\"[<1,5][$-F400]h:mm:ss;0\")", "18:00:00")]
+    [TestCase("de-DE", "TEXT(5,\"0 m\")", "#VALUE!")]
     // The letters are from the documentation of Microsoft for the function TEXT.
     [TestCase("de-CH", "TEXT(0.378472222222222,\"HH:MM\")", "09:05")]
     [TestCase("de-DE", "TEXT(46000.75,\"TT.MM.JJJJ hh:mm\")", "09.12.2025 18:00")]
@@ -720,6 +731,58 @@ public class TextRuleTests
     public void Each_part_of_a_date_has_the_same_rules(string culture, string formula, string expected)
     {
         Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // The recorded results of Excel from DnaCalc/DnaCalc. A date has no digit, except the fraction of a second.
+    [TestCase(44927.75, "0 aaa", "#VALUE!")]
+    [TestCase(44927.75, "aaa 0", "#VALUE!")]
+    [TestCase(44927.75, "0 AAAA", "#VALUE!")]
+    [TestCase(44927.75, "# aaa", "#VALUE!")]
+    [TestCase(44927.75, "? aaa", "#VALUE!")]
+    [TestCase(44927.75, "[$-407]0 aaa", "#VALUE!")]
+    [TestCase(44927.75, "[$-411]aaaa 0", "#VALUE!")]
+    [TestCase(44927.75, "0 mmm", "#VALUE!")]
+    [TestCase(44927.75, "aaa \"0\"", "Sun 0")]
+    [TestCase(44927.75, "[$-411]aaa ss.00", "\u65E5 00.00")]
+    [TestCase(44927.75, "[$-407]0;aaa", "44928")]
+    [TestCase(44927.75, "aaa_0", "Sun ")]
+    [TestCase(44927.75, "aaa*0", "Sun")]
+    [TestCase(44927.75, "aaa\\0", "Sun0")]
+    [TestCase(44927.75, "0;0 aaa", "#VALUE!")]
+    [TestCase(44927.75, "0;aaa 0", "#VALUE!")]
+    [TestCase(44927.75, "aaa \"?\"", "Sun ?")]
+    [TestCase(44927.75, "ddd 0", "#VALUE!")]
+    [TestCase(44927.75, "[$-407]mmmm #", "#VALUE!")]
+    [TestCase(44927.75, "hh:mm.0", "18:00.0")]
+    [TestCase(44927.75, "aaa 1", "#VALUE!")]
+    [TestCase(44927.75, "aaa 0E+00", "#VALUE!")]
+    [TestCase(44927.75, "0;0;0;0 aaa", "#VALUE!")]
+    [TestCase(44927.75, "aaa \"1\"", "Sun 1")]
+    [TestCase(44927.75, "aaa 2024", "#VALUE!")]
+    [TestCase(44927.75, "aaa 0.00", "#VALUE!")]
+    [TestCase(44927.75, "aaa ss.01", "#VALUE!")]
+    [TestCase(44927.75, "aaa ss.0", "Sun 00.0")]
+    [TestCase(44927.75, "0 aaa;0", "#VALUE!")]
+    [TestCase(44927.75, "[$-407]mmm 1", "#VALUE!")]
+    [TestCase(44927.75, "ddd 1", "#VALUE!")]
+    [TestCase(1.25, "0 ?/2x??z4y", "#VALUE!")]
+    [TestCase(1.25, "dd 0", "#VALUE!")]
+    [TestCase(1.25, "yyyy1", "#VALUE!")]
+    [TestCase(1.25, "0 h", "#VALUE!")]
+    [TestCase(1.25, "0;0 bb", "#VALUE!")]
+    [TestCase(1.25, "[$-407]0 m", "#VALUE!")]
+    [TestCase(1.25, "hh:mm.0", "06:00.0")]
+    [TestCase(0.004, "Y.0000", "#VALUE!")]
+    [TestCase(0.004, "ss.000", "45.600")]
+    [TestCase(45000.5, "B1yyyy-mm-dd", "2023-03-15")]
+    [TestCase(45000.5, "B2yyyy-mm-dd", "1444-08-23")]
+    // This result is not recorded.
+    [TestCase(0.75, "0 AM/PM", "0 PM")]
+    [Issue("359")]
+    public void Format_of_a_date_has_no_digit(double number, string format, string expected)
+    {
+        var formula = FormattableString.Invariant($"TEXT({number},\"{format.Replace("\"", "\"\"")}\")");
+        Assert.AreEqual(expected, Evaluate("en-US", formula));
     }
 
     // The recorded results of Excel for a region with English letters and other separators, from DnaCalc/DnaCalc.
