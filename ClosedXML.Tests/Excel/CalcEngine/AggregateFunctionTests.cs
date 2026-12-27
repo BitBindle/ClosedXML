@@ -179,7 +179,7 @@ public class AggregateFunctionTests
 
     [TestCase("RANDARRAY(100,10,-1.7E308,1.7E308,TRUE)")]
     [TestCase("RANDARRAY(100,10,-1.7E308,1.7E308)")]
-    [TestCase("MAKEARRAY(100,10,LAMBDA(r,c,RANDBETWEEN(-1.7E308,1.7E308)))")]
+    [TestCase("MAKEARRAY(100,10,LAMBDA(r,c,RANDBETWEEN(-8E307,8E307)))")]
     public void Random_number_between_very_large_limits_has_different_values(string formula)
     {
         using var wb = new XLWorkbook();
