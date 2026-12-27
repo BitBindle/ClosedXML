@@ -56,9 +56,11 @@ internal static class RegisterMath
     /// </summary>
     internal static double Exp(double x)
     {
-        // A result below the smallest normal number has fewer digits, so the error is not visible.
-        const double maxSize = 708;
-        if (!(Math.Abs(x) <= maxSize) || x == 0)
+        // A result below the smallest normal number has fewer digits, so the error is not visible. The result of a number above
+        // the maximum is infinite.
+        const double minNumber = -708;
+        const double maxNumber = 710;
+        if (!(x >= minNumber && x <= maxNumber) || x == 0)
             return Math.Exp(x);
 
         var log2E = new NumberPair(1.4426950408889634, 2.0355273740931033E-17).To64Bits();

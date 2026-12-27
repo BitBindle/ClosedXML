@@ -336,10 +336,16 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return root % 2 == 1 ? -PowPositive(-value, power) : double.NaN;
             }
 
-            // Excel does not change a very small result of the logarithm to zero.
-            return power == 0.5
-                ? RegisterMath.Sqrt(value)
-                : RegisterMath.Exp(RegisterMath.Multiply(power, ElementaryMath.Log(value)));
+            if (value == 0)
+                return 0;
+
+            if (power == 0.5)
+                return RegisterMath.Sqrt(value);
+
+            // Excel does not change a very small result of the logarithm to zero. An exponent that is too large gives an infinite
+            // power, also for a value below 1.
+            var exponent = RegisterMath.Multiply(power, ElementaryMath.Log(value));
+            return double.IsInfinity(exponent) ? double.PositiveInfinity : RegisterMath.Exp(exponent);
         }
 
         internal static double PowBySquares(double value, uint power)
