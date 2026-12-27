@@ -111,11 +111,12 @@ namespace ClosedXML.Excel.CalcEngine
 
         internal XLCellValue ToCellValue()
         {
+            // A number in a cell has no negative zero. The sum changes it to zero.
             return _index switch
             {
                 BlankValue => 0, // The result value of a formula calculation can be blank, but result of formula in a cell value is never blank, but 0.
                 LogicalValue => _logical,
-                NumberValue => _number,
+                NumberValue => _number + 0.0,
                 TextValue => TextOrThrow,
                 ErrorValue => _error,
                 _ => throw new InvalidOperationException()

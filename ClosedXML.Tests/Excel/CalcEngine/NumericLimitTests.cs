@@ -67,6 +67,39 @@ public class NumericLimitTests
         Assert.AreEqual(0, EvaluateMatrix("SUM(MMULT({0},{0}))", "1.2E-154,1.2E-154;0,0").GetNumber());
     }
 
+    [TestCase(13.595298389045919, "-1.1100662514993884", "-12.247285574786622")]
+    [TestCase(36.929412157676566, "-18.9207545727185,0.21946046897134508,16.998619439813105,13.142359910222531", "-7.861185332015692;17.305983700598233;-13.063500900448638;8.100018233147672")]
+    public void Matrix_product_has_all_digits_of_Excel(double expected, string first, string second)
+    {
+        // Each number is in its own cell, because a constant in a formula has only 15 digits.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var row = first.Split(',');
+        var column = second.Split(';');
+        for (var i = 0; i < row.Length; i++)
+        {
+            ws.Cell(1, i + 1).Value = double.Parse(row[i], CultureInfo.InvariantCulture);
+            ws.Cell(i + 2, 1).Value = double.Parse(column[i], CultureInfo.InvariantCulture);
+        }
+
+        Assert.AreEqual(expected, ws.Evaluate($"SUM(MMULT({ws.Range(1, 1, 1, row.Length).RangeAddress},{ws.Range(2, 1, row.Length + 1, 1).RangeAddress}))").GetNumber());
+    }
+
+    [TestCase("MMULT({-1},{0})")]
+    [TestCase("MMULT({-1,-2},{0;0})")]
+    [TestCase("TEXTJOIN(\"\",TRUE,MMULT({-1},{0}))*1")]
+    [TestCase("MDETERM({1E-200,0,0;0,1E-200,0;0,0,-1})")]
+    [TestCase("RANDBETWEEN(-0.5,-0.25)")]
+    [TestCase("SLN(1,1,-1)")]
+    public void Zero_has_no_sign(string formula)
+    {
+        var actual = XLWorkbook.EvaluateExpr(formula).GetNumber();
+        Assert.AreEqual(0, actual);
+        Assert.IsFalse(double.IsNegative(actual));
+    }
+
+    [TestCase(-1.2232472900445453E-296, 1.223247290044539E-296, 1.2232472900445453E-296)]
+    [TestCase(-1.0000000000000001E-296, 1E-296, 1.0000000000000001E-296)]
     [TestCase(0, 0.1, 0)]
     [TestCase(3.657929092886049E-308, 1.632525430592591E109, 3.657929092886049E-308)]
     [TestCase(1.0274641546773746E-307, 1.6506859122772968E-145, 1.0274641546773746E-307)]
@@ -86,6 +119,7 @@ public class NumericLimitTests
     [TestCase(-7.152252654947705E123, -3.778206806564358E-265)]
     [TestCase(1.0798099813971328E70, 1.4076580284847105E-75)]
     [TestCase(-3.8386022106191126E120, -1.679204973367134E-280)]
+    [TestCase(-1.0000000000000002E-300, 1E-300)]
     [TestCase(1, 1E-308)]
     public void Mod_has_no_result(double number, double divisor)
     {
