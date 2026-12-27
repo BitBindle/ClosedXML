@@ -275,6 +275,7 @@ uses repeated squares, a different power uses a logarithm, and a negative power 
 
 A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
 power that uses a logarithm can be smaller. A number below this limit in the text of a formula is also ``0``.
+The operator ``/`` gives ``#DIV/0!`` for a divisor below this limit, and ``QUOTIENT`` gives ``#NUM!``.
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
 
 Functions with the steps of Excel
@@ -414,6 +415,7 @@ The functions read their arguments as Excel does:
 * A union is ``#VALUE!`` in ``MODE``, ``MODE.MULT``, ``MODE.SNGL``, ``COUNTBLANK`` and the functions with a criterion, e.g.
   ``COUNTIF``. It is ``#N/A`` in ``XMATCH`` and ``XLOOKUP``.
 * ``WORKDAY.INTL`` reads a blank cell of the holidays as the first day of the calendar. The similar functions ignore the cell.
+* ``SERIESSUM`` skips a blank coefficient. So ``SERIESSUM(2,0,1,B1:B3)`` with a blank ``B2`` is ``B1+2*B3``.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
   ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
   value. The result is ``#VALUE!``.
