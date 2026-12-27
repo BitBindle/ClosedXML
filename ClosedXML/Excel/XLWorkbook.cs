@@ -1324,7 +1324,7 @@ namespace ClosedXML.Excel
             public UnsupportedSheet(XLWorkbook workbook, String name)
             {
                 Name = name;
-                DefinedNames = new XLDefinedNames(workbook);
+                DefinedNames = new XLDefinedNames(workbook, name);
             }
 
             public String Name { get; }
