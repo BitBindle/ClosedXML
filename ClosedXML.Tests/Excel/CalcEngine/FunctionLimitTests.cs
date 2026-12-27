@@ -150,9 +150,7 @@ public class FunctionLimitTests
     [TestCase("ACOTH(1E+90)", 1e-90)]
     [TestCase("ACOTH(-20000)", -5.0000000041666666e-5)]
     [TestCase("ASINH(-1E+10)", -23.718998110500401)]
-    [TestCase("ASINH(-1E+200)", -461.2101657793691)]
-    [TestCase("ASINH(1E+308)", 709.889355822726)]
-    [TestCase("ASINH(-1E-9)", -1e-9)]
+    [TestCase("ASINH(-1E-9)", -1.0000000822403709e-9)] // Excel uses the logarithm of 1+1E-9
     [TestCase("WEIBULL.DIST(0,1,3,FALSE)", 0)]
     [TestCase("CHISQ.DIST(0,2,FALSE)", 0.5)] // Same distribution as GAMMA.DIST(0,1,2,FALSE)
     [TestCase("MODE(5,\"7\",\"7\",5)", 5)]
@@ -186,6 +184,8 @@ public class FunctionLimitTests
     [TestCase("SERIESSUM(0,-1,1,{1,1})", XLError.NumberInvalid)]
     [TestCase("SERIESSUM(0,1,-1,{1,1})", XLError.NumberInvalid)] // Zero to the power of zero is not defined
     [TestCase("ACOTH(-1)", XLError.NumberInvalid)]
+    [TestCase("ASINH(-1E+200)", XLError.NumberInvalid)] // The square is too large for a double
+    [TestCase("ASINH(1E+308)", XLError.NumberInvalid)]
     [TestCase("BETA.INV(1,3,3)", XLError.NumberInvalid)]
     [TestCase("GAMMA.DIST(0,1,4,FALSE)", XLError.NumberInvalid)]
     [TestCase("GAMMA.DIST(1E200,2,1E-200,TRUE)", XLError.NumberInvalid)]

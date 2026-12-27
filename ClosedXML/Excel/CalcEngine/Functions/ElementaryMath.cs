@@ -63,8 +63,7 @@ internal static class ElementaryMath
         for (var i = 7; i >= 3; i -= 2)
             sum = square * ((NumberPair)1 / i + sum);
 
-        var ln2 = new NumberPair(0.6931471805599453, 2.3190468138462996E-17);
-        var logarithm = exponent * ln2 + 2 * (ratio + ratio * sum);
+        var logarithm = exponent * NumberPair.LogOfTwo + 2 * (ratio + ratio * sum);
         return RegisterMath.Round(logarithm * scale);
     }
 

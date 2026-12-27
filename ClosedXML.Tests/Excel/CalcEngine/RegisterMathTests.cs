@@ -52,6 +52,18 @@ public class RegisterMathTests
         Assert.That(RegisterMath.ExpMinusOne(2), Is.EqualTo(6.38905609893065).Within(1).Ulps);
     }
 
+    [TestCase(0.02620790378025764, 1.0265543508192714)]
+    [TestCase(0.529, 1.697234225493002)]
+    [TestCase(2.1651, 8.715473420617386)]
+    [TestCase(1E-9, 1.000000001)]
+    [TestCase(-0.7, 0.4965853037914095)]
+    [TestCase(-650.5, 3.1005555878346677E-283)]
+    public void Exponential_has_the_rounding_errors_of_the_register(double number, double expected)
+    {
+        // The results are from a calculation with whole numbers of any size.
+        Assert.AreEqual(expected, RegisterMath.Exp(number));
+    }
+
     [Test]
     public void Small_result_has_the_same_rounding_as_a_large_one()
     {
