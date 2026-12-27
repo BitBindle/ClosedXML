@@ -314,7 +314,7 @@ internal static class DateTextParser
         var result = 0;
         var isAmbiguous = false;
 
-        // Thai accepts only the complete English names.
+        // Thai accepts the full name and the short name of an English month, but not a different start of the name, e.g. "Sept".
         var isThai = culture.TwoLetterISOLanguageName == "th";
         for (var i = 0; i < names.Length; i += NameForms)
         {
@@ -437,7 +437,7 @@ internal static class DateTextParser
         return text.IndexOf(year[..length]) >= 0 ? date : date.AddYears(GetTwoDigitYear(date.Year % 100) - date.Year);
     }
 
-    private static int GetClockYear(TimeProvider timeProvider) => CalculationRecorder.GetLocalNow(timeProvider).Year;
+    internal static int GetClockYear(TimeProvider timeProvider) => CalculationRecorder.GetLocalNow(timeProvider).Year;
 
     private static bool IsNumericSeparator(char separator) => separator is '/' or '-';
 

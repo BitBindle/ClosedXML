@@ -29,7 +29,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return false;
 
             var wholeNumberDigits = s[..i];
-            if (ReadDigits(s, 0).Length < i && !ScalarValue.HasValidGroups(wholeNumberDigits, format))
+            if (ReadDigits(s, 0).Length < i && (!char.IsAsciiDigit(s[i - 1]) || !ScalarValue.HasValidGroups(wholeNumberDigits, format)))
                 return false;
 
             var numeratorDigits = ReadDigits(s, i + 1);

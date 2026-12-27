@@ -94,7 +94,7 @@ internal static partial class LocalNumberText
     /// Write a date or a time with words for its parts, or a date with a Japanese era, with the separators that each language has.
     /// </summary>
     /// <returns>The changed text, or <paramref name="text"/> if it has a different form.</returns>
-    internal static string ReplaceWords(string text, CultureInfo culture)
+    internal static string ReplaceWords(string text, CultureInfo culture, TimeProvider timeProvider)
     {
         switch (culture.TwoLetterISOLanguageName)
         {
@@ -109,7 +109,10 @@ internal static partial class LocalNumberText
                 return text;
         }
 
-        static string ReplaceMonthAndDay(string text) => text.Contains('月') ? MonthAndDayRegex().Replace(text, "$1/$2") : text;
+        // The year is first, so the date does not depend on the order of the culture.
+        string ReplaceMonthAndDay(string text) => text.Contains('月')
+            ? MonthAndDayRegex().Replace(text, match => string.Create(CultureInfo.InvariantCulture, $"{DateTextParser.GetClockYear(timeProvider):0000}-{match.Groups[1]}-{match.Groups[2]}"))
+            : text;
 
         static string ReplaceTime(string text, Regex regex)
         {
@@ -149,8 +152,7 @@ internal static partial class LocalNumberText
         return text;
     }
 
-    // With a number above 12, the text "13/2" could be a day and a month, or a year and a month.
-    [GeneratedRegex(@"^ *(0?[1-9]|1[0-2])月([0-9]{1,2})日 *$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^ *([0-9]{1,2})月([0-9]{1,2})日 *$", RegexOptions.CultureInvariant)]
     private static partial Regex MonthAndDayRegex();
 
     [GeneratedRegex(@"^ *([01]?[0-9]|2[0-3])時 *([0-9]{1,2})分 *(?:([0-9]{1,2})秒)? *$", RegexOptions.CultureInvariant)]

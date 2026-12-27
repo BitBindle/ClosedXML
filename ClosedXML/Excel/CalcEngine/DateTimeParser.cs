@@ -19,7 +19,8 @@ namespace ClosedXML.Excel.CalcEngine
         // .NET Core and .NET Framework also produce different patterns for GetAllDateTimePatterns.
         // This is not a perfect solution by any means, but best we can do in absence of knowledge
         // what patterns Excel uses for which cultures.
-        private static readonly ConcurrentDictionary<CultureInfo, (string[] DatePatterns, string[] Patterns, string[] PatternsWithSeconds)> CultureSpecificPatterns = new();
+        // The key has the patterns, because two cultures with the same name are equal, but the caller can change the patterns.
+        private static readonly ConcurrentDictionary<(CultureInfo Culture, string ShortDatePattern, string LongDatePattern), (string[] DatePatterns, string[] Patterns, string[] PatternsWithSeconds)> CultureSpecificPatterns = new();
 
         private static readonly string[] TimeOfDayPatterns = { "h:m tt", "h:m t", "h:m:s tt", "h:m:s t", "h tt" };
 
@@ -35,8 +36,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="date">The parsed date.</param>
         public static bool TryParseCultureDate(string s, CultureInfo culture, bool hasTime, out DateTime date)
         {
-            var (datePatterns, dateTimePatterns, dateTimePatternsWithSeconds) = CultureSpecificPatterns.GetOrAdd(culture, static ci =>
+            var (datePatterns, dateTimePatterns, dateTimePatternsWithSeconds) = CultureSpecificPatterns.GetOrAdd((culture, culture.DateTimeFormat.ShortDatePattern, culture.DateTimeFormat.LongDatePattern), static key =>
             {
+                var ci = key.Culture;
+
                 // Patterns that look for exactly two MM/dd that aren't part of longer sequence of MMM/ddd.
                 // The MM/dd matches only two digit month/day and date recognition should be more fuzzy, it
                 // should recognize month/day even without leading zero. Many cultures return only MM/dd
@@ -58,11 +61,12 @@ namespace ClosedXML.Excel.CalcEngine
                 // isn't a pattern to just use. Example: for en-US, Excel type coercion can transform "aug 10, 2022 14:10",
                 // but every single format from CultureInfo.DateTimeFormat requires AM/PM. and two digits for minutes (thus
                 // the input couldn't match in any format => excel has likely it's own logic, independent of region setting).
-                var timePatterns = new[] { "h:m tt", "H:m", "h:m" };
+                // The patterns with 24 hours are first, because the text for AM and PM can be empty.
+                var timePatterns = new[] { "H:m", "h:m tt", "h:m" };
                 var patterns = shortDatePatterns.Concat(WithTime(shortDatePatterns, timePatterns)).Distinct().ToArray();
 
                 // Excel reads a time with seconds alone (formats 19 and 21). The parse also reads it after a date.
-                var secondsPatterns = new[] { "h:m:s tt", "H:m:s" };
+                var secondsPatterns = new[] { "H:m:s", "h:m:s tt" };
                 var patternsWithSeconds = patterns.Concat(WithTime(shortDatePatterns, secondsPatterns)).Distinct().ToArray();
                 return (shortDatePatterns, patterns, patternsWithSeconds);
 
@@ -114,8 +118,10 @@ namespace ClosedXML.Excel.CalcEngine
         public static bool HasUnknownDayPeriod(string text, CultureInfo culture)
         {
             var format = culture.DateTimeFormat;
-            return culture.TwoLetterISOLanguageName == "nl" &&
-                   (text.Contains(format.AMDesignator, StringComparison.OrdinalIgnoreCase) || text.Contains(format.PMDesignator, StringComparison.OrdinalIgnoreCase));
+            return culture.TwoLetterISOLanguageName == "nl" && (HasDayPeriod(format.AMDesignator) || HasDayPeriod(format.PMDesignator));
+
+            // A culture can have no text for AM or PM.
+            bool HasDayPeriod(string designator) => designator.Length > 0 && text.Contains(designator, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -138,7 +144,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             var text = s.AsSpan().TrimEnd();
 
-            if (DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
+            // Without a text for AM and PM, the patterns also accept "1:30" and "1".
+            var hasDayPeriods = c.DateTimeFormat.AMDesignator.Length > 0 && c.DateTimeFormat.PMDesignator.Length > 0;
+            if (hasDayPeriods && DateTime.TryParseExact(text, TimeOfDayPatterns, c, Style, out timeOfDay))
                 return true;
 
             // Some languages have a point in their own letters, e.g. "p. m.".

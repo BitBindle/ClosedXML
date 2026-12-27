@@ -499,32 +499,33 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static readonly string[] DateFormat15DatePatterns = { "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy" };
 
+        // The patterns with 24 hours are first, because the text for AM and PM can be empty.
         private static readonly string[] DateFormat15Patterns =
         {
             "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy",
-            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
             "d-MMM-yyyy H:m", "d-MMMM-yyyy H:m", "d-MMM-yy H:m", "d-MMMM-yy H:m",
+            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
         };
 
         private static readonly string[] DateFormat15PatternsWithSeconds =
         {
             "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy",
-            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
             "d-MMM-yyyy H:m", "d-MMMM-yyyy H:m", "d-MMM-yy H:m", "d-MMMM-yy H:m",
-            "d-MMM-yyyy h:m:s tt", "d-MMMM-yyyy h:m:s tt", "d-MMM-yy h:m:s tt", "d-MMMM-yy h:m:s tt",
+            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
             "d-MMM-yyyy H:m:s", "d-MMMM-yyyy H:m:s", "d-MMM-yy H:m:s", "d-MMMM-yy H:m:s",
+            "d-MMM-yyyy h:m:s tt", "d-MMMM-yyyy h:m:s tt", "d-MMM-yy h:m:s tt", "d-MMMM-yy h:m:s tt",
         };
 
         public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
             serialDateTime = default;
-            if (text.Length > MaxNumberTextLength || !LocalNumberText.HasDateSpaces(text, culture))
+            if (text.Length > MaxNumberTextLength)
                 return false;
 
-            // The date patterns and the names of the months depend on the locale.
-            text = LocalNumberText.ToAscii(text, culture);
-            CalculationRecorder.Current?.LocaleIfDigit(text);
-            return AsciiToSerialDateTime(text, culture, timeProvider, use1904DateSystem, out serialDateTime);
+            // The spaces, the date patterns and the names of the months depend on the locale.
+            var ascii = LocalNumberText.ToAscii(text, culture);
+            CalculationRecorder.Current?.LocaleIfDigit(ascii);
+            return LocalNumberText.HasDateSpaces(text, culture) && AsciiToSerialDateTime(ascii, culture, timeProvider, use1904DateSystem, out serialDateTime);
         }
 
         /// <summary>
@@ -538,7 +539,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return false;
             }
 
-            text = RemoveHyphenAfterTime(LocalNumberText.ReplaceWords(text, culture), culture, timeProvider, use1904DateSystem);
+            text = RemoveHyphenAfterTime(LocalNumberText.ReplaceWords(text, culture, timeProvider), culture, timeProvider, use1904DateSystem);
             return TryParseDate(text, culture, timeProvider, use1904DateSystem, hasTime: true, out serialDateTime) ||
                    TryParseTime(text, culture, out serialDateTime) ||
                    TryParseDateAndTime(text, culture, timeProvider, use1904DateSystem, out serialDateTime);

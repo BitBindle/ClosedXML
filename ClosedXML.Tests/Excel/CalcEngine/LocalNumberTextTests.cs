@@ -137,6 +137,7 @@ public class LocalNumberTextTests
     // The whole number of a fraction can have a separator of thousands. In French, this is a space.
     [TestCase("en-US", "1,000 1/2", 1000.5)]
     [TestCase("en-US", "1,00 1/2", null)]
+    [TestCase("en-US", "1, 1/2", null)]
     [TestCase("fr-FR", "1 1/2", 1.5)]
     [TestCase("fr-FR", "1 100/1", null)]
     public void Text_has_the_value_of_the_language(string culture, string text, double? expected)
@@ -168,12 +169,50 @@ public class LocalNumberTextTests
         AssertValue(text, "zh-CN", null);
     }
 
-    [TestCase("１")]
-    [TestCase("፩.፩")]
-    public void Result_with_digits_of_a_different_script_depends_on_the_locale(string text)
+    [Test]
+    public void Month_and_day_with_characters_do_not_depend_on_the_order_of_the_culture()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("zh-CN").Clone();
+        culture.DateTimeFormat.ShortDatePattern = "d/M/yyyy";
+        AssertValue("1月2日", culture, 46024);
+        AssertValue("1/2", culture, 46054);
+    }
+
+    [Test]
+    public void Changed_date_pattern_applies_only_to_its_culture()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
+        culture.DateTimeFormat.ShortDatePattern = "yyyy|M|d";
+        AssertValue("2026|1|2", culture, 46024);
+        AssertValue("2026|1|2", "en-US", null);
+    }
+
+    [TestCase("nl-NL")]
+    [TestCase("de-DE")]
+    public void Culture_without_text_for_am_and_pm_has_dates_and_times(string cultureName)
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo(cultureName).Clone();
+        culture.DateTimeFormat.AMDesignator = "";
+        culture.DateTimeFormat.PMDesignator = "";
+        AssertValue("2026-01-01", culture, 46023);
+        AssertValue("1:30", culture, 0.0625);
+        AssertValue("1:30 PM", culture, 0.5625);
+        AssertValue("2026-01-01 5", culture, null);
+        AssertValue("2026-01-01 1:30", culture, 46023.0625);
+        AssertValue("2026-01-01 1:30:00", culture, 46023.0625);
+        AssertValue("2026-01-01 1:30 PM", culture, 46023.5625);
+        AssertValue("1-Jan-2026 1:30", culture, 46023.0625);
+        Assert.IsFalse(ScalarValue.ToSerialDateTime("5", culture, new FixedClock(), use1904DateSystem: false, out _));
+    }
+
+    [TestCase("VALUE(\"１\")")]
+    [TestCase("VALUE(\"፩.፩\")")]
+    [TestCase("DATEVALUE(\"2026/1/1　1:30\")")]
+    [SetCulture("en-US")]
+    public void Result_with_characters_of_a_different_language_depends_on_the_locale(string formula)
     {
         using var wb = new XLWorkbook();
-        wb.AddWorksheet().Cell("A1").FormulaA1 = $"IFERROR(VALUE(\"{text}\"),0)";
+        wb.AddWorksheet().Cell("A1").FormulaA1 = $"IFERROR({formula},0)";
         var records = new System.Collections.Generic.List<XLCalculationRecord>();
         wb.RecalculateAllFormulas(new System.Collections.Generic.List<IXLCell>(), records);
         Assert.IsTrue(records.Exists(x => x.Kind == XLCalculationRecordKind.LocaleOperation));
@@ -181,11 +220,15 @@ public class LocalNumberTextTests
 
     private static void AssertValue(string text, string cultureName, double? expected)
     {
-        var clock = new FixedClock();
-        var result = ScalarValue.TextToNumber(text, CultureInfo.GetCultureInfo(cultureName), clock, use1904DateSystem: false);
+        AssertValue(text, CultureInfo.GetCultureInfo(cultureName), expected);
+    }
+
+    private static void AssertValue(string text, CultureInfo culture, double? expected)
+    {
+        var result = ScalarValue.TextToNumber(text, culture, new FixedClock(), use1904DateSystem: false);
         var hasNumber = result.TryPickT0(out var number, out _);
-        Assert.AreEqual(expected is not null, hasNumber, $"{cultureName}: '{text}' is {number}");
-        Assert.AreEqual(expected ?? 0, number, 1e-9, $"{cultureName}: '{text}'");
+        Assert.AreEqual(expected is not null, hasNumber, $"{culture.Name}: '{text}' is {number}");
+        Assert.AreEqual(expected ?? 0, number, 1e-9, $"{culture.Name}: '{text}'");
     }
 
     private sealed class FixedClock : TimeProvider
