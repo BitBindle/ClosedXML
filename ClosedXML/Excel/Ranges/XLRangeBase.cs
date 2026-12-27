@@ -1177,32 +1177,10 @@ namespace ClosedXML.Excel
 
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
-            // We deliberately ignore conditional formats and data validation here. Their shifting is handled elsewhere
-            var contentFlags = XLCellsUsedOptions.All
-                & ~XLCellsUsedOptions.ConditionalFormats
-                & ~XLCellsUsedOptions.DataValidation;
-
-            if (formatFromLeft && rangeToReturn.RangeAddress.FirstAddress.ColumnNumber > 1)
-            {
+            if (formatFromLeft && insertedRange.LeftColumn > XLHelper.MinColumnNumber)
                 ShiftedCellFormats.CopyFromLeft(Worksheet, insertedRange, areColumnsMoved);
-            }
-            else
-            {
-                var lastRoUsed = rangeToReturn.LastRowUsed(contentFlags);
-                if (lastRoUsed != null)
-                {
-                    Int32 lastRoReturned = lastRoUsed.RowNumber();
-                    for (Int32 ro = 1; ro <= lastRoReturned; ro++)
-                    {
-                        var styleToUse =
-                            Worksheet.Internals.RowsCollection.TryGetValue(ro, out var row)
-                                ? row.Style
-                                : Worksheet.Style;
-
-                        rangeToReturn.Row(ro).Style = styleToUse;
-                    }
-                }
-            }
+            else if (formatFromLeft && !areColumnsMoved)
+                ShiftedCellFormats.SetDefaultFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }
@@ -1325,32 +1303,10 @@ namespace ClosedXML.Excel
 
             var rangeToReturn = Worksheet.Range(firstRowReturn, firstColumnReturn, lastRowReturn, lastColumnReturn);
 
-            // We deliberately ignore conditional formats and data validation here. Their shifting is handled elsewhere
-            var contentFlags = XLCellsUsedOptions.All
-                & ~XLCellsUsedOptions.ConditionalFormats
-                & ~XLCellsUsedOptions.DataValidation;
-
-            if (formatFromAbove && rangeToReturn.RangeAddress.FirstAddress.RowNumber > 1)
-            {
+            if (formatFromAbove && insertedRange.TopRow > XLHelper.MinRowNumber)
                 ShiftedCellFormats.CopyFromAbove(Worksheet, insertedRange, areRowsMoved);
-            }
-            else
-            {
-                var lastCoUsed = rangeToReturn.LastColumnUsed(contentFlags);
-                if (lastCoUsed != null)
-                {
-                    Int32 lastCoReturned = lastCoUsed.ColumnNumber();
-                    for (Int32 co = 1; co <= lastCoReturned; co++)
-                    {
-                        var styleToUse =
-                            Worksheet.Internals.ColumnsCollection.TryGetValue(co, out var column)
-                                ? column.Style
-                                : Worksheet.Style;
-
-                        rangeToReturn.Style = styleToUse;
-                    }
-                }
-            }
+            else if (formatFromAbove && !areRowsMoved)
+                ShiftedCellFormats.SetDefaultFormat(Worksheet, insertedRange);
 
             return rangeToReturn;
         }

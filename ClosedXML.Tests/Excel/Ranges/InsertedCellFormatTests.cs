@@ -189,6 +189,71 @@ public class InsertedCellFormatTests
     }
 
     [Test]
+    public void New_cells_in_the_first_row_or_column_have_the_default_format([Values] bool isLoaded)
+    {
+        // Excel 16 gives this result: the new cells C1:D1 and A5:A6 have the default format.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Row(1).Style.Fill.BackgroundColor = XLColor.Red;
+        ws.Column(1).Style.Fill.BackgroundColor = XLColor.Red;
+
+        ws.Range("C1:D1").InsertRowsAbove(1);
+        ws.Range("A5:A6").InsertColumnsBefore(1);
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms, validate: true);
+        using var loaded = new XLWorkbook(ms);
+        AssertRedCells(isLoaded ? loaded.Worksheet(1) : ws, "A1:F7", "A1:B1", "E1:F1", "C2:D2", "A2:A4", "B5:B6", "A7");
+    }
+
+    [Test]
+    public void New_header_row_in_the_first_row_has_the_default_format()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertTable(new[] { new { First = 1, Second = 2 } });
+        var table = ws.Table(0);
+        table.ShowHeaderRow = false;
+        ws.Row(1).Delete();
+        ws.Row(1).Style.Fill.BackgroundColor = XLColor.Red;
+
+        table.ShowHeaderRow = true;
+
+        Assert.AreEqual("A1:B2", table.RangeAddress.ToString());
+        AssertRedCells(ws, "A1:D3", "C1:D1", "A2:B2");
+    }
+
+    [Test]
+    public void New_cells_in_the_first_row_have_the_default_format_in_a_sheet_with_a_format()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Style.Font.Bold = true;
+        ws.Column(2).Style.Fill.BackgroundColor = XLColor.Red;
+
+        ws.Range("A1:B1").InsertRowsAbove(2);
+
+        AssertRedCells(ws, "A1:C4", "B3:B4");
+        Assert.IsFalse(ws.Cells("A1:B2").Any(cell => cell.Style.Font.Bold));
+        Assert.IsTrue(ws.Cells("A3:B4").All(cell => cell.Style.Font.Bold));
+    }
+
+    [Test]
+    public void New_cells_in_the_first_row_or_column_do_not_have_the_format_of_the_last_columns()
+    {
+        // The two entries have all columns of the sheet. The load then also uses the last entry as the format of the sheet.
+        using var file = CreateFileWithRedLastColumns("""<col min="1" max="3" width="20" customWidth="1"/>""");
+        using var wb = new XLWorkbook(file);
+        var sheet = wb.Worksheet(1);
+
+        sheet.Range("A1:B1").InsertRowsAbove(1);
+        sheet.Range("A4:A5").InsertColumnsBefore(1);
+
+        AssertRedCells(sheet, "A1:E6", "D1:E3", "E4:E5", "D6:E6");
+        CollectionAssert.IsEmpty(sheet.Range("A1:C6").CellsUsed(XLCellsUsedOptions.All));
+    }
+
+    [Test]
     public void Insert_moves_formats_out_of_the_sheet()
     {
         using var wb = new XLWorkbook();
@@ -316,13 +381,13 @@ public class InsertedCellFormatTests
     /// <summary>
     /// Create a file that has one entry for the columns from D to the last column of the sheet.
     /// </summary>
-    private static MemoryStream CreateFileWithRedLastColumns()
+    private static MemoryStream CreateFileWithRedLastColumns(string otherColumns = "")
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
         ws.Cell("A9").Style.Fill.BackgroundColor = XLColor.Red;
         return PackageEditor.Edit(PackageEditor.Save(wb), "xl/worksheets/sheet1.xml", _ => $"""
-            <worksheet xmlns="{PackageEditor.Main}"><cols><col min="4" max="16384" width="30" style="1" customWidth="1"/></cols><sheetData/></worksheet>
+            <worksheet xmlns="{PackageEditor.Main}"><cols>{otherColumns}<col min="4" max="16384" width="30" style="1" customWidth="1"/></cols><sheetData/></worksheet>
             """);
     }
 

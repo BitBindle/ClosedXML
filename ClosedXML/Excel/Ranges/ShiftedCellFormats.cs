@@ -135,6 +135,41 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Give the default format to new cells that would show the format of their row or column. The new cells in the first
+        /// row or the first column have no cell before them.
+        /// </summary>
+        /// <param name="sheet">The sheet of the insert.</param>
+        /// <param name="insertedArea">The area of the new cells.</param>
+        internal static void SetDefaultFormat(XLWorksheet sheet, Area insertedArea)
+        {
+            var defaultFormat = sheet.Workbook.Styles.DefaultCellFormat;
+            var formats = sheet.Internals.CellsCollection.FormatSlice;
+
+            // Most rows have no format. Their cells show the same formats, so find the columns of the changed cells only one time.
+            var changedColumns = new List<int>();
+            for (var column = insertedArea.LeftColumn; column <= insertedArea.RightColumn; ++column)
+            {
+                if (!defaultFormat.Equals(sheet.Internals.ColumnsCollection.GetFormat(column) ?? sheet.FormatValue ?? defaultFormat))
+                    changedColumns.Add(column);
+            }
+
+            for (var row = insertedArea.TopRow; row <= insertedArea.BottomRow; ++row)
+            {
+                var rowFormat = sheet.Internals.RowsCollection.TryGetValue(row, out var xlRow) ? xlRow.FormatValue : null;
+                if (rowFormat is null)
+                {
+                    foreach (var column in changedColumns)
+                        formats.Set(new Point(row, column), defaultFormat);
+                }
+                else if (!defaultFormat.Equals(rowFormat))
+                {
+                    for (var column = insertedArea.LeftColumn; column <= insertedArea.RightColumn; ++column)
+                        formats.Set(new Point(row, column), defaultFormat);
+                }
+            }
+        }
+
         private static List<Point> GetPointsWithFormat(XLWorksheet sheet, Area area)
         {
             var points = new List<Point>();
