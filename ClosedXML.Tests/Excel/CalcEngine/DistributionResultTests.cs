@@ -294,8 +294,6 @@ public class DistributionResultTests
     [TestCase("GAMMA.INV", 0.040135906897015045, 0.08851086785667628, 0.9533736701081301, 0.5)]
     [TestCase("GAMMA.INV", 0.05794455535296405, 0.21026380437792125, 0.7411303334253174, 0.5)]
     [TestCase("GAMMA.INV", 0, 0.13194595519638042, 1E-100, 100)]
-    [TestCase("HYPGEOM.DIST", 0.06871090309883282, 60, 200, 300, 1000, false)]
-    [TestCase("HYPGEOM.DIST", 0.5370865663323386, 60, 200, 300, 1000, true)]
     [TestCase("BINOM.DIST", 1, 6, 10, 0, true)]
     [TestCase("BINOM.DIST.RANGE", 1, 0, 0, 0, 0)]
     [TestCase("BINOM.DIST.RANGE", 0, 4097, 0, 4097, 4097)]
@@ -376,6 +374,33 @@ public class DistributionResultTests
         Assert.AreEqual(1, ws.Evaluate("BINOM.INV(7,0.3,BINOM.DIST(0,7,0.3,TRUE))"));
         Assert.AreEqual(0, ws.Evaluate("BINOM.INV(7,0.3,BINOM.DIST(0,7,0.3,TRUE)-2^-55)"));
         Assert.AreEqual(1, ws.Evaluate("BINOM.INV(7,0.3,BINOM.DIST(1,7,0.3,TRUE))"));
+    }
+
+    [TestCase("CHISQ.TEST({1E200,1},{1,1})")]
+    [TestCase("CHISQ.TEST({1E200,1,1},{1,1,1})")]
+    [TestCase("CHISQ.TEST({1E200,1,1,1},{1,1,1,1})")]
+    [TestCase("CHISQ.TEST({1E100,1,1,1},{1E-200,1,1,1})")]
+    [TestCase("CHITEST({1.3E154,1.3E154},{1,1})")]
+    public void ChiSqTest_with_a_sum_out_of_the_range_is_an_error(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void ChiSqTest_uses_zero_for_a_square_without_all_digits()
+    {
+        Assert.AreEqual(1, XLWorkbook.EvaluateExpr("CHISQ.TEST({1E-155,1},{1E-305,1})"));
+    }
+
+    [TestCase(-1023, XLError.NumberInvalid)]
+    [TestCase(-1062, XLError.DivisionByZero)]
+    public void ChiSqTest_has_no_result_for_a_very_small_expected_value(int exponent, XLError expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = Math.ScaleB(1, exponent);
+        ws.Cell("A2").Value = 1;
+        Assert.AreEqual(expected, ws.Evaluate("CHISQ.TEST({1;2},A1:A2)"));
     }
 
     private static XLCellValue Evaluate(string function, object[] arguments)

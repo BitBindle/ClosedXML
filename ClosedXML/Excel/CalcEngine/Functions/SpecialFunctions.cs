@@ -27,8 +27,6 @@ internal static class SpecialFunctions
     /// </summary>
     internal const double MinNormal = 2.2250738585072014E-308;
 
-    private static readonly double LogSqrt2Pi = ElementaryMath.Log(2 * Math.PI) / 2;
-
     /// <summary>
     /// The value of <c>e^x-1</c>. It is also exact for a value that is so small that <c>e^x-1</c> loses digits.
     /// </summary>
@@ -168,7 +166,7 @@ internal static class SpecialFunctions
         var sum = a + b;
         return XLMath.StirlingError(a) + XLMath.StirlingError(b) - XLMath.StirlingError(sum)
                + a * ElementaryMath.Log(a / sum) + b * XLMath.LogOnePlus(-a / sum)
-               + LogSqrt2Pi - (ElementaryMath.Log(a) + XLMath.LogOnePlus(-a / sum)) / 2;
+               + ProbabilityMass.LogSqrt2Pi - (ElementaryMath.Log(a) + XLMath.LogOnePlus(-a / sum)) / 2;
     }
 
     /// <summary>
