@@ -27,8 +27,8 @@ internal static class NumberTextParser
         var hasCurrency = false;
         var isPercent = false;
 
-        // .NET also accepts this white space around a number without a symbol.
-        text = text.Trim(" \t\n\v\f\r");
+        // Excel does not accept other white space, e.g. a tab.
+        text = text.Trim(' ');
         while (!text.IsEmpty && !char.IsAsciiDigit(text[0]))
         {
             int length;

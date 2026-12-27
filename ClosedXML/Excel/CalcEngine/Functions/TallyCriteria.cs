@@ -49,7 +49,7 @@ internal class TallyCriteria : ITally
         foreach (var arg in args)
         {
             ctx.ThrowIfCancelled();
-            if (!arg.TryPickArea(out var tallyArea, out var error))
+            if (!arg.TryPickSearchedArea(out var tallyArea, out var error))
                 return error;
 
             talliedAreas.Add(tallyArea);

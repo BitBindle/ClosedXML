@@ -450,7 +450,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Find(CalcContext ctx, String findText, String withinText, OneOf<double, Blank> startNum)
         {
-            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToWholeNumber(startNumber) - 1 : 0;
+            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToLowerWholeNumber(startNumber) - 1 : 0;
             if (startIndex < 0 || startIndex > withinText.Length)
                 return XLError.IncompatibleValue;
 
@@ -542,7 +542,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (numChars < 0)
                 return XLError.IncompatibleValue;
 
-            numChars = XLMath.ToWholeNumber(numChars);
+            numChars = XLMath.ToLowerWholeNumber(numChars);
             if (numChars >= text.Length)
                 return text;
 
@@ -606,13 +606,14 @@ namespace ClosedXML.Excel.CalcEngine
         {
             // Unlike LEFT, MID uses code units and even cuts off half of surrogates,
             // e.g. LEN(MID("😊😊",1,3)) = 3. Also, spec has parameters at wrong places.
-            if (startPos is < 1 or >= int.MaxValue + 1d || numChars is < 0 or >= int.MaxValue + 1d)
+            if (startPos is < 1 or >= int.MaxValue + 2d || numChars is < 0 or >= int.MaxValue + 1d)
                 return XLError.IncompatibleValue;
 
-            var start = checked((int)Math.Truncate(startPos)) - 1;
-            var length = checked((int)Math.Truncate(numChars));
-            if (start >= text.Length)
+            if (startPos >= text.Length + 1d)
                 return string.Empty;
+
+            var start = (int)startPos - 1;
+            var length = (int)numChars;
 
             // The sum of the start and the length can be too large for an integer.
             if (length >= text.Length - start)
@@ -647,7 +648,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue Replace(CalcContext ctx, string oldText, double startPos, double numChars, string replacement)
         {
-            startPos = XLMath.ToWholeNumber(startPos);
+            startPos = XLMath.ToLowerWholeNumber(startPos);
+            numChars = XLMath.ToLowerWholeNumber(numChars);
             if (startPos is < 1 or >= XLHelper.CellTextLimit + 1)
                 return XLError.IncompatibleValue;
 
@@ -706,7 +708,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (numChars < 0)
                 return XLError.IncompatibleValue;
 
-            numChars = XLMath.ToWholeNumber(numChars);
+            numChars = XLMath.ToLowerWholeNumber(numChars);
             if (numChars >= text.Length)
                 return text;
 
@@ -726,7 +728,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (withinText.Length == 0)
                 return XLError.IncompatibleValue;
 
-            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToWholeNumber(startNumber) : 1;
+            var startIndex = startNum.TryPickT0(out var startNumber, out _) ? (int)XLMath.ToLowerWholeNumber(startNumber) : 1;
             startIndex -= 1;
             if (startIndex < 0 || startIndex >= withinText.Length)
                 return XLError.IncompatibleValue;
@@ -893,7 +895,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             var hasMode = TryGetSwitch(ctx, args, 3, out var ignoresCase, out var modeError);
-            if (!TextDelimiters.TryCreate(ctx, args[1], ignoresCase, instance < 0, out var delimiters, out error))
+            if (!TextDelimiters.TryCreate(ctx, args[1], ignoresCase, out var delimiters, out error))
                 return error;
 
             if (!hasMode)
@@ -902,22 +904,23 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryGetSwitch(ctx, args, 4, out var matchesEnd, out error))
                 return error;
 
-            instance = XLMath.ToWholeNumber(instance);
+            instance = XLMath.ToLowerWholeNumber(instance);
             if (instance == 0)
                 return XLError.IncompatibleValue;
 
             var isReversed = instance < 0;
             var count = Math.Abs(instance);
 
-            // An empty delimiter is at the position where the search starts.
+            // An empty delimiter is at the position where the search starts. In a text of one character, it is at the end.
             if (delimiters.HasEmpty)
-                return isBefore == isReversed ? text : string.Empty;
+                return isBefore == (isReversed || text.Length == 1) ? text : string.Empty;
 
-            // Excel compares the instance with the length of the text. A recorded result shows an exception for TEXTAFTER.
-            if (count > text.Length && (isBefore || text.Length > 0))
+            // Excel compares the instance with the number of positions that the shortest delimiter can have.
+            var hasInstance = args.Length > 2 && !args[2].IsBlank;
+            if (hasInstance && count > text.Length - delimiters.MinLength + 1)
                 return XLError.IncompatibleValue;
 
-            foreach (var (start, end) in delimiters.Find(ctx, text))
+            foreach (var (start, end) in isReversed ? delimiters.FindFromEnd(ctx, text) : delimiters.Find(ctx, text))
             {
                 if (--count == 0)
                     return isBefore ? text[..start] : text[end..];
@@ -942,10 +945,10 @@ namespace ClosedXML.Excel.CalcEngine
             var hasMode = TryGetSwitch(ctx, args, 4, out var ignoresCase, out var modeError);
             TextDelimiters? columnDelimiters = null;
             TextDelimiters? rowDelimiters = null;
-            if (!args[1].IsBlank && !TextDelimiters.TryCreate(ctx, args[1], ignoresCase, false, out columnDelimiters, out error))
+            if (!args[1].IsBlank && !TextDelimiters.TryCreate(ctx, args[1], ignoresCase, out columnDelimiters, out error))
                 return error;
 
-            if (args.Length > 2 && !args[2].IsBlank && !TextDelimiters.TryCreate(ctx, args[2], ignoresCase, false, out rowDelimiters, out error))
+            if (args.Length > 2 && !args[2].IsBlank && !TextDelimiters.TryCreate(ctx, args[2], ignoresCase, out rowDelimiters, out error))
                 return error;
 
             if (!DynamicArrays.TryGetLogical(args, 3, ctx, out var ignoresEmpty, out error))

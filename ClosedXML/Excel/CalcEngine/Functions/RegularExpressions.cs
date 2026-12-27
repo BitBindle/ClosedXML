@@ -93,6 +93,10 @@ internal static class RegularExpressions
         if (mode is < 0 or > 2)
             return XLError.IncompatibleValue;
 
+        // Without a group, there is nothing to return.
+        if (mode == 2 && pattern.GroupCount == 0)
+            return XLError.IncompatibleValue;
+
         var text = texts[0];
         return Search(() =>
         {
@@ -101,10 +105,6 @@ internal static class RegularExpressions
             {
                 if (mode == 2)
                 {
-                    // Without a group, there is nothing to return.
-                    if (pattern.GroupCount == 0)
-                        return XLError.IncompatibleValue;
-
                     for (var i = 1; i <= pattern.GroupCount; ++i)
                         results.Add(match.Match.Groups[i].Value);
 

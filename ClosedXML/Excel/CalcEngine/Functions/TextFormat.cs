@@ -35,6 +35,7 @@ internal sealed class TextFormat
     private readonly LocaleCultureResolver? _resolver;
     private readonly bool _isLiteral;
     private readonly bool _showsSignOfSmallNumber;
+    private readonly bool _hasSections;
 
     /// <summary>
     /// Has the format only one section, and has this section a fraction?
@@ -46,12 +47,13 @@ internal sealed class TextFormat
     /// </summary>
     private bool _hasFixedDenominator;
 
-    private TextFormat(NumberFormat format, LocaleCultureResolver? resolver, bool isDate, bool isLiteral, bool showsSignOfSmallNumber)
+    private TextFormat(NumberFormat format, LocaleCultureResolver? resolver, bool isDate, bool isLiteral, bool hasSections, bool showsSignOfSmallNumber)
     {
         _resolver = resolver;
         _isLiteral = isLiteral;
         _format = format;
         _showsSignOfSmallNumber = showsSignOfSmallNumber;
+        _hasSections = hasSections;
         IsDate = isDate || format.IsDateTimeFormat || format.IsTimeSpanFormat;
     }
 
@@ -76,6 +78,8 @@ internal sealed class TextFormat
             : _format.Format(IsDate ? number : LimitDigits(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
         if (_isFraction)
             text = LimitFraction(text, number < 0);
+        else if (number < 0 && !_hasSections && !IsDate)
+            text = RemoveSignOfZero(text, culture, use1904DateSystem);
 
         if (_fractionFormat is not null && text.Contains('/'))
             text = ReplaceNumerator(_fractionFormat.Format(number, culture, use1904DateSystem));
@@ -98,6 +102,18 @@ internal sealed class TextFormat
 
         var isZero = text.AsSpan(0, end).IndexOfAnyInRange('1', '9') < 0;
         return isNegative && isZero && text.StartsWith('-') ? text[1..] : text;
+    }
+
+    /// <summary>
+    /// Excel does not show the sign of a negative number that rounds to zero.
+    /// </summary>
+    private string RemoveSignOfZero(string text, CultureInfo culture, bool use1904DateSystem)
+    {
+        if (!text.StartsWith('-'))
+            return text;
+
+        var zero = _format.Format(0d, culture, use1904DateSystem, _resolver);
+        return text.AsSpan(1).SequenceEqual(zero) ? zero : text;
     }
 
     private static (int Start, int End) GetNumerator(string text)
@@ -321,7 +337,7 @@ internal sealed class TextFormat
 
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
         var formatText = result.ToString();
-        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, showsSignOfSmallNumber);
+        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, hasSections, showsSignOfSmallNumber);
         format._isFraction = !hasSections && !format.IsDate && section.HasOneSlash;
         format._hasFixedDenominator = hasFixedDenominator;
         if (format._isFraction)

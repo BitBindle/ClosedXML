@@ -686,9 +686,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase(0.9)]
         [TestCase(0)]
         [TestCase(-5)]
-        [TestCase(int.MaxValue + 1d)]
+        [TestCase(int.MaxValue + 2d)]
         [TestCase(int.MaxValue + 5d)]
-        public void Mid_start_must_be_at_least_one_and_at_most_max_int(double start)
+        public void Mid_start_must_be_a_positive_whole_number_of_32_bits(double start)
         {
             var actual = XLWorkbook.EvaluateExpr($"""MID("ABC",{start},1)""");
             Assert.AreEqual(XLError.IncompatibleValue, actual);

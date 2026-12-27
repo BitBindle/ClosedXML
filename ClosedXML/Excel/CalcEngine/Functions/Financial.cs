@@ -23,7 +23,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("IPMT", 4, 6, AdaptLastTwoOptional(Ipmt, 0, 0), FunctionFlags.Scalar); // Returns the interest payment for an investment for a given period
             ce.RegisterFunction("IRR", 1, 2, AdaptLastOptional(Irr, 0.1), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0); // Returns the internal rate of return for a series of cash flows
             ce.RegisterFunction("ISPMT", 4, 4, Adapt(IsPmt), FunctionFlags.Scalar); // Calculates the interest paid during a specific period of an investment
-            ce.RegisterFunction("MIRR", 3, 3, Adapt(Mirr), FunctionFlags.Range, AllowRange.Only, 0); // Returns the internal rate of return where positive and negative cash flows are financed at different rates
+            ce.RegisterFunction("MIRR", 3, 3, Adapt(Mirr), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.Only, 0); // Returns the internal rate of return where positive and negative cash flows are financed at different rates
             ce.RegisterFunction("NOMINAL", 2, 2, WithoutOmitted(AdaptWithoutLogical(Nominal), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the annual nominal interest rate
             ce.RegisterFunction("NPER", 3, 5, AdaptLastTwoOptional(Nper, 0, 0), FunctionFlags.Scalar); // Returns the number of periods for an investment
             ce.RegisterFunction("NPV", 2, 255, Adapt(Npv), FunctionFlags.Range, AllowRange.Except, 0); // Returns the net present value of an investment based on a series of periodic cash flows and a discount rate

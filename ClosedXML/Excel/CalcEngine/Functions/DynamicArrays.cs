@@ -124,7 +124,7 @@ internal static class DynamicArrays
             if (!GetItem(indexes, i).ToNumber(ctx).TryPickT0(out var index, out error))
                 return error;
 
-            index = Math.Truncate(index);
+            index = XLMath.ToLowerWholeNumber(index);
             if (index < 1 || index > lines.Width)
                 return XLError.IncompatibleValue;
 
@@ -309,6 +309,14 @@ internal static class DynamicArrays
     }
 
     /// <summary>
+    /// Is an argument a union of areas? The areas of a 3D reference are not a union.
+    /// </summary>
+    private static bool HasManyAreas(in AnyValue value)
+    {
+        return value.TryPickReference(out var reference, out _) && reference is { Areas.Count: > 1, IsThreeDimensional: false };
+    }
+
+    /// <summary>
     /// Find the first argument in the second one, for XLOOKUP and XMATCH.
     /// </summary>
     /// <param name="ctx">The calculation context.</param>
@@ -322,6 +330,13 @@ internal static class DynamicArrays
         lookupArray = null;
         if (!ToScalarValue(args[0], ctx).TryPickT0(out var target, out var error) || target.TryPickError(out error))
             return error;
+
+        // An empty argument is not a blank cell. Excel does not search in more than one area.
+        if (args[1].IsBlank || (modeIndex == 4 && args[2].IsBlank))
+            return XLError.IncompatibleValue;
+
+        if (HasManyAreas(args[1]) || (modeIndex == 4 && HasManyAreas(args[2])))
+            return XLError.NoValueAvailable;
 
         if (!TryGetArray(args[1], ctx, out lookupArray, out error) ||
             !TryGetNumber(args, modeIndex, 0, ctx, out var matchNumber, out error) ||
@@ -603,7 +618,7 @@ internal static class DynamicArrays
         if (!value.ToNumber(ctx).TryPickT0(out var order, out error))
             return false;
 
-        order = Math.Truncate(order);
+        order = XLMath.ToLowerWholeNumber(order);
         descending = order == -1;
         error = XLError.IncompatibleValue;
         return order is 1 or -1;

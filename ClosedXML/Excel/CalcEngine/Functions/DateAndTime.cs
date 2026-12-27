@@ -582,12 +582,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static ScalarValue Workday(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, AnyValue holidays)
         {
-            return Workday(ctx, startDateScalar, dayOffsetValue, static () => WeekendDays.SaturdaySunday, holidays);
+            return Workday(ctx, startDateScalar, dayOffsetValue, static () => WeekendDays.SaturdaySunday, holidays, false);
         }
 
         private static ScalarValue WorkdayIntl(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, ScalarValue weekendArg, AnyValue holidays)
         {
-            return Workday(ctx, startDateScalar, dayOffsetValue, GetWeekend, holidays);
+            return Workday(ctx, startDateScalar, dayOffsetValue, GetWeekend, holidays, true);
 
             OneOf<WeekendDays, XLError> GetWeekend()
             {
@@ -605,7 +605,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
         }
 
-        private static ScalarValue Workday(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, Func<OneOf<WeekendDays, XLError>> getWeekend, AnyValue holidays)
+        private static ScalarValue Workday(CalcContext ctx, ScalarValue startDateScalar, ScalarValue dayOffsetValue, Func<OneOf<WeekendDays, XLError>> getWeekend, AnyValue holidays, bool readsBlankCells)
         {
             if (!TryGetDate(ctx, startDateScalar, out var startDate, out var startDateError))
                 return startDateError;
@@ -714,25 +714,31 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 // Use set to skip duplicate values
                 var distinctHolidays = new HashSet<int>();
+                var count = 0L;
                 foreach (var holidayValue in ctx.GetNonBlankValues(holidays))
                 {
                     ctx.ThrowIfCancelled();
                     if (!TryGetDate(ctx, holidayValue, out var holidayDate, out var error))
                         return error;
 
-                    if (comparer.Compare(holidayDate, startDate) < 0)
-                        continue;
-
-                    if (weekend.Contains(holidayDate))
-                        continue;
-
-                    distinctHolidays.Add(holidayDate);
+                    AddHoliday(holidayDate);
+                    count++;
                 }
+
+                // For WORKDAY.INTL, a blank cell is the first day of the date system.
+                if (readsBlankCells && holidays.TryPickArea(out var area, out _) && count < area.Size)
+                    AddHoliday(ctx.DateSystemOffset);
 
                 // Distinct, ordered holidays during a workweek
                 var sortedHolidays = new List<int>(distinctHolidays);
                 sortedHolidays.Sort(comparer);
                 return sortedHolidays;
+
+                void AddHoliday(int date)
+                {
+                    if (comparer.Compare(date, startDate) >= 0 && !weekend.Contains(date))
+                        distinctHolidays.Add(date);
+                }
             }
         }
 

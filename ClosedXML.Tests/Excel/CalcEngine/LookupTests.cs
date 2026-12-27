@@ -283,10 +283,14 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"HLOOKUP(""Units"",(B2:I5,B6:I10),1)"));
 
             // The row index number must be at most the same as height of the range. It is 5 here, but range is 4 cell high.
-            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"HLOOKUP(""value"",B2:I5,5,FALSE)"));
+            Assert.AreEqual(XLError.CellReference, ws.Evaluate(@"HLOOKUP(7,{5,7,9;1,2,3},5,FALSE)"));
 
             // The row index number must be at least 1. It is 0 here.
             Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(@"HLOOKUP(1,{1,2},0,FALSE)"));
+
+            // Excel checks the row index number only if it finds the value.
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"HLOOKUP(""value"",B2:I5,5,FALSE)"));
+            Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate(@"HLOOKUP(3,{1,2},0,FALSE)"));
         }
 
         [Test]

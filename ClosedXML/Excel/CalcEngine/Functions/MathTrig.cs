@@ -1382,10 +1382,10 @@ namespace ClosedXML.Excel.CalcEngine
             var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
 
             // Excel doesn't support anything but area in the syntax, but we need to deal with it somehow.
-            if (!range.TryPickArea(out var area, out var areaError))
+            if (!range.TryPickSearchedArea(out var area, out var areaError))
                 return areaError;
 
-            if (!sumRange.TryPickArea(out _, out var sumAreaError))
+            if (!sumRange.TryPickSearchedArea(out _, out var sumAreaError))
                 return sumAreaError;
 
             tally.Add(area, criteria);
@@ -1395,7 +1395,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue SumIfs(CalcContext ctx, AnyValue sumRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
         {
-            if (!sumRange.TryPickArea(out var sumArea, out var sumAreaError))
+            if (!sumRange.TryPickSearchedArea(out var sumArea, out var sumAreaError))
                 return sumAreaError;
 
             var tally = new TallyCriteria();
@@ -1405,7 +1405,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return XLError.IncompatibleValue;
 
                 var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
-                if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
+                if (!selectionRange.TryPickSearchedArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;
 
                 // All areas must have same size, that is different

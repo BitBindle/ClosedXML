@@ -161,10 +161,10 @@ namespace ClosedXML.Excel.CalcEngine
                 averageRange = range;
 
             // Excel doesn't support anything but area in the syntax, but we need to deal with it somehow.
-            if (!range.TryPickArea(out var area, out var areaError))
+            if (!range.TryPickSearchedArea(out var area, out var areaError))
                 return areaError;
 
-            if (!averageRange.TryPickArea(out _, out var averageAreaError))
+            if (!averageRange.TryPickSearchedArea(out _, out var averageAreaError))
                 return averageAreaError;
 
             var tally = new TallyCriteria();
@@ -187,13 +187,13 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static OneOf<TallyCriteria, XLError> CreateTally(CalcContext ctx, AnyValue tallyRange, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
         {
-            if (!tallyRange.TryPickArea(out var tallyArea, out var tallyAreaError))
+            if (!tallyRange.TryPickSearchedArea(out var tallyArea, out var tallyAreaError))
                 return tallyAreaError;
 
             var tally = new TallyCriteria();
             foreach (var (selectionRange, selectionCriteria) in criteriaRanges)
             {
-                if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
+                if (!selectionRange.TryPickSearchedArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;
 
                 // All areas must have same size, that is different
@@ -451,7 +451,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue CountBlank(CalcContext ctx, AnyValue arg)
         {
-            if (!arg.TryPickArea(out var area, out var error))
+            if (!arg.TryPickSearchedArea(out var area, out var error))
                 return error;
 
             // To be efficient for cases like whole sheet with only few values, calculate
@@ -470,7 +470,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue CountIf(CalcContext ctx, AnyValue countRange, ScalarValue selectionCriteria)
         {
             // Excel doesn't support anything but area in the syntax, but we need to deal with it somehow.
-            if (!countRange.TryPickArea(out var countArea, out var areaError))
+            if (!countRange.TryPickSearchedArea(out var countArea, out var areaError))
                 return areaError;
 
             var tally = new TallyCriteria(static _ => 1);
@@ -490,7 +490,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue CountIfs(CalcContext ctx, List<(AnyValue Range, ScalarValue Criteria)> criteriaRanges)
         {
-            if (!criteriaRanges[0].Range.TryPickArea(out var countArea, out var areaError))
+            if (!criteriaRanges[0].Range.TryPickSearchedArea(out var countArea, out var areaError))
                 return areaError;
 
             var tally = new TallyCriteria(static _ => 1);
@@ -500,7 +500,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return XLError.IncompatibleValue;
 
                 var criteria = Criteria.Create(selectionCriteria, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem);
-                if (!selectionRange.TryPickArea(out var selectionArea, out var selectionAreaError))
+                if (!selectionRange.TryPickSearchedArea(out var selectionArea, out var selectionAreaError))
                     return selectionAreaError;
 
                 // All areas must have same size.
@@ -577,7 +577,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Forecast(CalcContext ctx, double x, AnyValue knownY, AnyValue knownX)
         {
-            if (!GetRegression(ctx, ToArray(ctx, knownY), ToArray(ctx, knownX)).TryPickT0(out var line, out var error))
+            if (!GetRegression(ctx, ToArray(ctx, knownY), ToArray(ctx, knownX), XLError.DivisionByZero).TryPickT0(out var line, out var error))
                 return error;
 
             return RegisterMath.Add(line.Intercept, Multiply(line.Slope, x));
@@ -1224,6 +1224,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (!GetPairs(ctx, ToArray(ctx, args[0]), ToArray(ctx, args[1])).TryPickT0(out var pairs, out error))
                 return error;
 
+            if (pairs.Count == 0)
+                return XLError.DivisionByZero;
+
             var total = 0d;
             var result = 0d;
             foreach (var (x, probability) in pairs)
@@ -1231,14 +1234,13 @@ namespace ClosedXML.Excel.CalcEngine
                 if (probability is <= 0 or > 1)
                     return XLError.NumberInvalid;
 
-                total += probability;
+                total = RegisterMath.Add(total, probability);
                 if (x >= lowerLimit && x <= upperLimit)
-                    result += probability;
+                    result = RegisterMath.Add(result, probability);
             }
 
-            // The sum of decimal fractions has rounding errors.
-            const double tolerance = 1e-9;
-            return Math.Abs(total - 1) <= tolerance ? result : XLError.NumberInvalid;
+            // The sum of decimal fractions has rounding errors. Excel compares it as the operator = does.
+            return XLMath.CompareAt15Digits(total, 1) == 0 ? result : XLError.NumberInvalid;
         }
 
         private static AnyValue Quartile(CalcContext ctx, AnyValue arrayParam, double quart)
@@ -1823,13 +1825,13 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the linear regression line through the points of two arrays.
         /// </summary>
-        private static OneOf<RegressionLine, XLError> GetRegression(CalcContext ctx, Array knownY, Array knownX)
+        private static OneOf<RegressionLine, XLError> GetRegression(CalcContext ctx, Array knownY, Array knownX, XLError emptyError = XLError.NoValueAvailable)
         {
             if (!PairedSample.Create(ctx, knownY, knownX).TryPickT0(out var sample, out var error))
                 return error;
 
             if (sample.Count == 0)
-                return XLError.NoValueAvailable;
+                return emptyError;
 
             // The slope is 0 for an infinite sum of squares, and that is not the result.
             if (!double.IsFinite(sample.SquareDiff2) || !double.IsFinite(sample.ProductDiff))

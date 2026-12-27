@@ -15,9 +15,8 @@ internal sealed class TextDelimiters
     private readonly int[] _lengths;
     private readonly SearchValues<char> _firstCharacters;
     private readonly bool _ignoresCase;
-    private readonly bool _isReversed;
 
-    private TextDelimiters(HashSet<string> delimiters, bool hasEmpty, bool ignoresCase, bool isReversed)
+    private TextDelimiters(HashSet<string> delimiters, bool hasEmpty, bool ignoresCase)
     {
         HasEmpty = hasEmpty;
         _delimiters = delimiters.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -26,7 +25,6 @@ internal sealed class TextDelimiters
         // The search values for texts need too much memory for a column of delimiters.
         _firstCharacters = SearchValues.Create([.. delimiters.Select(static x => x[0]).Distinct()]);
         _ignoresCase = ignoresCase;
-        _isReversed = isReversed;
     }
 
     /// <summary>
@@ -35,15 +33,19 @@ internal sealed class TextDelimiters
     internal bool HasEmpty { get; }
 
     /// <summary>
+    /// The length of the shortest delimiter that is not empty.
+    /// </summary>
+    internal int MinLength => _lengths[^1];
+
+    /// <summary>
     /// Get the delimiters from an argument.
     /// </summary>
     /// <param name="ctx">The context of the formula.</param>
     /// <param name="value">A text or an array of texts.</param>
     /// <param name="ignoresCase">Does the case of the letters not matter?</param>
-    /// <param name="isReversed">Does the search start at the end of the text?</param>
     /// <param name="delimiters">The delimiters.</param>
     /// <param name="error">The error of the argument.</param>
-    internal static bool TryCreate(CalcContext ctx, in AnyValue value, bool ignoresCase, bool isReversed, out TextDelimiters delimiters, out XLError error)
+    internal static bool TryCreate(CalcContext ctx, in AnyValue value, bool ignoresCase, out TextDelimiters delimiters, out XLError error)
     {
         delimiters = null!;
         if (!DynamicArrays.TryGetArray(value, ctx, out var array, out error))
@@ -64,20 +66,20 @@ internal sealed class TextDelimiters
                 if (text.Length == 0)
                     hasEmpty = true;
                 else
-                    texts.Add(Normalize(text, ignoresCase, isReversed));
+                    texts.Add(Normalize(text, ignoresCase));
             }
         }
 
-        delimiters = new TextDelimiters(texts, hasEmpty, ignoresCase, isReversed);
+        delimiters = new TextDelimiters(texts, hasEmpty, ignoresCase);
         return true;
     }
 
     /// <summary>
-    /// Find the delimiters in a text in the order of the search. They do not overlap.
+    /// Find the delimiters in a text from its start. They do not overlap.
     /// </summary>
     internal IEnumerable<(int Start, int End)> Find(CalcContext ctx, string text)
     {
-        var searched = Normalize(text, _ignoresCase, _isReversed);
+        var searched = Normalize(text, _ignoresCase);
         var position = 0;
         while (true)
         {
@@ -94,9 +96,33 @@ internal sealed class TextDelimiters
                 continue;
             }
 
-            yield return _isReversed ? (text.Length - position - length, text.Length - position) : (position, position + length);
+            yield return (position, position + length);
 
             position += length;
+        }
+    }
+
+    /// <summary>
+    /// Find the delimiters in a text from its end. Excel looks for the first character of a delimiter, and then it goes back by
+    /// the length of the delimiter. So a delimiter can contain the start of the delimiter after it, e.g. <c>b</c> and <c>ab</c> in
+    /// <c>xabab</c>.
+    /// </summary>
+    internal IEnumerable<(int Start, int End)> FindFromEnd(CalcContext ctx, string text)
+    {
+        var searched = Normalize(text, _ignoresCase);
+        var count = text.Length;
+        while (count > 0)
+        {
+            ctx.ThrowIfCancelled();
+            var position = searched.AsSpan(0, count).LastIndexOfAny(_firstCharacters);
+            if (position < 0)
+                yield break;
+
+            var length = GetLength(searched.AsSpan(position));
+            if (length > 0)
+                yield return (position, position + length);
+
+            count = position + 1 - Math.Max(length, 1);
         }
     }
 
@@ -115,13 +141,7 @@ internal sealed class TextDelimiters
     }
 
     /// <summary>
-    /// The search from the end is a search from the start in the reversed text. The upper case has the same length.
+    /// Get the text for the search. The upper case has the same length.
     /// </summary>
-    private static string Normalize(string text, bool ignoresCase, bool isReversed)
-    {
-        if (ignoresCase)
-            text = text.ToUpperInvariant();
-
-        return isReversed ? string.Create(text.Length, text, static (span, x) => { x.CopyTo(span); span.Reverse(); }) : text;
-    }
+    private static string Normalize(string text, bool ignoresCase) => ignoresCase ? text.ToUpperInvariant() : text;
 }
