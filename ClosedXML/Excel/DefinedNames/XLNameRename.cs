@@ -118,9 +118,12 @@ internal sealed class XLNameRename : XLReferenceRename
 
         public override TransformedSymbol ExternalName(ModContext ctx, SymbolRange range, int workbookIndex, ReadOnlySpan<char> name)
         {
-            // The number 0 is this workbook. The name has the scope of the workbook.
-            var isRenamed = workbookIndex == 0 && rename.IsInWorkbookScope && IsOldName(name);
-            return base.ExternalName(ctx, range, workbookIndex, isRenamed ? rename.NewName : name);
+            return base.ExternalName(ctx, range, workbookIndex, IsOldNameOfWorkbook(workbookIndex, name) ? rename.NewName : name);
+        }
+
+        public override TransformedSymbol ExternalFunction(ModContext ctx, SymbolRange range, int workbookIndex, ReadOnlySpan<char> functionName, IReadOnlyList<TransformedSymbol> arguments)
+        {
+            return base.ExternalFunction(ctx, range, workbookIndex, IsOldNameOfWorkbook(workbookIndex, functionName) ? rename.NewName : functionName, arguments);
         }
 
         public override TransformedSymbol Function(ModContext ctx, SymbolRange range, ReadOnlySpan<char> functionName, IReadOnlyList<TransformedSymbol> arguments)
@@ -138,6 +141,14 @@ internal sealed class XLNameRename : XLReferenceRename
         private ReadOnlySpan<char> GetNewName(ReadOnlySpan<char> sheet, ReadOnlySpan<char> name)
         {
             return IsOldName(name) && rename.MeansName(sheet.ToString()) ? rename.NewName : name;
+        }
+
+        /// <summary>
+        /// Is the text the old name in a reference to a workbook? The number 0 is this workbook, and the name has its scope.
+        /// </summary>
+        private bool IsOldNameOfWorkbook(int workbookIndex, ReadOnlySpan<char> name)
+        {
+            return workbookIndex == 0 && rename.IsInWorkbookScope && IsOldName(name);
         }
 
         private bool IsOldName(ReadOnlySpan<char> name) => name.Equals(rename.OldName, StringComparison.OrdinalIgnoreCase);

@@ -122,7 +122,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the references after a rename of a sheet, after a delete of a sheet, or after a new name of a copied table.
+        /// Change the references after a rename, a move or a delete of a sheet, or after a new name of a copied table.
         /// </summary>
         internal void ChangeNames(IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
         {
@@ -132,7 +132,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the names of the tables and of the fields. The cells of the column use the same rename, so the formula of the
+        /// Change the names of the tables, of the fields and of the defined names. The cells of the column use the same rename, so the formula of the
         /// column and the formulas of the cells stay equal.
         /// </summary>
         internal void RenameReferences(XLReferenceRename rename)

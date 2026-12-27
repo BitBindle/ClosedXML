@@ -12,7 +12,7 @@ namespace ClosedXML.Tests.Excel;
 [TestFixture]
 public class DefinedNameRenameTests
 {
-    // Recorded formulas.
+    // The recorded formulas have the same form with different names, e.g. "K+1" and "Konst+1".
     [TestCase("Rate+1", "Percent+1", 3d)]
     [TestCase("SUM(Base)*Rate", "SUM(Base)*Percent", 12d)]
     [TestCase("IF(Base>3,Base,Rate)", "IF(Base>3,Base,Percent)", 6d)]
@@ -78,6 +78,37 @@ public class DefinedNameRenameTests
         StringAssert.EndsWith("Next(Next(_xlpm.x)))", ws.DefinedName("PlusTwo").RefersTo);
         Assert.AreEqual(2, ws.Cell("C1").Value);
         Assert.AreEqual(3, ws.Cell("C2").Value);
+    }
+
+    [Test]
+    public void Name_with_the_prefix_of_the_workbook_gets_the_new_name()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.Worksheet("Main");
+        wb.DefinedNames.Add("AddOne", "LAMBDA(x,x+1)");
+        ws.Cell("C1").FormulaA1 = "[0]!AddOne(1)";
+        ws.Cell("C2").FormulaA1 = "[0]!AddOne";
+        ws.Cell("C3").FormulaA1 = "[1]!AddOne(1)+[1]!AddOne";
+
+        wb.DefinedName("AddOne")!.Name = "Next";
+
+        Assert.AreEqual("[0]!Next(1)", ws.Cell("C1").FormulaA1);
+        Assert.AreEqual("[0]!Next", ws.Cell("C2").FormulaA1);
+        Assert.AreEqual("[1]!AddOne(1)+[1]!AddOne", ws.Cell("C3").FormulaA1);
+    }
+
+    [Test]
+    public void New_name_can_differ_only_in_the_case_of_its_letters()
+    {
+        using var wb = CreateWorkbook();
+        var cell = wb.Worksheet("Main").Cell("C1");
+        cell.FormulaA1 = "Rate+1";
+
+        wb.DefinedName("Rate")!.Name = "rate";
+
+        Assert.AreEqual("rate", wb.DefinedName("RATE")!.Name);
+        Assert.AreEqual("rate+1", cell.FormulaA1);
+        Assert.AreEqual(3, cell.Value);
     }
 
     [Test]

@@ -268,6 +268,13 @@ namespace ClosedXML.Excel
                 if (value == _position)
                     return;
 
+                // The workbook does not have the deleted sheet, so the other sheets and the formulas do not change.
+                if (IsDeleted)
+                {
+                    _position = value;
+                    return;
+                }
+
                 // The visitor needs the old order of the sheets.
                 var visitor = new MovedSheetVisitor(this, value);
                 if (value < _position)

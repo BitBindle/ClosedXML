@@ -329,7 +329,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the structured references to the new names.
+        /// Change the structured references and the defined names to the new names.
         /// </summary>
         internal void RenameReferences(XLReferenceRename rename, XLWorksheet sheet, Point origin)
         {

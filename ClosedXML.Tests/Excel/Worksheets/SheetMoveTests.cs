@@ -21,7 +21,7 @@ public class SheetMoveTests
     [TestCase("SUM(Bb:Dd!A1)", "Bb", 2, "SUM(Bb:Dd!A1)", 1111d)]
     [TestCase("SUM(Bb:Dd!A1)", "Bb", 4, "SUM(Bb:Dd!A1)", 1010d)]
     [TestCase("SUM(Bb:Dd!A1)", "Cc", 6, "SUM(Bb:Dd!A1)", 1010d)]
-    [TestCase("SUM(Bb:Dd!A1)", "Ee", 4, "SUM(Bb:Dd!A1)", 11110d)]
+    [TestCase("SUM(Bb:Dd!A1)", "Ee", 4, "SUM(Bb:Dd!A1)", 11110d)] // The recording has a different value in Ee
     // The results of the other cases are not recorded. They follow the same rule.
     [TestCase("SUM(Bb:Dd!A1)", "Dd", 1, "SUM(Bb:Cc!A1)", 110d)]
     [TestCase("SUM(Bb:Dd!A1)", "Bb", 6, "SUM(Cc:Dd!A1)", 1100d)]
@@ -54,6 +54,42 @@ public class SheetMoveTests
 
         Assert.AreEqual("SUM(Bb:Cc!A1)", cell.FormulaA1);
         Assert.AreEqual(110, cell.Value);
+    }
+
+    [TestCase("SUM(Bb:'Dd'!A1)", "Dd", 3, "SUM(Bb:Cc!A1)")]
+    [TestCase("SUM(Bb : Dd!A1)", "Dd", 3, "SUM(Bb:Cc!A1)")]
+    [TestCase("SUM(Bb : Dd!A1)", "Bb", 5, "SUM(Cc:Dd!A1)")]
+    [TestCase("SUM(Bb:'My data'!A1)", "My data", 3, "SUM(Bb:Dd!A1)")]
+    [TestCase("SUM('Bb:My data'!A1)", "My data", 3, "SUM(Bb:Dd!A1)")]
+    public void Each_form_of_a_range_of_sheets_loses_an_end(string formula, string sheet, int position, string expected)
+    {
+        using var wb = CreateWorkbook();
+        wb.Worksheet("Ee").Name = "My data";
+        var cell = wb.Worksheet("Main").Cell("A1");
+        cell.FormulaA1 = formula;
+        var name = wb.DefinedNames.Add("Total", formula);
+
+        wb.Worksheet(sheet).Position = position;
+
+        Assert.AreEqual(expected, cell.FormulaA1);
+        Assert.AreEqual(expected, name.RefersTo);
+    }
+
+    [Test]
+    public void New_position_of_a_deleted_sheet_does_not_change_the_workbook()
+    {
+        using var wb = CreateWorkbook();
+        var sheet = wb.Worksheet("Dd");
+        sheet.Delete();
+        wb.AddWorksheet("Dd");
+        var cell = wb.Worksheet("Main").Cell("A1");
+        cell.FormulaA1 = "SUM(Bb:Dd!A1)";
+
+        sheet.Position = 1;
+
+        Assert.AreEqual("SUM(Bb:Dd!A1)", cell.FormulaA1);
+        Assert.AreEqual(new[] { "Main", "Aa", "Bb", "Cc", "Ee", "Dd" }, wb.Worksheets.OrderBy(ws => ws.Position).Select(ws => ws.Name));
+        Assert.AreEqual(1, wb.Worksheet("Main").Position);
     }
 
     [Test]

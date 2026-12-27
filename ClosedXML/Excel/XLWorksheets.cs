@@ -265,7 +265,7 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the structured references of all formulas in the workbook to the new names of a table or of its fields.
+        /// Change all formulas in the workbook after a new name of a table, of its fields or of a defined name.
         /// </summary>
         internal void OnReferencesRenamed(XLReferenceRename rename)
         {

@@ -10,27 +10,19 @@ internal sealed class MovedSheetVisitor : SheetRangeEndVisitor
 {
     private readonly int _newPosition;
 
-    private readonly string _firstSheetText;
-
-    private readonly string _lastSheetText;
-
     /// <param name="movedSheet">The sheet with its old position.</param>
     /// <param name="newPosition">The new position. The first sheet has the position 1.</param>
     internal MovedSheetVisitor(XLWorksheet movedSheet, int newPosition)
         : base(movedSheet)
     {
         _newPosition = newPosition;
-
-        // One pair of apostrophes is around both names of a 3D reference, e.g. in 'First sheet:Last sheet'!A1.
-        _firstSheetText = NameInFormula + ":";
-        _lastSheetText = ":" + NameInFormula;
     }
 
-    /// <remarks>A move does not change the references to only one sheet, so most formulas are not parsed.</remarks>
-    internal override bool CanChange(string formula)
-    {
-        return formula.Contains(_firstSheetText, StringComparison.OrdinalIgnoreCase) || formula.Contains(_lastSheetText, StringComparison.OrdinalIgnoreCase);
-    }
+    /// <remarks>
+    /// A move changes only 3D references. The text around the colon can have spaces and apostrophes, e.g. <c>First : Last!A1</c> or
+    /// <c>First:'Last sheet'!A1</c>.
+    /// </remarks>
+    internal override bool CanChange(string formula) => formula.Contains(':') && base.CanChange(formula);
 
     private protected override bool KeepsEnd(int changedPosition, int? otherPosition)
     {

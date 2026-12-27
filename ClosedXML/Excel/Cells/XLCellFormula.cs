@@ -408,14 +408,15 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Change the structured references to the new names. The calculation engine gets the change from the table.
+        /// Change the structured references and the defined names to the new names. The calculation engine gets the change from the
+        /// table or from the defined name.
         /// </summary>
         /// <param name="rename">The new names.</param>
         /// <param name="sheet">The sheet of the formula.</param>
         /// <param name="origin">The cell of the formula, or the first cell of an array formula.</param>
         internal void RenameReferences(XLReferenceRename rename, XLWorksheet sheet, Point origin)
         {
-            // The input cells of a data table are not structured references.
+            // The input cells of a data table do not have names.
             if (Type != FormulaType.DataTable && !rename.KeepsFormula(sheet, origin))
                 A1 = rename.Rename(A1, sheet, origin);
         }

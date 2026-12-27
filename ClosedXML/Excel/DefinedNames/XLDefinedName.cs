@@ -49,7 +49,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
         get => _name;
         set
         {
-            if (XLHelper.NameComparer.Equals(_name, value))
+            if (_name == value)
                 return;
 
             if (!XLHelper.ValidateName("named range", value, out var error))
@@ -62,7 +62,8 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
                 return;
             }
 
-            if (_container.Contains(value))
+            // The new text can differ only in the case of its letters.
+            if (!XLHelper.NameComparer.Equals(_name, value) && _container.Contains(value))
                 throw new InvalidOperationException($"There is already a name '{value}'.");
 
             var oldName = _name;
