@@ -292,6 +292,9 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   ``MULTINOMIAL(2,3)`` is ``9.999999999999998``. ``MULTINOMIAL`` gives ``#NUM!`` if the sum of the numbers is more than 170.
 * The binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, the error functions, the variance and the
   standard deviation, ``LINEST``, ``LOGEST``, ``TREND``, ``GROWTH`` and ``FISHER``. For example, ``CHISQ.INV.RT(1E-20,1)`` is ``#NUM!``.
+* The means ``GEOMEAN``, ``HARMEAN`` and ``TRIMMEAN``, the regression lines and the other functions of samples, for example
+  ``CORREL``, ``KURT``, ``SKEW`` and ``Z.TEST``. The mean of equal numbers can have a different last digit. So
+  ``SKEW(0.1,0.1,0.1)`` is ``-2.449489742783179`` and not ``#DIV/0!``.
 
 Rounding
 ========
