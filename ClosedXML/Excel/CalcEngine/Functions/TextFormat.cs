@@ -85,10 +85,14 @@ internal sealed class TextFormat
             ? FormatLargeNumber(number, culture, use1904DateSystem)
             : _format.Format(IsDate ? number : SignificantDigits.Limit(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
 
-        // The library gives the text of the number for a time that rounds to a day after the last day.
-        const double minTimeBeforeMidnight = 0.9999;
-        if (IsDate && Math.Abs(number) % 1 > minTimeBeforeMidnight && text == number.ToString("G15", culture))
-            throw new FormatException("The time rounds to a day after the last day.");
+        if (IsDate && IsEndOfLastDay(Math.Abs(number), use1904DateSystem) && text == ToText(number))
+        {
+            // The library gives the text of the number for a time that rounds to a day after the last day. A section with a number can
+            // also give this text. But only that section gives the text of an earlier time.
+            var earlier = number - Math.CopySign(0.01, number);
+            if (_format.Format(earlier, culture, use1904DateSystem, _resolver) != ToText(earlier))
+                throw new FormatException("The time rounds to a day after the last day.");
+        }
 
         if (_isFraction)
             text = LimitFraction(text, number < 0);
@@ -116,6 +120,17 @@ internal sealed class TextFormat
         }
 
         return _literalSlash == default ? text : text.Replace(_literalSlash, '/');
+
+        string ToText(double value) => value.ToString("G15", culture);
+    }
+
+    /// <summary>
+    /// Is the time in the last seconds of 9999-12-31?
+    /// </summary>
+    private static bool IsEndOfLastDay(double number, bool use1904DateSystem)
+    {
+        const double lastSeconds = 0.0001;
+        return number >= (use1904DateSystem ? XLHelper.Calendar1904UpperLimit : XLHelper.Calendar1900UpperLimit) - lastSeconds;
     }
 
     private string FormatDatePart(NumberFormat format, double number, CultureInfo culture, bool use1904DateSystem)
