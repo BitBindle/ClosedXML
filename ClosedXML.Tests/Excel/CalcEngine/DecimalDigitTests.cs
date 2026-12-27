@@ -110,6 +110,31 @@ public class DecimalDigitTests
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"IMREAL(\"{text}\")").GetNumber());
     }
 
+    [TestCase("4022800.8089836", 4022800.8089835998)]
+    [TestCase("4022800.808983600000001", 4022800.8089835998)]
+    [TestCase("1E+126", 1.0000000000000001E+126)]
+    [TestCase("100000E+121", 1.0000000000000001E+126)]
+    [TestCase("2.5876317516494E-172", 2.5876317516494001E-172)]
+    [TestCase("0.1", 0.1)]
+    public void Number_in_formula_has_the_bits_of_the_same_text(string text, double expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(text).GetNumber());
+        Assert.AreEqual(-expected, XLWorkbook.EvaluateExpr($"INDEX({{1,-{text}}},2)").GetNumber());
+        Assert.AreEqual(1, XLWorkbook.EvaluateExpr($"DELTA(VALUE(\"{text}\"),{text})").GetNumber());
+    }
+
+    [TestCase("ROUNDUP")]
+    [TestCase("ROUNDDOWN")]
+    [TestCase("TRUNC")]
+    public void Directed_rounding_keeps_number_below_smallest_normal_number(string function)
+    {
+        foreach (var places in new[] { 0, 2, -1, 310, -308 })
+        {
+            Assert.AreEqual(double.Epsilon, Evaluate($"{function}(A1,B1)", double.Epsilon, places).GetNumber());
+            Assert.AreEqual(-1E-310, Evaluate($"{function}(A1,B1)", -1E-310, places).GetNumber());
+        }
+    }
+
     [Test]
     public void Comparison_uses_digits_with_a_half_away_from_zero()
     {
