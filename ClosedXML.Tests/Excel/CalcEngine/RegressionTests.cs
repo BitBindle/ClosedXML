@@ -164,7 +164,7 @@ public class RegressionTests
     }
 
     [Test]
-    public void Statistics_that_are_too_large_are_num_errors()
+    public void Statistics_that_are_too_large_are_zero()
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -172,23 +172,23 @@ public class RegressionTests
         AssertRange(ws.Range("A1:B5"), 1e-12, new object[,]
         {
             { 1.5E200, -2 / 3d * 1E200 },
-            { 0.28867513459481287 * 1E200, 0.62360956446232356 * 1E200 },
-            { 27 / 28d, 0.40824829046386302 * 1E200 },
-            { 27, 1 },
-            { XLError.NumberInvalid, XLError.NumberInvalid }
+            { 0, 0 },
+            { 1, 0 },
+            { XLError.NumberInvalid, 1 },
+            { 0, 0 }
         });
 
         ws.Range("D1:E5").FormulaArrayA1 = "LINEST({1E308;-1E308;1E308},{1E-300;2E-300;4E-300},TRUE,TRUE)";
         foreach (var address in new[] { "D1", "D2", "D5", "E5" })
-            Assert.AreEqual(XLError.NumberInvalid, ws.Cell(address).Value, address);
+            Assert.AreEqual(0, ws.Cell(address).Value, address);
     }
 
-    // The squares of the values are not in the range of a double.
-    [TestCase("LINEST({3;5;7},{1E200;2E200;3E200})", 2E-200, 1)]
-    [TestCase("LINEST({3;5;7},{1E-200;2E-200;3E-200})", 2E200, 1)]
+    // The squares of the values are not in the range of a double. Excel uses 0 for the squares, so x has no effect.
+    [TestCase("LINEST({3;5;7},{1E200;2E200;3E200})", 0, 5)]
+    [TestCase("LINEST({3;5;7},{1E-200;2E-200;3E-200})", 0, 5)]
     [TestCase("LINEST({3E-200;5E-200;7E-200},{1;2;3})", 2E-200, 1E-200)]
-    [TestCase("LOGEST({6;18;54},{1E200;2E200;3E200})", 1, 2)]
-    public void Scale_of_values_has_no_effect_on_line(string formula, double expectedFactor, double expectedConstant)
+    [TestCase("LOGEST({6;18;54},{1E200;2E200;3E200})", 1, 18)]
+    public void Values_with_a_square_out_of_range(string formula, double expectedFactor, double expectedConstant)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();

@@ -21,6 +21,7 @@ ClosedXML uses these parts of DnaCalc:
 - The steps and the coefficients of the binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, and
   of the functions `ERF`, `ERFC` and `GAMMALN`.
 - The steps of the variance and of the standard deviation. They are in `Statistical.cs`.
+- The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
   recorded results and a part of a different workbook.
 
@@ -38,6 +39,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `IncompleteGamma.cs`
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
+- `LeastSquares.cs`
 - `NormalDistribution.cs`
 - `PivotTableData.cs`
 - `ProbabilityMass.cs`

@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
 namespace ClosedXML.Excel.CalcEngine.Functions;
@@ -34,7 +33,10 @@ internal static class Regression
             !TryGetPoints(ctx, args, isExponential, out var points, out error))
             return error;
 
-        var model = Model.Create(ctx, points, hasConstant, hasStatistics);
+        var model = CreateModel(ctx, points, hasConstant, isExponential);
+        if (model is null)
+            return XLError.NumberInvalid;
+
         var variableCount = model.Coefficients.Length;
         var result = ctx.AllocateArray<ScalarValue>(hasStatistics ? 5 : 1, variableCount + 1);
         for (var i = 0; i < variableCount; ++i)
@@ -43,6 +45,7 @@ internal static class Regression
         result[0, variableCount] = GetCoefficient(model.Constant);
         if (hasStatistics)
         {
+            var statistics = model.GetStatistics(ctx);
             for (var row = 2; row < 5; ++row)
             {
                 for (var column = 2; column <= variableCount; ++column)
@@ -50,20 +53,20 @@ internal static class Regression
             }
 
             for (var i = 0; i < variableCount; ++i)
-                result[1, variableCount - 1 - i] = ToFinite(model.StandardErrors[i]);
+                result[1, variableCount - 1 - i] = ToFinite(statistics.StandardErrors[i]);
 
-            result[1, variableCount] = hasConstant ? ToFinite(model.ConstantStandardError) : XLError.NoValueAvailable;
-            result[2, 0] = ToFinite(model.Determination);
-            result[2, 1] = ToFinite(model.StandardError);
-            result[3, 0] = ToFinite(model.FStatistic);
-            result[3, 1] = model.DegreesOfFreedom;
-            result[4, 0] = ToFinite(model.RegressionSquares);
-            result[4, 1] = ToFinite(model.ResidualSquares);
+            result[1, variableCount] = hasConstant ? ToFinite(statistics.ConstantStandardError) : XLError.NoValueAvailable;
+            result[2, 0] = ToFinite(statistics.Determination);
+            result[2, 1] = ToFinite(statistics.StandardError);
+            result[3, 0] = ToFinite(statistics.FStatistic);
+            result[3, 1] = statistics.DegreesOfFreedom;
+            result[4, 0] = ToFinite(statistics.RegressionSquares);
+            result[4, 1] = ToFinite(statistics.ResidualSquares);
         }
 
         return new ConstArray(result);
 
-        ScalarValue GetCoefficient(double value) => ToFinite(isExponential ? Math.Exp(value) : value);
+        ScalarValue GetCoefficient(double value) => ToFinite(isExponential ? RegisterMath.Exp(value) : value);
     }
 
     private static AnyValue GetValues(CalcContext ctx, Span<AnyValue> args, bool isExponential)
@@ -88,7 +91,10 @@ internal static class Regression
             (points.Layout == Layout.Rows && newX.GetLength(0) != variableCount))
             return XLError.CellReference;
 
-        var model = Model.Create(ctx, points, hasConstant, false);
+        var model = CreateModel(ctx, points, hasConstant, isExponential);
+        if (model is null)
+            return XLError.NumberInvalid;
+
         var result = ctx.AllocateArray<ScalarValue>(rows, columns);
         for (var row = 0; row < rows; ++row)
         {
@@ -96,8 +102,8 @@ internal static class Regression
             {
                 ctx.ThrowIfCancelled();
 
-                // Use the means, not the constant. The constant can lose digits when the values are far from 0.
-                var value = model.MeanY;
+                // Excel multiplies the powers. It does not calculate the exponential of the sum.
+                var value = isExponential ? 1d : 0d;
                 for (var i = 0; i < variableCount; ++i)
                 {
                     var x = points.Layout switch
@@ -106,14 +112,45 @@ internal static class Regression
                         Layout.Rows => newX[i, column],
                         _ => newX[row, column]
                     };
-                    value += model.Coefficients[i] * (x - model.MeansX[i]);
+                    var term = RegisterMath.Multiply(model.Coefficients[i], x);
+                    value = isExponential
+                        ? XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(value, RegisterMath.Exp(term)))
+                        : RegisterMath.Add(value, XLMath.ToZeroIfSubnormal(term));
                 }
 
-                result[row, column] = ToFinite(isExponential ? Math.Exp(value) : value);
+                result[row, column] = ToFinite(isExponential
+                    ? XLMath.ToZeroIfSubnormal(RegisterMath.Multiply(RegisterMath.Exp(model.Constant), value))
+                    : RegisterMath.Add(value, model.Constant));
             }
         }
 
         return new ConstArray(result);
+    }
+
+    private static LeastSquares? CreateModel(CalcContext ctx, Points points, bool hasConstant, bool isExponential)
+    {
+        var width = points.Y.GetLength(1);
+        var y = ctx.AllocateArray<double>(points.Y.Length);
+        for (var i = 0; i < y.Length; ++i)
+            y[i] = points.Y[i / width, i % width];
+
+        var columns = ctx.AllocateArray<double>(points.VariableCount + (hasConstant ? 1 : 0), y.Length);
+        for (var j = 0; j < points.VariableCount; ++j)
+        {
+            ctx.ThrowIfCancelled();
+            for (var i = 0; i < y.Length; ++i)
+            {
+                columns[j, i] = points.Layout switch
+                {
+                    Layout.Columns => points.X[i, j],
+                    Layout.Rows => points.X[j, i],
+                    _ => points.X[i / width, i % width]
+                };
+            }
+        }
+
+        // Only the functions of an exponential curve have an error for a sum of values that is not finite.
+        return LeastSquares.Create(ctx, y, columns, hasConstant, allowsOverflow: !isExponential);
     }
 
     /// <summary>
@@ -264,305 +301,4 @@ internal static class Regression
     }
 
     private readonly record struct Points(double[,] Y, double[,] X, Layout Layout, int VariableCount);
-
-    /// <summary>
-    /// The linear function with the smallest sum of squares of the differences between the function and the points.
-    /// </summary>
-    private sealed class Model
-    {
-        /// <summary>
-        /// A column of <c>x</c> is redundant if the part that the other columns do not explain is smaller than this
-        /// part of the column.
-        /// </summary>
-        private const double MaxRedundantPart = 1e-10;
-
-        private Model(CalcContext ctx, int variableCount)
-        {
-            Coefficients = ctx.AllocateArray<double>(variableCount);
-            StandardErrors = ctx.AllocateArray<double>(variableCount);
-            MeansX = ctx.AllocateArray<double>(variableCount);
-        }
-
-        /// <summary>
-        /// The factors of the variables. The factor of a redundant variable is 0.
-        /// </summary>
-        internal double[] Coefficients { get; }
-
-        /// <summary>
-        /// The standard errors of the factors. They are calculated only for the statistics.
-        /// </summary>
-        internal double[] StandardErrors { get; }
-
-        /// <summary>
-        /// The means of the variables, or 0 without a constant.
-        /// </summary>
-        internal double[] MeansX { get; }
-
-        /// <summary>
-        /// The mean of <c>y</c>, or 0 without a constant.
-        /// </summary>
-        internal double MeanY { get; private set; }
-
-        internal double Constant { get; private set; }
-
-        internal double ConstantStandardError { get; private set; }
-
-        /// <summary>
-        /// The standard error of <c>y</c>.
-        /// </summary>
-        internal double StandardError { get; private set; }
-
-        /// <summary>
-        /// The coefficient of determination.
-        /// </summary>
-        internal double Determination { get; private set; }
-
-        internal double FStatistic { get; private set; }
-
-        internal double RegressionSquares { get; private set; }
-
-        internal double ResidualSquares { get; private set; }
-
-        internal int DegreesOfFreedom { get; private set; }
-
-        internal static Model Create(CalcContext ctx, Points points, bool hasConstant, bool hasStatistics)
-        {
-            // The method is a QR decomposition with the modified Gram-Schmidt process. Each step takes the column with the
-            // largest remainder, so only redundant columns stay at the end. The scales keep the squares of large and small
-            // numbers in the range of a double.
-            var variableCount = points.VariableCount;
-            var model = new Model(ctx, variableCount);
-            var y = ctx.AllocateArray<double>(points.Y.Length);
-            var width = points.Y.GetLength(1);
-            for (var i = 0; i < y.Length; ++i)
-                y[i] = points.Y[i / width, i % width];
-
-            var scaleY = Scale(y);
-            model.MeanY = hasConstant ? Center(y) : 0;
-            var scales = ctx.AllocateArray<double>(variableCount);
-            var minSquares = ctx.AllocateArray<double>(variableCount);
-            var squares = ctx.AllocateArray<double>(variableCount);
-
-            // The columns of the x-values are the rows of the array, so the values of a column are next to each other.
-            var columns = ctx.AllocateArray<double>(variableCount, y.Length);
-            for (var j = 0; j < variableCount; ++j)
-            {
-                ctx.ThrowIfCancelled();
-                var column = GetRow(columns, j);
-                for (var i = 0; i < y.Length; ++i)
-                {
-                    column[i] = points.Layout switch
-                    {
-                        Layout.Columns => points.X[i, j],
-                        Layout.Rows => points.X[j, i],
-                        _ => points.X[i / width, i % width]
-                    };
-                }
-
-                scales[j] = Scale(column);
-                model.MeansX[j] = hasConstant ? Center(column) : 0;
-                squares[j] = Multiply(column, column);
-                minSquares[j] = MaxRedundantPart * MaxRedundantPart * squares[j];
-            }
-
-            // The columns of the used variables become orthogonal. Their number is not larger than the number of points, or
-            // one less with a constant. The upper triangular matrix has the products and one row for each used variable.
-            var maxUsed = Math.Min(variableCount, hasConstant ? y.Length - 1 : y.Length);
-            var order = ctx.AllocateArray<int>(variableCount);
-            for (var j = 0; j < variableCount; ++j)
-                order[j] = j;
-
-            var triangle = ctx.AllocateArray<double>(Math.Max(1, maxUsed), variableCount);
-            var projections = ctx.AllocateArray<double>(maxUsed);
-            var regressionSquares = 0d;
-            var used = 0;
-            for (; used < maxUsed; ++used)
-            {
-                var (best, bestSquares, bestLength) = (-1, 0d, -1d);
-                for (var k = used; k < variableCount; ++k)
-                {
-                    // Compare the remainders in the units of the arguments.
-                    var length = Math.Sqrt(squares[order[k]]) * scales[order[k]];
-                    if (squares[order[k]] > minSquares[order[k]] && length > bestLength)
-                        (best, bestSquares, bestLength) = (k, squares[order[k]], length);
-                }
-
-                if (best < 0)
-                    break;
-
-                (order[used], order[best]) = (order[best], order[used]);
-                for (var i = 0; i < used; ++i)
-                    (triangle[i, used], triangle[i, best]) = (triangle[i, best], triangle[i, used]);
-
-                var column = GetRow(columns, order[used]);
-                triangle[used, used] = 1;
-                for (var k = used + 1; k < variableCount; ++k)
-                {
-                    ctx.ThrowIfCancelled();
-                    triangle[used, k] = Subtract(GetRow(columns, order[k]), column, bestSquares, out squares[order[k]]);
-                }
-
-                // The rest of y is the residuals.
-                projections[used] = Subtract(y, column, bestSquares, out _);
-                regressionSquares += projections[used] * projections[used] * bestSquares;
-            }
-
-            model.DegreesOfFreedom = y.Length - used - (hasConstant ? 1 : 0);
-
-            // Without degrees of freedom, the function goes through all points. The residuals are only rounding errors.
-            var residualSquares = model.DegreesOfFreedom == 0 ? 0 : Multiply(y, y);
-            model.StandardError = model.DegreesOfFreedom == 0 ? 0 : Math.Sqrt(residualSquares / model.DegreesOfFreedom);
-
-            var total = regressionSquares + residualSquares;
-            model.Determination = total == 0 ? 1 : regressionSquares / total;
-            model.FStatistic = regressionSquares / used / (model.StandardError * model.StandardError);
-
-            model.Constant = model.MeanY;
-            for (var j = used - 1; j >= 0; --j)
-            {
-                var coefficient = projections[j];
-                for (var k = j + 1; k < used; ++k)
-                    coefficient -= triangle[j, k] * model.Coefficients[order[k]];
-
-                model.Coefficients[order[j]] = coefficient;
-                model.Constant -= coefficient * model.MeansX[order[j]];
-            }
-
-            if (hasStatistics)
-                SetStandardErrors();
-
-            // Go back to the units of the arguments. The values of a redundant variable stay 0, also if a ratio is infinite.
-            for (var j = 0; j < variableCount; ++j)
-            {
-                model.MeansX[j] *= scales[j];
-                if (model.Coefficients[j] != 0)
-                    model.Coefficients[j] *= scaleY / scales[j];
-
-                if (model.StandardErrors[j] != 0)
-                    model.StandardErrors[j] *= scaleY / scales[j];
-            }
-
-            model.MeanY *= scaleY;
-            model.Constant *= scaleY;
-            model.ConstantStandardError *= scaleY;
-            model.StandardError *= scaleY;
-            model.RegressionSquares = regressionSquares * scaleY * scaleY;
-            model.ResidualSquares = residualSquares * scaleY * scaleY;
-            return model;
-
-            void SetStandardErrors()
-            {
-                // The rows of the inverse matrix of the triangle.
-                var row = ctx.AllocateArray<double>(used);
-                var constantRow = ctx.AllocateArray<double>(used);
-                for (var j = 0; j < used; ++j)
-                {
-                    ctx.ThrowIfCancelled();
-                    row.AsSpan(j).Clear();
-                    row[j] = 1;
-                    var sum = 0d;
-                    for (var k = j; k < used; ++k)
-                    {
-                        // The row of the triangle changes only the items after the current item.
-                        var item = row[k];
-                        AddProduct(row.AsSpan(k + 1), GetRow(triangle, k)[(k + 1)..used], -item);
-                        sum += item * item / squares[order[k]];
-                        constantRow[k] += item * model.MeansX[order[j]];
-                    }
-
-                    model.StandardErrors[order[j]] = model.StandardError * Math.Sqrt(sum);
-                }
-
-                var constantSum = 1d / y.Length;
-                for (var k = 0; k < used; ++k)
-                    constantSum += constantRow[k] * constantRow[k] / squares[order[k]];
-
-                model.ConstantStandardError = model.StandardError * Math.Sqrt(constantSum);
-            }
-        }
-
-        /// <summary>
-        /// Divide the values by a power of 2, so the largest value is near 1. A power of 2 does not change the digits.
-        /// </summary>
-        /// <returns>The power of 2.</returns>
-        private static double Scale(Span<double> values)
-        {
-            var max = 0d;
-            foreach (var value in values)
-                max = Math.Max(max, Math.Abs(value));
-
-            // The exponent of 0 is not a number of a double, and the reciprocal of the smallest numbers is infinite.
-            if (max == 0)
-                return 1;
-
-            var scale = Math.ScaleB(1, Math.Max(Math.ILogB(max), -1022));
-            for (var i = 0; i < values.Length; ++i)
-                values[i] /= scale;
-
-            return scale;
-        }
-
-        /// <summary>
-        /// Subtract the mean from the values.
-        /// </summary>
-        private static double Center(Span<double> values)
-        {
-            var sum = 0d;
-            var areEqual = true;
-            foreach (var value in values)
-            {
-                sum += value;
-                areEqual = areEqual && value == values[0];
-            }
-
-            // The mean of equal numbers can differ from the numbers in the last digit. Use the number itself.
-            var mean = areEqual ? values[0] : sum / values.Length;
-            for (var i = 0; i < values.Length; ++i)
-                values[i] -= mean;
-
-            return mean;
-        }
-
-        private static Span<double> GetRow(double[,] array, int row)
-        {
-            return MemoryMarshal.CreateSpan(ref array[row, 0], array.GetLength(1));
-        }
-
-        private static double Multiply(ReadOnlySpan<double> values1, ReadOnlySpan<double> values2)
-        {
-            var sum = 0d;
-            for (var i = 0; i < values1.Length; ++i)
-                sum += values1[i] * values2[i];
-
-            return sum;
-        }
-
-        private static void AddProduct(Span<double> values, ReadOnlySpan<double> items, double factor)
-        {
-            for (var i = 0; i < values.Length; ++i)
-                values[i] += factor * items[i];
-        }
-
-        /// <summary>
-        /// Subtract the part of the values that a column explains.
-        /// </summary>
-        /// <param name="values">The values to change.</param>
-        /// <param name="column">The column.</param>
-        /// <param name="columnSquares">The sum of squares of the column.</param>
-        /// <param name="squares">The sum of squares of the changed values.</param>
-        /// <returns>The factor of the column.</returns>
-        private static double Subtract(Span<double> values, ReadOnlySpan<double> column, double columnSquares, out double squares)
-        {
-            var factor = Multiply(values, column) / columnSquares;
-            squares = 0;
-            for (var i = 0; i < values.Length; ++i)
-            {
-                var value = values[i] - factor * column[i];
-                values[i] = value;
-                squares += value * value;
-            }
-
-            return factor;
-        }
-    }
 }
