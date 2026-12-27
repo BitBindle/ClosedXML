@@ -165,6 +165,7 @@ public class StatisticalDistributionTests
     [TestCase("POISSON.DIST(2,5,TRUE)", 0.124652, 1e-6)]
     [TestCase("POISSON.DIST(2,5,FALSE)", 0.084224, 1e-6)]
     [TestCase("TDIST(1.959999998,60,2)", 0.05464493, 1e-8)]
+    [TestCase("TDIST(1.959999998,60,1.9999999)", 0.05464493, 1e-8)]
     [TestCase("TDIST(1.959999998,60,1)", 0.027322465, 1e-9)]
     [TestCase("T.DIST(60,1,TRUE)", 0.99469533, 1e-8)]
     [TestCase("T.DIST(8,3,FALSE)", 0.00073691, 1e-8)]
@@ -296,6 +297,7 @@ public class StatisticalDistributionTests
     [TestCase("CONFIDENCE.NORM(0.5,1,0.9)")]
     [TestCase("CONFIDENCE.T(0,1,5)")]
     [TestCase("CONFIDENCE.T(0.5,0,5)")]
+    [TestCase("CONFIDENCE.T(0.5,2^-1030,5)")]
     [TestCase("CONFIDENCE.T(0.5,1,0)")]
     [TestCase("EXPONDIST(-1,1,TRUE)")]
     [TestCase("EXPON.DIST(1,0,TRUE)")]
@@ -342,6 +344,7 @@ public class StatisticalDistributionTests
     [TestCase("TDIST(1,0.9,1)")]
     [TestCase("TDIST(1,5,0.9)")]
     [TestCase("TDIST(1,5,3)")]
+    [TestCase("TDIST(1,5,2.9999999)")] // Nearly a whole number
     [TestCase("T.DIST(1,0,TRUE)")]
     [TestCase("T.DIST.2T(-1,5)")]
     [TestCase("T.DIST.2T(1,0)")]
