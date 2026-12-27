@@ -83,7 +83,7 @@ internal static class LocalFormulaText
     }
 
     /// <summary>
-    /// Get the length of a text, a name in quotes, a file name in brackets or a name at the start of a part of a formula.
+    /// Get the length of the text or of the name at the start of a part of a formula. A name can be in quotes or in brackets.
     /// </summary>
     private static int GetNameOrTextLength(ReadOnlySpan<char> formula)
     {

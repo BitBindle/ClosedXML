@@ -745,8 +745,13 @@ namespace ClosedXML.Excel
 
                 pivotTable.CopyTo(targetSheet.Cell(pivotTable.TargetCell.Address.CastTo<XLAddress>().WithoutWorksheet()), targetCache);
             }
+
+            // The conditional formats and the rules of the extension list have a common order.
             foreach (var cf in ConditionalFormats)
-                cf.CopyTo(targetSheet);
+                targetSheet.ConditionalFormats.Add(new XLConditionalFormat(targetSheet, cf, cf.Areas) { Priority = cf.Priority });
+
+            foreach (var rule in ExtensionRules)
+                targetSheet.ExtensionRules.Add(new XLConditionalFormat(targetSheet, rule, rule.Areas) { Priority = rule.Priority });
 
             // The copy of the cells does not copy the sparklines, so copy all sparkline groups here.
             SparklineGroups.CopyTo(targetSheet);
@@ -864,7 +869,7 @@ namespace ClosedXML.Excel
         /// </summary>
         private void RenameTablesInRules(XLTableRename rename)
         {
-            foreach (var listener in new IWorkbookListener[] { DataValidations, ConditionalFormats }.Concat(SparklineGroupsInternal))
+            foreach (var listener in new IWorkbookListener[] { DataValidations, ConditionalFormats, ExtensionRules }.Concat(SparklineGroupsInternal))
                 listener.OnReferencesRenamed(rename);
         }
 
