@@ -29,6 +29,11 @@ internal sealed class LocalFormatCode
     private const char Minute = 'N';
 
     /// <summary>
+    /// The start of the marks <c>[$-F800]</c> for the long date and <c>[$-F400]</c> for the time of the operating system.
+    /// </summary>
+    private const string SystemLanguage = "[$-F";
+
+    /// <summary>
     /// The end of a month in the format of a <see cref="DatePart"/>. The characters after it are not a part of the result.
     /// </summary>
     internal const char EndOfMonth = '\uF8FF';
@@ -100,7 +105,7 @@ internal sealed class LocalFormatCode
     {
         var names = TextFormatNames.Get(culture);
         var letters = GetLetters(culture);
-        if (letters == EnglishLetters && names == TextFormatNames.English && GetSeparators(culture) is ('.', ','))
+        if (letters == EnglishLetters && names == TextFormatNames.English && GetSeparators(culture) is ('.', ',') && !text.Contains(SystemLanguage, StringComparison.OrdinalIgnoreCase))
             return (text, []);
 
         var code = new LocalFormatCode(text, culture, names, letters);
@@ -168,8 +173,10 @@ internal sealed class LocalFormatCode
 
                 hasTime |= isPart;
                 var position = _result.Length;
-                AddBracket(token);
-                if (IsCondition(token))
+                if (!TryAddBracket(token))
+                    return false;
+
+                if (TextFormat.IsCondition(token))
                     condition = _result.ToString(position, _result.Length - position);
             }
             else if (IsSign(token))
@@ -200,8 +207,8 @@ internal sealed class LocalFormatCode
                 {
                     if (hasText)
                         AddText(token);
-                    else
-                        AddNumberSeparator(token, section[..i], rest, hasSlash);
+                    else if (!TryAddNumberSeparator(token, section[..i], rest, hasSlash))
+                        return false;
                 }
                 else if (token[0] == _decimalSeparator && !hasPart)
                 {
@@ -225,9 +232,9 @@ internal sealed class LocalFormatCode
             }
         }
 
-        // Excel shows the long date or the time of the operating system in place of the format.
+        // Excel shows the long date or the time of the operating system in place of a section for a number.
         var isLongDate = language.Equals("[$-F800]", StringComparison.OrdinalIgnoreCase);
-        if (isLongDate || language.Equals("[$-F400]", StringComparison.OrdinalIgnoreCase))
+        if (!hasText && (isLongDate || language.Equals("[$-F400]", StringComparison.OrdinalIgnoreCase)))
         {
             _parts.RemoveRange(firstPart, _parts.Count - firstPart);
             _result.Length = start;
@@ -314,7 +321,8 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Get the letter of an elapsed time, e.g. <c>[h]</c>. The English letters are valid in each language.
+    /// Get the letter of an elapsed time, e.g. <c>[h]</c>. It is not recorded if the English letters are
+    /// valid in each language. ClosedXML accepts them.
     /// </summary>
     private char? GetElapsedLetter(ReadOnlySpan<char> token)
     {
@@ -331,24 +339,27 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Add a text in brackets.
+    /// Add a text in brackets. A condition can have an exponent without digits, and then it is not valid.
     /// </summary>
-    private void AddBracket(ReadOnlySpan<char> token)
+    private bool TryAddBracket(ReadOnlySpan<char> token)
     {
         if (GetElapsedLetter(token) is { } letter)
         {
             _result.Append('[').Append(letter, token.Length - 2).Append(']');
-            return;
+            return true;
         }
 
         // The number of a condition has the decimal separator of the language, e.g. [>1,5].
-        if (IsCondition(token))
-            _result.Append(token).Replace(_decimalSeparator, '.', _result.Length - token.Length, token.Length);
-        else
+        if (!TextFormat.IsCondition(token))
+        {
             _result.Append(token);
-    }
+            return true;
+        }
 
-    private static bool IsCondition(ReadOnlySpan<char> token) => token.Length > 1 && token[1] is '<' or '>' or '=';
+        var condition = TextFormat.ReadCondition(token, _decimalSeparator);
+        _result.Append(condition);
+        return condition is not null;
+    }
 
     private void AddPart(char letter, int length)
     {
@@ -364,21 +375,29 @@ internal sealed class LocalFormatCode
 
     private void AddText(ReadOnlySpan<char> token) => _result.Append('"').Append(token).Append('"');
 
-    private bool IsSeparator(char c) => c is '.' or ',' || c == _decimalSeparator || c == _groupSeparator || (IsSpace(c) && IsSpace(_groupSeparator));
+    private bool IsSeparator(char c) => c is '.' or ',' || c == _decimalSeparator || c == _groupSeparator || IsGroupSpace(c);
 
-    private void AddNumberSeparator(ReadOnlySpan<char> token, ReadOnlySpan<char> before, ReadOnlySpan<char> after, bool isFraction)
+    /// <summary>
+    /// Add a decimal separator or a group separator of a number.
+    /// </summary>
+    /// <returns><c>false</c> if the separator is not valid.</returns>
+    private bool TryAddNumberSeparator(ReadOnlySpan<char> token, ReadOnlySpan<char> before, ReadOnlySpan<char> after, bool isFraction)
     {
         if (token[0] == _decimalSeparator)
         {
             _result.Append('.', token.Length);
         }
-        else if (IsSpace(token[0]) && IsSpace(_groupSeparator))
+        else if (IsGroupSpace(token[0]))
         {
-            // A space beside a different character is a text. In a fraction, the space is after the whole number.
-            if (!isFraction && before is [.., '#' or '0' or '?'] && after is ['#' or '0' or '?', ..])
-                _result.Append(',');
-            else
-                _result.Append(token);
+            // A space after a digit has the function of the comma in English. So a space after the last digit divides the number by
+            // 1000, and a fraction with a space after the whole number is not valid. A space between a digit and a text has no
+            // effect, if there are more digits after the text. In other places, a space is a text.
+            if (before.IsEmpty || !(before[^1] == _decimalSeparator || before[^1] is '#' or '?' or (>= '0' and <= '9')))
+                AddText(token);
+            else if (isFraction)
+                return false;
+            else if (!HasTextBeforeDigit(after))
+                _result.Append(',', token.Length);
         }
         else if (token[0] == _groupSeparator && (before.IndexOfAny('#', '0', '?') >= 0 || after.IndexOfAny('#', '0', '?') >= 0))
         {
@@ -388,9 +407,30 @@ internal sealed class LocalFormatCode
         {
             AddText(token);
         }
+
+        return true;
     }
 
-    private static bool IsSpace(char c) => c is ' ' or '\u00A0' or '\u202F';
+    /// <summary>
+    /// Has the rest of a section a text at its start and a digit or a decimal separator after the text?
+    /// </summary>
+    private bool HasTextBeforeDigit(ReadOnlySpan<char> rest)
+    {
+        for (int i = 0, length; i < rest.Length; i += length)
+        {
+            length = GetTokenLength(rest[i..]);
+            if (rest[i] == _decimalSeparator || rest[i] is '#' or '?' or (>= '0' and <= '9'))
+                return i > 0;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Is the character the space that separates groups of digits? Excel uses the usual space, also if the settings of Windows have
+    /// a no-break space.
+    /// </summary>
+    private bool IsGroupSpace(char c) => c == ' ' && _groupSeparator is ' ' or '\u00A0' or '\u202F';
 
     /// <summary>
     /// A part of a date that the library for number formats can't show. For the library, the letter <c>m</c> beside an hour is

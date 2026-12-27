@@ -14,8 +14,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// </summary>
 internal sealed class TextFormat
 {
-    private const int MaxDecimalPlaces = 127;
-
     /// <summary>
     /// The letters without a meaning in a number format. Excel shows them as they are.
     /// </summary>
@@ -77,9 +75,15 @@ internal sealed class TextFormat
         const double maxExact = 1e15;
         if (value is not double number)
         {
-            // Excel does not use the fourth section for a text, if the section has a part of a date.
+            // For the library, a section with only a placeholder is a text, but Excel does not use a date for a text.
             var formattedText = _format.Format(value, culture, use1904DateSystem, _resolver);
-            return _dateParts.Any(date => formattedText.Contains(date.Part.Placeholder)) ? value.ToString()! : formattedText;
+            foreach (var (part, _) in _dateParts)
+            {
+                if (formattedText.Contains(part.Placeholder))
+                    return value.ToString()!;
+            }
+
+            return formattedText;
         }
 
         // The library adds a minus sign only to digits.
@@ -102,8 +106,11 @@ internal sealed class TextFormat
             text = text.Replace('\u202F', ' ');
 
         // The section that shows the number does not have each part.
-        foreach (var (part, format) in _dateParts.Where(date => text.Contains(date.Part.Placeholder)))
-            text = text.Replace(part.Placeholder.ToString(), FormatDatePart(part, format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
+        foreach (var (part, format) in _dateParts)
+        {
+            if (text.Contains(part.Placeholder))
+                text = text.Replace(part.Placeholder.ToString(), FormatDatePart(part, format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
+        }
 
         // For the library, a format with only these parts is a text, so it does not add a minus sign.
         if (number < 0 && _dateParts.Count > 0 && !_hasSections && !_format.IsDateTimeFormat && !_format.IsTimeSpanFormat)
@@ -261,31 +268,45 @@ internal sealed class TextFormat
         var hasFixedDenominator = false;
         var slashIndex = 0;
         var result = new StringBuilder(text.Length + 8);
-        var section = new Section();
+        var section = new FormatSection();
+        var sectionIndex = 0;
+        var sectionStart = 0;
         for (var i = 0; i < text.Length;)
         {
             var rest = text.AsSpan(i);
             var length = GetTokenLength(rest);
             var token = ToAscii(rest[..length]);
+            if (token[0] is not (';' or '[' or '/') && !section.TryAdd(token, length < rest.Length ? rest[length] : default, IsDatePart(token, dateParts, culture)))
+                return null;
+
             switch (token[0])
             {
                 case ';':
-                    if (!section.IsValid)
+                    if (!section.IsValid(sectionIndex, isLast: false))
                         return null;
 
-                    isFormatDate |= section.HasDate;
+                    isFormatDate |= section.IsDate;
                     hasSections = true;
-                    section = new Section();
+                    section = new FormatSection();
+                    sectionIndex++;
+                    sectionStart = i + 1;
                     result.Append(';');
                     break;
 
                 // The function does not repeat the character after * to the width of a cell.
                 case '*':
-                    if (length > 1 && IsWide(token[1]))
+                    if (length == 1 || IsWide(token[1]))
                         return null;
 
                     AppendSeparator(result);
                     break;
+
+                // A sign needs a character after it.
+                case '\\' or '_' when length == 1:
+                    return null;
+
+                case '"' when length == 1 || token[^1] != '"':
+                    return null;
 
                 // The library reads only one UTF-16 code unit after these signs.
                 case '\\' when length > 2:
@@ -297,12 +318,17 @@ internal sealed class TextFormat
                     break;
 
                 case '[':
-                    if (!IsValidBracket(token, names))
+                    if (!IsValidBracket(token, names) || !section.TryAddBracket(token[1..^1]))
                         return null;
 
-                    section.HasElapsedTime |= IsElapsedTime(token[1..^1]);
                     section.IsJapanese |= LanguageNames.IsJapanese(token[1..^1]);
-                    result.Append(token);
+                    if (!IsCondition(token))
+                        result.Append(token[..^1].TrimEnd(' ')).Append(']');
+                    else if (ReadCondition(token, '.') is { } condition)
+                        result.Append(condition);
+                    else
+                        return null;
+
                     break;
 
                 // The letter n has no meaning, but Excel does not accept it.
@@ -311,7 +337,6 @@ internal sealed class TextFormat
 
                 // The era of a year. Only Japanese has one.
                 case 'g' or 'G' when !IsGeneral(token):
-                    section.HasDate = true;
                     if (section.IsJapanese || isJapanese)
                         result.Append(token);
                     else
@@ -320,11 +345,13 @@ internal sealed class TextFormat
                     break;
 
                 case 'a' or 'A' when IsRepeated(token):
-                    AppendLetterA(result, ref section, token, culture);
+                    AppendLetterA(result, token, culture);
                     break;
 
                 case '/':
-                    section.AddSlash(text, i);
+                    if (!section.TryAddSlash(text.AsSpan(sectionStart, i - sectionStart), text.AsSpan(i + 1)))
+                        return null;
+
                     hasFraction = true;
                     numerator = GetFixedNumerator(result);
                     hasFixedDenominator = IsFixedDenominator(text.AsSpan(i + 1).TrimStart(' '));
@@ -333,9 +360,6 @@ internal sealed class TextFormat
                     break;
 
                 case >= '\u0080':
-                    foreach (var part in dateParts)
-                        section.HasDate |= part.Placeholder == token[0];
-
                     result.Append('"').Append(token).Append('"');
                     break;
 
@@ -346,10 +370,7 @@ internal sealed class TextFormat
                         break;
                     }
 
-                    section.IsAfterPoint = i > 0 && text[i - 1] == '.';
-                    section.IsAfterCalendar = i > 0 && text[i - 1] is 'b' or 'B' && (i == 1 || text[i - 2] is not ('b' or 'B'));
-                    hasExponent |= token.Length > 1 && token[0] is 'e' or 'E' && token[1] is '+' or '-';
-                    section.Add(token);
+                    hasExponent |= token[0] == 'E';
                     if (result.Length > 0 && char.ToLowerInvariant(result[^1]) == char.ToLowerInvariant(token[0]))
                         AppendSeparator(result);
 
@@ -360,7 +381,7 @@ internal sealed class TextFormat
             i += length;
         }
 
-        if (!section.IsValid)
+        if (!section.IsValid(sectionIndex, isLast: true))
             return null;
 
         // An empty format shows the number, but Excel shows nothing for a format without a visible part, e.g. "ggg".
@@ -369,7 +390,7 @@ internal sealed class TextFormat
 
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
         var formatText = result.ToString();
-        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate || section.HasDate, !hasSections && section.IsLiteral, hasSections, showsSignOfSmallNumber);
+        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate || section.IsDate, !hasSections && section.IsLiteral, hasSections, showsSignOfSmallNumber);
         format._showsSystemTime = text.Contains("[$-F400]", StringComparison.OrdinalIgnoreCase);
         if (dateParts.Count > 0)
             format._dateParts = [.. dateParts.Select(part => (part, new NumberFormat(part.Format)))];
@@ -437,7 +458,7 @@ internal sealed class TextFormat
     /// In Spanish, French, Italian and Portuguese, <c>a</c> is the letter of the year. In other languages, <c>aaa</c> is the name
     /// of the day.
     /// </summary>
-    private static void AppendLetterA(StringBuilder result, ref Section section, ReadOnlySpan<char> token, CultureInfo culture)
+    private static void AppendLetterA(StringBuilder result, ReadOnlySpan<char> token, CultureInfo culture)
     {
         if (!IsDateLetterA(token, culture))
         {
@@ -447,7 +468,6 @@ internal sealed class TextFormat
 
         var length = token.Length;
         var isYear = IsLetterAYear(culture);
-        section.HasDate = true;
         AppendSeparator(result);
         result.Append(isYear ? 'y' : 'd', isYear && length > 2 ? 4 : Math.Min(length, 4));
     }
@@ -491,7 +511,7 @@ internal sealed class TextFormat
             case '\\' or '_' or '*':
                 return text.Length > 2 && char.IsSurrogatePair(text[1], text[2]) ? 3 : Math.Min(text.Length, 2);
 
-            case 'E' or 'e' when text.Length > 1 && text[1] is '+' or '-':
+            case 'E' when text.Length > 1 && text[1] is '+' or '-':
                 return 2;
         }
 
@@ -528,7 +548,87 @@ internal sealed class TextFormat
         return names.IsColor(text) || TextFormatNames.English.IsColor(text) || TextFormatNames.HasNumber(text, "DBNum", maxKind);
     }
 
-    private static bool IsElapsedTime(ReadOnlySpan<char> text) => text[0] is 'h' or 'H' or 'm' or 'M' or 's' or 'S' && IsRepeated(text);
+    internal static bool IsElapsedTime(ReadOnlySpan<char> text) => text[0] is 'h' or 'H' or 'm' or 'M' or 's' or 'S' && IsRepeated(text);
+
+    /// <summary>
+    /// Is the token a part of a date in the English form of a format?
+    /// </summary>
+    private static bool IsDatePart(ReadOnlySpan<char> token, IReadOnlyList<LocalFormatCode.DatePart> dateParts, CultureInfo culture)
+    {
+        switch (token[0])
+        {
+            case 'y' or 'Y' or 'm' or 'M' or 'd' or 'D' or 'h' or 'H' or 's' or 'S' or 'e' or 'b' or 'B':
+                return true;
+
+            case 'g' or 'G':
+                return !IsGeneral(token);
+
+            // AM/PM and A/P are parts of a time.
+            case 'a' or 'A':
+                return !IsRepeated(token) || IsDateLetterA(token, culture);
+
+            case >= '\u0080':
+                foreach (var part in dateParts)
+                {
+                    if (part.Placeholder == token[0])
+                        return true;
+                }
+
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    internal static bool IsCondition(ReadOnlySpan<char> token) => token.Length > 1 && token[1] is '<' or '>' or '=';
+
+    /// <summary>
+    /// Read a condition in brackets. Excel reads the longest number after the sign, and it ignores the other characters. The
+    /// number is 0, if there are no digits.
+    /// </summary>
+    /// <param name="token">The condition, e.g. <c>[&gt;1.5]</c>.</param>
+    /// <param name="decimalSeparator">The decimal separator of the number.</param>
+    /// <returns>The condition with a point as the decimal separator, or null if the exponent has no digits.</returns>
+    internal static string? ReadCondition(ReadOnlySpan<char> token, char decimalSeparator)
+    {
+        var text = token[1..].TrimEnd(']');
+        var signLength = text.StartsWith("<=") || text.StartsWith("<>") || text.StartsWith(">=") ? 2 : 1;
+        var number = text[signLength..].TrimStart(' ');
+        var start = !number.IsEmpty && number[0] is '-' or '+' ? 1 : 0;
+        var end = SkipDigits(number, start);
+        var digits = end - start;
+        if (end < number.Length && number[end] == decimalSeparator)
+        {
+            var fractionEnd = SkipDigits(number, end + 1);
+            digits += fractionEnd - end - 1;
+            end = fractionEnd;
+        }
+
+        if (digits == 0)
+            return $"[{text[..signLength]}0]";
+
+        if (end < number.Length && number[end] is 'e' or 'E')
+        {
+            var exponent = end + 1;
+            if (exponent < number.Length && number[exponent] is '-' or '+')
+                exponent++;
+
+            end = SkipDigits(number, exponent);
+            if (end == exponent)
+                return null;
+        }
+
+        return $"[{text[..signLength]}{number[..end].ToString().Replace(decimalSeparator, '.')}]";
+
+        static int SkipDigits(ReadOnlySpan<char> number, int index)
+        {
+            while (index < number.Length && char.IsAsciiDigit(number[index]))
+                index++;
+
+            return index;
+        }
+    }
 
     /// <summary>
     /// A full-width digit, letter, separator or percent sign has the meaning of the ASCII character.
@@ -545,120 +645,4 @@ internal sealed class TextFormat
     /// </summary>
     private static bool IsWide(char c) => c is >= '\u1100' and <= '\u115F' or >= '\u2E80' and <= '\uA4CF' or >= '\uAC00' and <= '\uD7A3' or
         >= '\uF900' and <= '\uFAFF' or >= '\uFE30' and <= '\uFE6F' or >= '\uFF01' and <= '\uFF60';
-
-    /// <summary>
-    /// The parts of a section of a format that decide if the section is valid.
-    /// </summary>
-    private struct Section
-    {
-        private int _decimalPlaces;
-        private bool _hasDecimalPoint;
-        private bool _hasFraction;
-        private bool _hasOtherSlash;
-        private bool _hasPlaceholder;
-        private bool _hasDigit;
-        private int _slashes;
-        private bool _hasText;
-        private bool _hasNumberBeforeDate;
-        private bool _hasDate;
-        private bool _hasDatePart;
-
-        /// <summary>
-        /// Has the section a part of a date or of a time? A decimal point or a slash before the first part makes the section a number.
-        /// A date after it is not valid, e.g. in <c>jj/mm</c>.
-        /// </summary>
-        internal bool HasDate
-        {
-            readonly get => _hasDate;
-            set
-            {
-                _hasNumberBeforeDate |= value && !_hasDate && !HasElapsedTime && (_hasDecimalPoint || _slashes > 0);
-                _hasDate = value;
-                _hasDatePart |= value;
-            }
-        }
-
-        /// <summary>
-        /// Has the section the language of Japan, e.g. <c>[$-411]</c>?
-        /// </summary>
-        internal bool IsJapanese { get; set; }
-
-        /// <summary>
-        /// Has the section a time in brackets, e.g. <c>[h]</c>?
-        /// </summary>
-        internal bool HasElapsedTime { get; set; }
-
-        /// <summary>
-        /// Is the next token directly after a decimal point?
-        /// </summary>
-        internal bool IsAfterPoint { get; set; }
-
-        /// <summary>
-        /// Is the next token directly after one letter <c>b</c>? <c>B1</c> and <c>B2</c> select a calendar.
-        /// </summary>
-        internal bool IsAfterCalendar { get; set; }
-
-        internal readonly bool HasOneSlash => _slashes == 1;
-
-        /// <summary>
-        /// Does the section show no part of the value?
-        /// </summary>
-        internal readonly bool IsLiteral => !_hasPlaceholder && !_hasText && !HasDate && _slashes == 0;
-
-        /// <summary>
-        /// A slash is a part of a date or of a fraction. A fraction has no decimal point, and a text has no date and no digit. A date
-        /// has no digit, except the fraction of a second.
-        /// </summary>
-        internal readonly bool IsValid => !_hasNumberBeforeDate && !(_hasText && (HasDate || _hasDigit)) &&
-            !(_hasDigit && (_hasDatePart || HasElapsedTime)) &&
-            (HasDate || HasElapsedTime || (!_hasOtherSlash && !(_hasFraction && _hasDecimalPoint))) && _decimalPlaces <= MaxDecimalPlaces;
-
-        internal void Add(ReadOnlySpan<char> token)
-        {
-            // The fraction of a second has at most three digits.
-            const int maxSecondDigits = 3;
-            var isDate = HasDate || HasElapsedTime;
-            if (isDate && IsAfterPoint && token[0] == '0')
-                _hasDigit |= token.Length > maxSecondDigits;
-            else if (!IsAfterCalendar || token is not ("1" or "2"))
-                _hasDigit |= token[0] is '#' or '?' or (>= '0' and <= '9');
-
-            _hasPlaceholder |= token[0] is '0' or '#' or '?' or '.' || IsGeneral(token);
-            switch (token[0])
-            {
-                case '.':
-                    _hasDecimalPoint = true;
-                    break;
-                case '0' or '#' or '?' when _hasDecimalPoint:
-                    _decimalPlaces += token.Length;
-                    break;
-                case '@':
-                    _hasText = true;
-                    break;
-                case 'E' or 'e' when token.Length > 1 && token[1] is '+' or '-':
-                    break;
-                case 'y' or 'Y' or 'm' or 'M' or 'd' or 'D' or 'h' or 'H' or 's' or 'S' or 'e' or 'E' or 'b' or 'B':
-                    HasDate = true;
-                    break;
-
-                // AM/PM and A/P are parts of a time. It is not known if Excel refuses a digit beside them, so the digit is valid.
-                case 'a' or 'A':
-                    var hasDatePart = _hasDatePart;
-                    HasDate = true;
-                    _hasDatePart = hasDatePart;
-                    break;
-            }
-        }
-
-        internal void AddSlash(string text, int index)
-        {
-            _slashes++;
-            if (IsPlaceholder(text.AsSpan(0, index).TrimEnd(' '), ^1) && IsPlaceholder(text.AsSpan(index + 1).TrimStart(' '), 0))
-                _hasFraction = true;
-            else
-                _hasOtherSlash = true;
-
-            static bool IsPlaceholder(ReadOnlySpan<char> text, Index index) => !text.IsEmpty && text[index] is '#' or '?' or (>= '0' and <= '9');
-        }
-    }
 }
