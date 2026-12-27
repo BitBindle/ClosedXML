@@ -112,6 +112,56 @@ public class StatisticalStepTests
         Assert.AreEqual(expected, (double)XLWorkbook.EvaluateExpr(formula));
     }
 
+    [TestCase("GEOMEAN(IF(SEQUENCE(1100)<=1061,0.25,IF(SEQUENCE(1100)=1062,0.5,1)))")] // Excel has an infinite number
+    [TestCase("T.TEST({0,1},{1E154,1E154},2,1)")]
+    [TestCase("T.TEST({0,1E-150},{1E300,1E300},2,2)")]
+    [TestCase("F.TEST({0,1E-80},{0,1E76})")]
+    [TestCase("F.TEST({0,1E76},{0,1E-80})")]
+    public void Number_that_is_too_large_is_an_error(string formula)
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    public void Single_blank_cell_or_error_of_a_sample_is_before_the_other_checks(
+        [Values("CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "F.TEST", "FTEST", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX",
+            "SUMX2PY2", "SUMX2MY2", "SUMXMY2", "FORECAST", "FORECAST.LINEAR", "CHISQ.TEST", "CHITEST")] string name)
+    {
+        // The results are recorded in Excel. The cell A1 is blank, B1:B3 has numbers and C1:C2 has an error.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B1").InsertData(new[] { 2, 4, 8 });
+        ws.Cell("C1").Value = XLError.NoValueAvailable;
+        ws.Cell("C2").Value = 4;
+        var firstArgument = name.StartsWith("FORECAST") ? "1," : string.Empty;
+        Assert.AreEqual(XLError.IncompatibleValue, Evaluate("A1,2"));
+        Assert.AreEqual(XLError.IncompatibleValue, Evaluate("B1:B3,A1"));
+        Assert.AreEqual(XLError.IncompatibleValue, Evaluate("A1,#N/A"));
+        Assert.AreEqual(XLError.NoValueAvailable, Evaluate("#N/A,A1"));
+        Assert.AreEqual(XLError.NoValueAvailable, Evaluate("C1,A1"));
+        Assert.AreEqual(XLError.IncompatibleValue, Evaluate("C1:C2,A1"));
+
+        XLCellValue Evaluate(string arguments) => ws.Evaluate($"{name}({firstArgument}{arguments})");
+    }
+
+    [Test]
+    public void T_test_examines_a_single_value_before_the_tails([Values("T.TEST", "TTEST")] string name, [Values(1, 2, 3)] int type)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("B1").Value = 3;
+        ws.Cell("B2").Value = XLError.NoValueAvailable;
+        Assert.AreEqual(XLError.NumberInvalid, Evaluate($"1,2,0,{type}"));
+        Assert.AreEqual(XLError.DivisionByZero, Evaluate($"1,2,1,{type}"));
+        Assert.AreEqual(XLError.IncompatibleValue, Evaluate($"A1,2,0,{type}"));
+        Assert.AreEqual(XLError.NoValueAvailable, Evaluate($"B2,2,0,{type}"));
+        Assert.AreEqual(XLError.NumberInvalid, Evaluate($"B1:B2,2,0,{type}"));
+        Assert.AreEqual(XLError.NoValueAvailable, Evaluate("1,2,0,#N/A"));
+        Assert.AreEqual(XLError.NoValueAvailable, Evaluate("1,2,#N/A,0"));
+
+        XLCellValue Evaluate(string arguments) => ws.Evaluate($"{name}({arguments})");
+    }
+
     [Test]
     public void Geometric_mean_accepts_a_product_that_is_too_large()
     {
@@ -128,6 +178,10 @@ public class StatisticalStepTests
     [TestCase("HARMEAN(1.5*2^-1022-2^-1022,2^-1022,2^-1022,2^-1022,2^-1022)", XLError.NumberInvalid)]
     [TestCase("HARMEAN(1.5*2^-1022-2^-1022)", XLError.DivisionByZero)]
     [TestCase("FORECAST(1,\"hello\",2)", XLError.DivisionByZero)]
+    [TestCase("T.TEST(\"abc\",{2;3;5;6},2,2)", XLError.DivisionByZero)] // A sample ignores a text
+    [TestCase("T.TEST(\"\",{2;3;5;6},2,2)", XLError.DivisionByZero)]
+    [TestCase("F.TEST(\"abc\",{2,3,4})", XLError.DivisionByZero)]
+    [TestCase("F.TEST({1,2,3},\"\")", XLError.DivisionByZero)]
     [TestCase("T.TEST({-6E153,6E153},{6E153,-6E153},2,1)", XLError.NumberInvalid)]
     [TestCase("T.TEST({\"a\"},{1E308,-1E308},2,2)", XLError.DivisionByZero)]
     [TestCase("T.TEST({1E308,-1E308},{\"a\"},2,3)", XLError.DivisionByZero)]
