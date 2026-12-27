@@ -26,17 +26,26 @@ internal static class RegisterMath
     internal static double Multiply(double x, double y)
     {
         var product = x * y;
+        if (IsErrorTooSmall(product))
+            return Math.ScaleB(Multiply(Math.ScaleB(x, ScaleOfSmallResult), y), -ScaleOfSmallResult);
+
         return RoundAgain(product, Math.FusedMultiplyAdd(x, y, -product));
     }
 
     internal static double Divide(double x, double y)
     {
         var quotient = x / y;
+        if (IsErrorTooSmall(quotient))
+            return Math.ScaleB(Divide(Math.ScaleB(x, ScaleOfSmallResult), y), -ScaleOfSmallResult);
+
         return RoundAgain(quotient, Math.FusedMultiplyAdd(-quotient, y, x) / y);
     }
 
     internal static double Sqrt(double x)
     {
+        if (IsErrorTooSmall(x))
+            return Math.ScaleB(Sqrt(Math.ScaleB(x, ScaleOfSmallResult)), -ScaleOfSmallResult / 2);
+
         var root = Math.Sqrt(x);
         return RoundAgain(root, Math.FusedMultiplyAdd(-root, root, x) / (2 * root));
     }
@@ -55,8 +64,26 @@ internal static class RegisterMath
 
         // The first rounding moves a value to the middle if the distance is not more than half of the last of the 64 bits.
         const double minError = 1 - 1d / (1 << 11);
-        var neighbor = error > 0 == rounded > 0 ? Math.BitIncrement(Math.Abs(rounded)) : Math.BitDecrement(Math.Abs(rounded));
-        neighbor = Math.CopySign(neighbor, rounded);
-        return Math.Abs(error) >= Math.Abs(neighbor - rounded) / 2 * minError ? neighbor : rounded;
+        var size = Math.Abs(rounded);
+        var isAbove = error > 0 == rounded > 0;
+        var neighbor = isAbove ? Math.BitIncrement(size) : Math.BitDecrement(size);
+
+        // The number after the largest one is infinite. The distance to it is the distance to the number before.
+        var distance = double.IsInfinity(neighbor) ? size - Math.BitDecrement(size) : Math.Abs(neighbor - size);
+        return Math.Abs(error) >= distance / 2 * minError ? Math.CopySign(neighbor, rounded) : rounded;
+    }
+
+    /// <summary>
+    /// The exponent of the factor for a result that is too small to calculate its error.
+    /// </summary>
+    private const int ScaleOfSmallResult = 200;
+
+    /// <summary>
+    /// Is the error of a product or a quotient not a normal number?
+    /// </summary>
+    private static bool IsErrorTooSmall(double result)
+    {
+        const double minResult = 1E-290;
+        return Math.Abs(result) < minResult && result != 0;
     }
 }

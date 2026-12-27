@@ -40,6 +40,22 @@ public class RegisterMathTests
     }
 
     [Test]
+    public void Small_result_has_the_same_rounding_as_a_large_one()
+    {
+        // The error of a small result is a subnormal number, so it does not have enough bits.
+        const int exponent = -1020;
+        var random = new Random(1);
+        for (var i = 0; i < 10_000; i++)
+        {
+            var x = 1 + random.NextDouble();
+            var y = 1 + random.NextDouble();
+            Assert.AreEqual(Math.ScaleB(RegisterMath.Multiply(x, y), exponent), RegisterMath.Multiply(Math.ScaleB(x, exponent), y));
+            Assert.AreEqual(Math.ScaleB(RegisterMath.Divide(x, y), exponent), RegisterMath.Divide(Math.ScaleB(x, exponent), y));
+            Assert.AreEqual(Math.ScaleB(RegisterMath.Sqrt(x), exponent / 2), RegisterMath.Sqrt(Math.ScaleB(x, exponent)));
+        }
+    }
+
+    [Test]
     public void Result_without_a_near_middle_is_the_usual_one()
     {
         Assert.AreEqual(0.1 + 0.2, RegisterMath.Add(0.1, 0.2));
