@@ -562,7 +562,7 @@ internal static class Distributions
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
         tails = Math.Truncate(tails);
-        if (x < 0 || degreesOfFreedom < 1 || tails is not (1 or 2))
+        if (x < 0 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom || tails is not (1 or 2))
             return XLError.NumberInvalid;
 
         return GetTwoTailsOfT(x, degreesOfFreedom) / 2 * tails;
@@ -574,7 +574,8 @@ internal static class Distributions
         if (degreesOfFreedom == 0 && !cumulative)
             return XLError.DivisionByZero;
 
-        if (degreesOfFreedom < 1)
+        // Excel has the upper limit only for the probability, not for the density.
+        if (degreesOfFreedom < 1 || (cumulative && degreesOfFreedom > MaxDegreesOfFreedom))
             return XLError.NumberInvalid;
 
         if (cumulative)
@@ -597,7 +598,7 @@ internal static class Distributions
     private static ScalarValue TUpperTail(CalcContext ctx, double x, double degreesOfFreedom)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
-        if (degreesOfFreedom < 1)
+        if (degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
         return GetLowerTailOfT(-x, degreesOfFreedom);
@@ -614,7 +615,7 @@ internal static class Distributions
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
 
         // Excel has a check only for the half of the probability. Above 1, the result is the one for the other tail.
-        if (probability is < 0 or >= 2 || degreesOfFreedom < 1)
+        if (probability is < 0 or >= 2 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
         if (XLMath.ToZeroIfSubnormal(probability / 2) == 0)
@@ -628,10 +629,11 @@ internal static class Distributions
     private static ScalarValue TInv(CalcContext ctx, double probability, double degreesOfFreedom)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
-        if (probability is < 0 or >= 1 || degreesOfFreedom < 1)
+        if (probability is < 0 or >= 1 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
-        if (probability == 0)
+        // Excel uses zero for a product without all digits. The product is an angle or the probability of two tails.
+        if (XLMath.ToZeroIfSubnormal(probability * (degreesOfFreedom == 1 ? Math.PI : 2)) == 0)
             return GetTInvOfZero(degreesOfFreedom);
 
         return probability < 0.5

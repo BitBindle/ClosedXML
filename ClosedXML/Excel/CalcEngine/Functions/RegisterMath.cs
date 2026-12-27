@@ -239,7 +239,10 @@ internal static class RegisterMath
         internal Register Add(double value)
         {
             var sum = High + value;
-            if (sum == 0 || !double.IsFinite(sum))
+            if (sum == 0)
+                return new Register(Low, 0);
+
+            if (!double.IsFinite(sum))
                 return new Register(sum, 0);
 
             var part = sum - High;

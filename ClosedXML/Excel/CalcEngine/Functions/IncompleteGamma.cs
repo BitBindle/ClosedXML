@@ -352,7 +352,7 @@ internal static class IncompleteGamma
         {
             const double minComplement = 0.625;
             if (!isUpper)
-                return XLMath.ToZeroIfSubnormal(-RegisterMath.LogOnePlus(-probability));
+                return XLMath.ToZeroIfSubnormal(-RegisterMath.LogOnePlus(-probability)) + 0.0;
 
             return -(probability > minComplement ? RegisterMath.LogOnePlus(probability - 1) : Math.Log(probability));
         }
