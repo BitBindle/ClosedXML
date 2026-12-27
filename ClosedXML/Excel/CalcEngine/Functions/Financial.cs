@@ -156,7 +156,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static ScalarValue IsPmt(CalcContext ctx, double rate, double period, double numberOfPayments, double presentValue)
         {
-            if (numberOfPayments == 0)
+            if (XLMath.ToZeroIfSubnormal(numberOfPayments) == 0)
                 return XLError.DivisionByZero;
 
             var remaining = RegisterMath.Subtract(period, numberOfPayments);
@@ -256,7 +256,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             if (rate == 0.0)
             {
-                if (pmt == 0.0)
+                if (XLMath.ToZeroIfSubnormal(pmt) == 0)
                     return XLError.DivisionByZero;
 
                 return XLMath.ToZeroIfSubnormal(RegisterMath.Divide(-RegisterMath.Add(futureValue, presentValue), pmt));
@@ -406,8 +406,15 @@ namespace ClosedXML.Excel.CalcEngine
             if (isPositive)
             {
                 (low, high) = (0, start);
-                while (GetPresentValue(high) > target)
+                while (true)
                 {
+                    var value = GetPresentValue(high);
+                    if (!double.IsFinite(value))
+                        return XLError.NumberInvalid;
+
+                    if (!(value > target))
+                        break;
+
                     if (++iteration >= maxIterations)
                         return XLError.NumberInvalid;
 
@@ -416,17 +423,15 @@ namespace ClosedXML.Excel.CalcEngine
             }
             else
             {
-                // For a start of 1 or more, this is the power of a negative number.
+                // A rate of -1 or less has no present value.
+                if (start >= 1)
+                    return XLError.NumberInvalid;
+
                 var startValue = GetPresentValue(-start);
                 if (!double.IsFinite(startValue))
                     return XLError.NumberInvalid;
 
-                if (startValue > target)
-                    (low, high) = (-start, 0);
-                else if (start < 1)
-                    (low, high) = (-1, -start);
-                else
-                    return XLError.NumberInvalid;
+                (low, high) = startValue > target ? (-start, 0d) : (-1d, -start);
             }
 
             for (; iteration < maxIterations; iteration++)
@@ -434,7 +439,7 @@ namespace ClosedXML.Excel.CalcEngine
                 var half = (high - low) / 2;
                 var middle = low + half;
                 var value = GetPresentValue(middle);
-                if (double.IsNaN(value))
+                if (!double.IsFinite(value))
                     return XLError.NumberInvalid;
 
                 // Excel does not check the present value in a positive interval. An interval without a root gives a rate of about 0.

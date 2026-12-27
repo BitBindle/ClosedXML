@@ -1258,8 +1258,9 @@ namespace ClosedXML.Excel.CalcEngine
             if (double.IsInfinity(rounded))
                 return XLError.IncompatibleValue;
 
-            // A negative number that has no other digits than zeros keeps its sign, e.g. ($0.00).
-            if (rounded == 0 && number < 0 && (decimals >= 0 || IsBeforeSmallestPlace(number, decimals)))
+            // A negative number that has no other digits than zeros keeps its sign, e.g. ($0.00). For negative places, ROUND
+            // gives such a number only if the position of the last digit does not fit into 32 bits.
+            if (number < 0 && (rounded == 0 ? decimals >= 0 : decimals < 0 && rounded > -1))
                 rounded = -0d;
 
             // The format of .NET for the language en-US has a minus sign, but Excel has parentheses.
@@ -1271,16 +1272,6 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return LimitLength(ToTextAt15Digits(rounded, 'C', (int)Math.Max(decimals, 0), format));
-        }
-
-        /// <summary>
-        /// Excel adds the places and the exponent of a number in 32 bits. Is the sum too small?
-        /// </summary>
-        private static bool IsBeforeSmallestPlace(double number, double places)
-        {
-            var digits = SignificantDigits.Read(number);
-            return XLMath.ToZeroIfSubnormal(digits.ToDouble()) != 0
-                   && Math.Max(places, -int.MaxValue) + digits.Magnitude + 1 < int.MinValue;
         }
 
         private static ScalarValue EncodeUrl(CalcContext ctx, string text)

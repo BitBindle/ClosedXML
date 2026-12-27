@@ -169,6 +169,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         public void Nper_WithoutRateAndPaymentIsDivisionByZero()
         {
             Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("NPER(0,0,1000)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("NPER(0,EXP(-709),1000)"));
+            Assert.AreEqual(XLError.DivisionByZero, XLWorkbook.EvaluateExpr("ISPMT(0.1,1,EXP(-709),1000)"));
         }
 
         [TestCase("NPV(10%,-10000,3000,4200,6800)", 1188.4434123352216)]
