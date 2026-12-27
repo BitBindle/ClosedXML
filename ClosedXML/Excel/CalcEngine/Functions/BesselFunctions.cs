@@ -289,6 +289,10 @@ internal static class BesselFunctions
     /// </summary>
     private static double GetHigherOrder(CalcContext ctx, Number x, int order, Number previous, Number current, bool isModified)
     {
+        // The function K is 0 for each order if both start values are 0.
+        if (previous.Value == 0 && current.Value == 0)
+            return 0;
+
         var factor = 2 / x;
         for (var k = 1; k < order && double.IsFinite(current.Value); ++k)
         {
