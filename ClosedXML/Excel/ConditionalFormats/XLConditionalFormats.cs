@@ -386,6 +386,11 @@ namespace ClosedXML.Excel
             ChangeFormulas(visitor);
         }
 
+        void IWorkbookListener.OnSheetMoved(MovedSheetVisitor visitor)
+        {
+            ChangeFormulas(visitor);
+        }
+
         void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
         {
             ChangeFormats((format, origin) => format.RenameReferences(rename, _worksheet, origin));
