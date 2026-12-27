@@ -367,6 +367,7 @@ public class DepreciationFunctionTests
         Assert.That((double)ws.Evaluate($"{function}({string.Join(",", cells)})"), Is.EqualTo(expected).Within(2).Ulps);
     }
 
+    [TestCase("DB(1.5E-307,3E-308,5,2,1)", 4.125E-308)] // The depreciation of the first month is too small for a number.
     [TestCase("DB(1,10,1/(2^32-2),0.5,12)", 0.99)] // The exponent is an integer of 32 bits.
     [TestCase("DB(1E-300,1E+10,1,1,12)", 1E-300)] // A ratio that is too large is zero.
     [TestCase("DB(1E-300,1E+10,4.4E+307,0.5,6)", 2.5E-301)]

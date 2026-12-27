@@ -675,7 +675,8 @@ public class SecurityFunctionTests
     [Issue("381")]
     public void Results_have_the_digits_of_Excel(string formula, double expected)
     {
-        Assert.AreEqual(expected, Evaluate(formula));
+        // A different platform can have a different last digit for a power.
+        Assert.That((double)Evaluate(formula), Is.EqualTo(expected).Within(2).Ulps);
     }
 
     // The yield of the last period uses the actual days to the maturity. The price uses the rest of a period with a fixed
@@ -704,7 +705,8 @@ public class SecurityFunctionTests
     [Issue("381")]
     public void Steps_outside_the_numbers_of_a_cell_are_zero(string formula, double expected)
     {
-        Assert.AreEqual(expected, Evaluate(formula));
+        // A different platform can have a different last digit for a power.
+        Assert.That((double)Evaluate(formula), Is.EqualTo(expected).Within(2).Ulps);
     }
 
     [TestCase("ODDFPRICE(380,2557,1,2192,0.05,0.05,100,1,1)")] // A period of the first coupon starts before 1900.

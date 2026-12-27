@@ -24,7 +24,8 @@ internal readonly struct ComplexNumber
     private const double MaxExponent = 709.7;
 
     /// <summary>
-    /// The largest angle for which Excel calculates the sine and the cosine of <c>IMEXP</c> and <c>IMPOWER</c>.
+    /// The largest angle for which Excel calculates the sine and the cosine of <c>IMEXP</c>, <c>IMPOWER</c>, <c>IMSIN</c> and
+    /// <c>IMCOS</c>.
     /// </summary>
     private const double MaxAngle = MathTrig.MaxAngle - 1;
 
@@ -304,13 +305,27 @@ internal readonly struct ComplexNumber
 
     internal ComplexNumber Add(ComplexNumber other, char? suffix)
     {
-        return new ComplexNumber(Real + other.Real, Imaginary + other.Imaginary, suffix);
+        return new ComplexNumber(RegisterMath.Add(Real, other.Real), RegisterMath.Add(Imaginary, other.Imaginary), suffix);
     }
 
+    /// <summary>
+    /// Subtract a complex number. Excel replaces a part of the result that is too large with 0.
+    /// </summary>
     internal ComplexNumber Subtract(ComplexNumber other, char? suffix)
     {
-        return new ComplexNumber(Real - other.Real, Imaginary - other.Imaginary, suffix);
+        return new ComplexNumber(Difference(Real, other.Real), Difference(Imaginary, other.Imaginary), suffix);
+
+        static double Difference(double x, double y)
+        {
+            var difference = RegisterMath.Subtract(x, y);
+            return double.IsFinite(difference) ? difference : 0;
+        }
     }
+
+    /// <summary>
+    /// Are both parts numbers? A result that is too large has a part that is infinite or not a number.
+    /// </summary>
+    internal bool IsFinite => double.IsFinite(Real) && double.IsFinite(Imaginary);
 
     internal ComplexNumber Multiply(ComplexNumber other, char? suffix)
     {
@@ -446,7 +461,7 @@ internal readonly struct ComplexNumber
 
     internal ComplexNumber? Sin()
     {
-        if (!TryGetHyperbolicOfExp(Imaginary, out var sinh, out var cosh))
+        if (Math.Abs(Real) > MaxAngle || !TryGetHyperbolicOfExp(Imaginary, out var sinh, out var cosh))
             return null;
 
         var (sin, cos) = SinCos(Real);
@@ -455,7 +470,7 @@ internal readonly struct ComplexNumber
 
     internal ComplexNumber? Cos()
     {
-        if (!TryGetHyperbolicOfExp(Imaginary, out var sinh, out var cosh))
+        if (Math.Abs(Real) > MaxAngle || !TryGetHyperbolicOfExp(Imaginary, out var sinh, out var cosh))
             return null;
 
         var (sin, cos) = SinCos(Real);

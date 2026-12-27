@@ -278,7 +278,8 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 * The functions of complex numbers. For example, ``IMSQRT(-4)`` is ``1.22514845490862E-16+2i``. A part whose square is too large
   or too small for a number can give ``#NUM!`` or ``0``.
 * The functions of loans, ``RATE``, ``IRR``, the depreciation functions, ``DISC``, ``PRICE``, ``YIELD``, ``ODDFPRICE`` and
-  ``ODDFYIELD``. ``RATE``, ``IRR`` and ``YIELD`` give ``#NUM!`` if the search of Excel does not find a result.
+  ``ODDFYIELD``. ``RATE``, ``IRR``, ``YIELD`` and ``ODDFYIELD`` give an error if the search of Excel does not find a result.
+  The error is ``#NUM!``. ``RATE`` and ``IRR`` can also give ``#DIV/0!``.
 * The Bessel functions, for example ``BESSELJ``. They are approximations with an error of about 1E-8, so ``BESSELJ(0,0)`` is
   ``1.00000000283141``. ``BESSELI`` gives ``#NUM!`` for a number above 709.7.
 * ``SIN``, ``COS``, ``TAN``, ``COT``, ``SEC`` and ``CSC``. Excel for Windows has pi with 64 bits, so the error grows with the
