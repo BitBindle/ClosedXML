@@ -29,9 +29,10 @@ internal sealed class LocalFormatCode
     private const char Minute = 'N';
 
     /// <summary>
-    /// The end of a month in the format of a <see cref="DatePart"/>. The characters after it are not a part of the result.
+    /// The mark before and after the part in the format of a <see cref="DatePart"/>. The other characters are not a part of the
+    /// result.
     /// </summary>
-    internal const char EndOfMonth = '\uF8FF';
+    internal const char PartMark = '\uF8FF';
 
     /// <summary>
     /// The letters of a language and the English letters for them. A lower case letter is also for the upper case letter, if the
@@ -166,7 +167,6 @@ internal sealed class LocalFormatCode
     {
         var (isDate, hasSlash, hasText, hasPlaceholder) = GetKind(section);
         var calendar = string.Empty;
-        var calendarStart = 0;
         var isStart = true;
         var isAfterDigit = false;
         var hasPart = false;
@@ -184,11 +184,11 @@ internal sealed class LocalFormatCode
             hasPart |= isPart;
             if (isStart && token is "b" or "B" && section[i..].Length > length && section[i + length] is '1' or '2')
             {
-                // The code of a calendar, e.g. B2, is also for the parts that have a separate format. Another code can be after a
-                // bracket.
-                calendarStart = calendar.Length == 0 ? _result.Length : calendarStart;
+                // The code of a calendar, e.g. B2, is also for the parts that have a separate format.
                 length++;
-                calendar += section.Slice(i, length).ToString();
+                token = section.Slice(i, length);
+                calendar += token.ToString();
+                _result.Append(token);
                 continue;
             }
 
@@ -270,22 +270,21 @@ internal sealed class LocalFormatCode
                 previousLetter = GetElapsedLetter(token) ?? GetLetter(token[0]);
         }
 
-        // The library refuses the code of a calendar if it knows no part of the date.
-        var hasParts = firstPart < _parts.Count;
-        if (hasLetter || !hasParts)
-            _result.Insert(calendarStart, calendar);
-
-        if (!hasParts)
+        if (firstPart == _parts.Count)
             return true;
 
         // The library rounds a time to the digits of the second, so each part needs the same digits. A time that rounds to midnight
-        // is on the next day. The month does not need the symbol of a currency before the language.
-        var time = fractionDigits == 0 ? "h:mm:ss" : "h:mm:ss." + new string('0', fractionDigits);
+        // is on the next day. For the library, an m after an hour is the minute. A part does not need the symbol of a currency
+        // before the language.
+        var second = fractionDigits == 0 ? "s" : "s." + new string('0', fractionDigits);
+        var monthEnd = hasTime ? "h " + second : string.Empty;
         var languageStart = language.IndexOf('-');
-        var monthStart = languageStart < 0 ? string.Empty : "[$" + language[languageStart..];
-        var monthEnd = hasTime ? $"\"{EndOfMonth}\"{time}" : string.Empty;
+        language = languageStart < 0 ? string.Empty : "[$" + language[languageStart..];
         for (var i = firstPart; i < _parts.Count; ++i)
-            _parts[i] = _parts[i] with { Format = _parts[i].IsMinute ? time : monthStart + calendar + _parts[i].Format + monthEnd };
+        {
+            var (start, end) = _parts[i].IsMinute ? (language + "h", second) : (language + calendar, monthEnd);
+            _parts[i] = _parts[i] with { Format = $"{start}\"{PartMark}\"{_parts[i].Format}\"{PartMark}\"{end}" };
+        }
 
         return true;
     }
@@ -421,10 +420,10 @@ internal sealed class LocalFormatCode
         while (_text.Contains(_placeholder))
             _placeholder++;
 
-        // The format of a minute depends on the parts after it.
+        // The minute has no name. The complete format of a part depends on the parts after it.
         const int maxDigits = 2;
         var isMinute = letter == Minute;
-        _parts.Add(new DatePart(_placeholder, isMinute, isMinute ? Math.Min(length, maxDigits) : length, new string('m', length)));
+        _parts.Add(new DatePart(_placeholder, isMinute, new string('m', isMinute ? Math.Min(length, maxDigits) : length)));
         _result.Append(_placeholder++);
     }
 
@@ -478,12 +477,15 @@ internal sealed class LocalFormatCode
 
     /// <summary>
     /// Is the next text the currency symbol of a culture that writes a space before the symbol, e.g. in <c>0,00 €</c>? In the French
-    /// formats of Excel, this space is a text.
+    /// formats of Excel, this space is a text. The symbol can be in brackets, e.g. in <c>0,00 [$€-40C]</c>.
     /// </summary>
     private bool IsBeforeCurrencySymbol(ReadOnlySpan<char> after)
     {
         const int numberSpaceSymbol = 3;
         var format = _culture.NumberFormat;
+        if (after.StartsWith("[$"))
+            after = after[2..];
+
         return format.CurrencyPositivePattern == numberSpaceSymbol && after.StartsWith(format.CurrencySymbol, StringComparison.Ordinal);
     }
 
@@ -514,9 +516,6 @@ internal sealed class LocalFormatCode
     /// </summary>
     /// <param name="Placeholder">The character in the format at the place of the part.</param>
     /// <param name="IsMinute">Is the part the minute? If not, it is the month.</param>
-    /// <param name="Length">The number of letters.</param>
-    /// <param name="Format">
-    /// The English format that has the part. The minute is after the first colon. The month is before <see cref="EndOfMonth"/>.
-    /// </param>
-    internal sealed record DatePart(char Placeholder, bool IsMinute, int Length, string Format);
+    /// <param name="Format">The English format that has the part between two characters <see cref="PartMark"/>.</param>
+    internal sealed record DatePart(char Placeholder, bool IsMinute, string Format);
 }
