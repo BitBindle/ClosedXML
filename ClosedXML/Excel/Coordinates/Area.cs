@@ -48,6 +48,8 @@ internal readonly struct Area : IEquatable<Area>, IEnumerable<Point>
 
     public int Height => LastPoint.Row - FirstPoint.Row + 1;
 
+    internal long CellCount => (long)Width * Height;
+
     /// <summary>
     /// The left column number of the range. From 1 to <see cref="XLHelper.MaxColumnNumber"/>.
     /// </summary>

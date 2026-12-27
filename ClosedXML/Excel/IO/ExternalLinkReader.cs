@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Xml;
 using ClosedXML.Extensions;
@@ -38,8 +39,14 @@ internal sealed class ExternalLinkReader
     /// <c>null</c>, if the part has no workbook. If the reader can't read the part, the book has the file, but no values. The other
     /// content of the workbook stays usable, but a formula with the reference can't be calculated.
     /// </returns>
-    internal static XLExternalBook? Read(WorkbookPart workbookPart, ExternalReference reference, Func<OpenXmlPart, XmlTreeReader> createReader, IXLGraphicEngine? graphicEngine)
+    /// <param name="workbookPart">The part with the reference.</param>
+    /// <param name="reference">The external reference.</param>
+    /// <param name="createReader">The method that creates the reader of a part.</param>
+    /// <param name="graphicEngine">The graphic engine of the workbook.</param>
+    /// <param name="programLink">The link to data of a different program, if the part has one. Then the result is <c>null</c>.</param>
+    internal static XLExternalBook? Read(WorkbookPart workbookPart, ExternalReference reference, Func<OpenXmlPart, XmlTreeReader> createReader, IXLGraphicEngine? graphicEngine, out XLProgramLink? programLink)
     {
+        programLink = null;
         if (reference.Id?.Value is not { } id || !workbookPart.TryGetPartById(id, out var part) || part is not ExternalWorkbookPart)
             return null;
 
@@ -49,9 +56,11 @@ internal sealed class ExternalLinkReader
             using var reader = createReader(part);
             reader.Open("externalLink", Ns);
 
-            // The link can also be to data of a different program (ddeLink, oleLink).
             if (!reader.TryOpen("externalBook", Ns))
+            {
+                programLink = ReadProgramLink(part);
                 return null;
+            }
 
             var fileId = reader.GetOptionalString("id", OpenXmlConst.RelationshipsNs);
             var file = part.ExternalRelationships.FirstOrDefault(x => x.Id == fileId);
@@ -76,6 +85,17 @@ internal sealed class ExternalLinkReader
 
             return unreadableBook;
         }
+    }
+
+    /// <summary>
+    /// Read the link to data of a different program (ddeLink, oleLink).
+    /// </summary>
+    private static XLProgramLink ReadProgramLink(OpenXmlPart part)
+    {
+        using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
+        using var reader = XmlReader.Create(stream);
+        reader.MoveToContent();
+        return new XLProgramLink(reader.ReadOuterXml(), part.ExternalRelationships.Select(static x => (x.Id, new XLExternalFile(x.Uri, x.RelationshipType))).ToList());
     }
 
     private void ReadBook()

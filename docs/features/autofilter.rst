@@ -147,7 +147,8 @@ sort the cells, or if a different range does not have all sorted cells that the 
 A loaded file can contain an extension list in the autofilter. A save writes it back, until you change a condition
 or remove the autofilter. ClosedXML does not change references in it.
 
-Rows that the filter of a deleted column hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
+If you delete the last column with a condition, the rows of the filter become visible. If a different column still has a
+condition, the rows that the deleted condition hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
 
 Filtering
 =========

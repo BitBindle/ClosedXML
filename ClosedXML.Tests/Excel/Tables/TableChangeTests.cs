@@ -963,10 +963,11 @@ namespace ClosedXML.Tests.Excel
             var ws = table.Worksheet;
             var lastValue = ws.Cell("C2").Value;
 
-            // Cells of only some rows of the table do not move a field.
-            ws.Range("A2:A3").InsertColumnsBefore(1);
+            // Excel refuses a move of the cells of only some rows of the table. The fields stay.
+            Assert.Throws<InvalidOperationException>(() => ws.Range("A2:A3").InsertColumnsBefore(1));
             Assert.AreEqual(new[] { "A", "B", "C" }, Names(table));
-            ws.Range("A2:A3").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+            Assert.Throws<InvalidOperationException>(() => ws.Range("A2:A3").Delete(XLShiftDeletedCells.ShiftCellsLeft));
+            Assert.AreEqual(new[] { "A", "B", "C" }, Names(table));
 
             ws.Column(2).Delete();
             Assert.AreEqual(new[] { "A", "C" }, Names(table));

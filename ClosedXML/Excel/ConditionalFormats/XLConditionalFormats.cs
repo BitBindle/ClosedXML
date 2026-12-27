@@ -28,6 +28,14 @@ namespace ClosedXML.Excel
             XLConditionalFormatType.IsUnique
         };
 
+        /// <summary>
+        /// Can two rules with the same formulas and formats be one rule? A color scale, for example, uses the values of all its cells.
+        /// </summary>
+        private protected static bool CanJoin(XLConditionalFormat format)
+        {
+            return !CFTypesExcludedFromConsolidation.Contains(format.ConditionalFormatType) && format.HasOnlyValidFormulas();
+        }
+
         public XLConditionalFormats(XLWorksheet worksheet)
         {
             _worksheet = worksheet;
@@ -104,13 +112,13 @@ namespace ClosedXML.Excel
         /// Create the conditional formats for a copy of an area. The copies do not belong to the sheet yet, so the
         /// caller can change the target first.
         /// </summary>
-        /// <param name="sourceSheet">The sheet of the copied area.</param>
+        /// <param name="source">The conditional formats of the sheet with the copied area.</param>
         /// <param name="sourceArea">The copied area.</param>
         /// <param name="targetPoint">The first cell of the copy.</param>
-        internal List<XLConditionalFormat> CreateCopies(XLWorksheet sourceSheet, Area sourceArea, Point targetPoint)
+        internal List<XLConditionalFormat> CreateCopies(XLConditionalFormats source, Area sourceArea, Point targetPoint)
         {
             var copies = new List<XLConditionalFormat>();
-            foreach (var original in sourceSheet.ConditionalFormats._conditionalFormats)
+            foreach (var original in source._conditionalFormats)
             {
                 if (original.Areas.TryCopyAreaTo(targetPoint, sourceArea, out var targetAreas))
                     copies.Add(new XLConditionalFormat(_worksheet, original, targetAreas));
@@ -119,19 +127,19 @@ namespace ClosedXML.Excel
             return copies;
         }
 
-        internal void CopyFrom(XLWorksheet sourceSheet, Area sourceArea, Point targetPoint, bool mergeUncoveredInSameSheet = false)
+        internal void CopyFrom(XLConditionalFormats source, Area sourceArea, Point targetPoint, bool mergeUncoveredInSameSheet = false)
         {
             // If source and target sheets are same, do not go over the end
-            var sourceCfCount = sourceSheet.ConditionalFormats._conditionalFormats.Count;
+            var sourceCfCount = source._conditionalFormats.Count;
             for (var i = 0; i < sourceCfCount; ++i)
             {
-                var sourceCf = sourceSheet.ConditionalFormats._conditionalFormats[i];
+                var sourceCf = source._conditionalFormats[i];
                 if (!sourceCf.Areas.TryCopyAreaTo(targetPoint, sourceArea, out var targetAreas))
                     continue;
 
                 // Legacy behavior where a copied single point was merged into CF when not covered.
                 // But only for cell copy API, nor range copy API (even if range is only 1x1).
-                if (mergeUncoveredInSameSheet && _worksheet == sourceSheet)
+                if (mergeUncoveredInSameSheet && this == source)
                 {
                     foreach (var targetArea in targetAreas)
                     {
@@ -187,7 +195,7 @@ namespace ClosedXML.Excel
             var remainingCounts = new List<int>();
             foreach (var format in formats)
             {
-                if (CFTypesExcludedFromConsolidation.Contains(format.ConditionalFormatType) || !format.HasOnlyValidFormulas())
+                if (!CanJoin(format))
                 {
                     ids.Add(null);
                     continue;
@@ -391,7 +399,7 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the formats of the pivot tables of the sheet. Their formulas can also refer to any worksheet.
         /// </summary>
-        private IEnumerable<XLConditionalFormat> GetPivotTableFormats()
+        private protected virtual IEnumerable<XLConditionalFormat> GetPivotTableFormats()
         {
             // Two elements of the pivot tables can use the same format, but a change must apply to a formula only one time.
             return _worksheet.PivotTables

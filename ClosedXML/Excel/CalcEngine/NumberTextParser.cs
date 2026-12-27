@@ -47,7 +47,7 @@ internal static class NumberTextParser
                 isPercent = true;
                 length = percentLength;
             }
-            else if (!hasCurrency && GetCurrencyLength(text, format, atEnd: false) is > 0 and var currencyLength)
+            else if (!hasCurrency && GetCurrencyLength(text, culture, atEnd: false) is > 0 and var currencyLength)
             {
                 hasCurrency = true;
                 length = currencyLength;
@@ -77,7 +77,7 @@ internal static class NumberTextParser
                 isPercent = true;
                 length = percentLength;
             }
-            else if (!hasCurrency && GetCurrencyLength(text, format, atEnd: true) is > 0 and var currencyLength)
+            else if (!hasCurrency && GetCurrencyLength(text, culture, atEnd: true) is > 0 and var currencyLength)
             {
                 hasCurrency = true;
                 length = currencyLength;
@@ -103,7 +103,7 @@ internal static class NumberTextParser
         double number;
         if (text.Contains('/'))
         {
-            if (!FractionParser.TryParse(text, isPercent, out number))
+            if (!FractionParser.TryParse(text, format, isPercent, out number))
                 return false;
 
             result = isNegative || isInParentheses ? -number : number;
@@ -175,17 +175,29 @@ internal static class NumberTextParser
     /// <summary>
     /// Get the length of the symbol of a currency at the start or at the end of the text. Excel accepts the euro in each culture and
     /// at both positions. The symbol of the culture must be at the position where the culture writes it. Japanese has the
-    /// full-width symbol of the yen in .NET, but Excel also accepts the half-width one.
+    /// full-width symbol of the yen in .NET, but Excel also accepts the half-width one. The East Asian languages also have the dollar.
     /// </summary>
-    private static int GetCurrencyLength(ReadOnlySpan<char> text, NumberFormatInfo format, bool atEnd)
+    private static int GetCurrencyLength(ReadOnlySpan<char> text, CultureInfo culture, bool atEnd)
     {
         const char euro = '\u20AC';
         const char yen = '\u00A5';
         const string fullWidthYen = "\uFFE5";
 
+        var format = culture.NumberFormat;
         var symbol = format.CurrencySymbol;
         if (text[atEnd ? ^1 : 0] == euro || (symbol == fullWidthYen && !atEnd && text[0] == yen))
             return 1;
+
+        if (!atEnd && LocalNumberText.IsEastAsian(culture))
+        {
+            const string americanDollar = "US$";
+            const string taiwaneseDollar = "NT$";
+            if (text.StartsWith('$'))
+                return 1;
+
+            if (text.StartsWith(americanDollar) || (text.StartsWith(taiwaneseDollar) && culture.Name.EndsWith("TW", StringComparison.Ordinal)))
+                return americanDollar.Length;
+        }
 
         // The patterns 1 and 3 are "n$" and "n $".
         if (format.CurrencyPositivePattern is 1 or 3 != atEnd || symbol.Length == 0)

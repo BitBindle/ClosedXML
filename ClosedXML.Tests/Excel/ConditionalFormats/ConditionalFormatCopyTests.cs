@@ -38,6 +38,29 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
             Assert.AreEqual("A1:A1 B2:B2", ws.ConditionalFormats.First().Ranges.ToSpaceList());
         }
 
+        /// <summary>
+        /// Excel 16 gives the result of the first case.
+        /// </summary>
+        [TestCase("A1>5", "C1", "B1048576>5")]
+        [TestCase("=A1>5", "A2", "XFD1>5")]
+        [TestCase("SUM(A1:B2)>5", "C1", "SUM(B1048576:C1)>5")]
+        [TestCase("SUM($A1:A$1,A:A,1:1)>5", "A1", "SUM($A1048576:XFD$1,XFD:XFD,1048576:1048576)>5")]
+        [TestCase("SUM(Other!A1,'Sheet:Other'!A1,!A1,[1]Other!A1,'[1]Other:Last'!A1,Name)>5", "C1", "SUM(Other!B1048576,Sheet:Other!B1048576,!B1048576,[1]Other!B1048576,[1]Other:Last!B1048576,Name)>5")]
+        [Issue("221")]
+        public void Reference_of_a_copy_continues_at_the_other_side_of_the_sheet(string formula, string target, string expectedFormula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet("Sheet");
+            ws.Range("B2:B5").AddConditionalFormat().WhenIsTrue(formula).Fill.SetBackgroundColor(XLColor.Red);
+            ws.Range("B2:B5").CreateDataValidation().Custom(formula);
+
+            ws.Range("B2:B2").CopyTo(ws.Cell(target));
+
+            var format = ws.ConditionalFormats.Single(x => x.Ranges.Single().Contains(target));
+            Assert.AreEqual(expectedFormula, format.Values.Single().Value.Value);
+            Assert.AreEqual(formula.StartsWith("=") ? "=" + expectedFormula : expectedFormula, ws.Cell(target).GetDataValidation().Value);
+        }
+
         [Test]
         public void CopyConditionalFormatSameRange()
         {
