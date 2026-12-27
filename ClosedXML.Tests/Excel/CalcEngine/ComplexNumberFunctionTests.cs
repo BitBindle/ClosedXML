@@ -110,10 +110,10 @@ public class ComplexNumberFunctionTests
     [TestCase("IMDIV(0,\"5+i\")", "0")]
     [TestCase("IMDIV(\"4+2i\",2)", "2+i")]
     [TestCase("IMDIV(\"1E-307i\",\"1E-307\")", "i")]
-    [TestCase("IMSQRT(-4)", "1.22464679914735E-16+2i")]
+    [TestCase("IMSQRT(-4)", "1.22514845490862E-16+2i")] // Excel for Mac has 1.22464679914735E-16
     [TestCase("IMSQRT(\"-4i\")", "1.4142135623731-1.41421356237309i")]
     [TestCase("IMSQRT(0)", "0")]
-    [TestCase("IMPOWER(\"i\",2)", "-1+1.22464679914735E-16i")]
+    [TestCase("IMPOWER(\"i\",2)", "-1+1.22514845490862E-16i")]
     [TestCase("IMPOWER(\"0\",2)", "0")]
     [TestCase("IMPOWER(\"4\",0.5)", "2")]
     [TestCase("IMPOWER(\"3+4i\",0)", "1")]
@@ -417,7 +417,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMSQRT(\"1.3e154+1.3e154i\")", "0")] // Only the sum of the squares is too large
     [TestCase("IMSQRT(\"1e-300-1e9i\")", "31622.7766016838")]
     [TestCase("IMSQRT(\"-1e-300+1e108i\")", "1E+54")]
-    [TestCase("IMSQRT(\"-1\")", "6.12323399573677E-17+i")]
+    [TestCase("IMSQRT(\"-1\")", "6.1257422745431E-17+i")]
     [TestCase("IMLN(\"1E+200+1E+200i\")", XLError.NumberInvalid)]
     [TestCase("IMLN(\"1e-160+1e-160i\")", XLError.NumberInvalid)]
     [TestCase("IMLN(\"1E+300i\")", "690.775527898214+1.5707963267949i")]

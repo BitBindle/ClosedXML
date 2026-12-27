@@ -363,7 +363,7 @@ internal readonly struct ComplexNumber
             return With(0, 0);
 
         var modulus = RegisterMath.Sqrt(RegisterMath.Sqrt(sum));
-        var (sin, cos) = Math.SinCos(Quotient(Argument ?? 0, 2));
+        var (sin, cos) = CircularMath.SinCos(Quotient(Argument ?? 0, 2));
         return With(Product(modulus, cos), Product(modulus, sin));
     }
 
@@ -434,7 +434,7 @@ internal readonly struct ComplexNumber
     /// </summary>
     private static (double Sin, double Cos) SinCosOfLimitedAngle(double angle)
     {
-        return Math.Abs(angle) > MaxAngle ? (double.MaxValue, double.MaxValue) : Math.SinCos(angle);
+        return Math.Abs(angle) > MaxAngle ? (double.MaxValue, double.MaxValue) : CircularMath.SinCos(angle);
     }
 
     #endregion
@@ -642,10 +642,10 @@ internal readonly struct ComplexNumber
 
     private static (double Sin, double Cos) SinCos(double angle)
     {
-        return Math.Abs(angle) < MathTrig.MaxAngle ? Math.SinCos(angle) : (double.NaN, double.NaN);
+        return Math.Abs(angle) < MathTrig.MaxAngle ? CircularMath.SinCos(angle) : (double.NaN, double.NaN);
     }
 
-    private static double Tan(double angle) => Math.Abs(angle) < MathTrig.MaxAngle ? Math.Tan(angle) : double.NaN;
+    private static double Tan(double angle) => Math.Abs(angle) < MathTrig.MaxAngle ? CircularMath.Tan(angle) : double.NaN;
 
     /// <summary>
     /// The hyperbolic functions for <c>IMSIN</c> and <c>IMCOS</c>. A small number has no series, so it loses digits.

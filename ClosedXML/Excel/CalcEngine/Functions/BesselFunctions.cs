@@ -3,10 +3,12 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// The Bessel functions of a whole order. A result that is too large for a <see cref="double"/> is infinite.
+/// The Bessel functions of a whole order. Without a result, the functions return a number that is not finite.
 /// </summary>
 /// <remarks>
-/// The numbers of the formulas are from Abramowitz and Stegun, Handbook of Mathematical Functions.
+/// The functions have the approximations of Excel, so a result has an error of about 1E-8. The polynomials for the functions I
+/// and K are 9.8.1 to 9.8.8 from Abramowitz and Stegun, Handbook of Mathematical Functions. See <c>THIRD-PARTY-NOTICES.md</c>
+/// for the source of the steps.
 /// </remarks>
 internal static class BesselFunctions
 {
@@ -15,32 +17,39 @@ internal static class BesselFunctions
     /// </summary>
     internal const int MaxOrder = 10_000_000;
 
-    private const double EulerGamma = 0.57721566490153286061;
-
     /// <summary>
-    /// The asymptotic expansions have the precision of a <see cref="double"/> from this argument.
+    /// The approximations for a large number have the angle <c>x-phase</c>. The constant is pi/4.
     /// </summary>
-    private const double AsymptoticLimit = 25;
+    private const double PhaseOfOrder0 = 0.785398164;
 
     /// <summary>
-    /// A result has no digits if its natural logarithm is less than this number.
+    /// The phase of the order 1, 3*pi/4.
     /// </summary>
-    private const double UnderflowLogarithm = -760;
+    private const double PhaseOfOrder1 = 2.356194491;
 
     /// <summary>
-    /// A result is too large if its natural logarithm is more than this number.
+    /// The factor 2/pi.
     /// </summary>
-    private const double OverflowLogarithm = 711;
+    private const double TwoOverPi = 0.636619772;
 
     /// <summary>
-    /// Is the argument of <see cref="J"/> or <see cref="Y"/> too large for Excel? The function for a large argument is the cosine or
-    /// the sine of a phase, and the phase has a limit. A larger order starts with the results of the orders 0 and 1.
+    /// The functions J and Y have a rational approximation below this number.
+    /// </summary>
+    private const double MinLarge = 8;
+
+    /// <summary>
+    /// The functions I have a power series below this number.
+    /// </summary>
+    private const double MinLargeModified = 3.75;
+
+    /// <summary>
+    /// Is the argument of <see cref="J"/> or <see cref="Y"/> too large for Excel? The angle has a limit. A larger order starts
+    /// with the results of the orders 0 and 1.
     /// </summary>
     internal static bool IsTooLarge(double x, double order)
     {
-        const double maxPhase = (1 << 27) - 1;
-        var phase = Math.Abs(x) - (order == 1 ? 3 * Math.PI / 4 : Math.PI / 4);
-        return phase >= maxPhase;
+        const double maxAngle = (1 << 27) - 1;
+        return RegisterMath.Subtract(Math.Abs(x), order == 1 ? PhaseOfOrder1 : PhaseOfOrder0) > maxAngle;
     }
 
     /// <summary>
@@ -48,7 +57,16 @@ internal static class BesselFunctions
     /// </summary>
     internal static double J(CalcContext ctx, double x, int order)
     {
-        return ReflectOddOrder(JOfPositive(ctx, Math.Abs(x), order), x, order);
+        var size = Math.Abs(x);
+        return ReflectOddOrder(order switch
+        {
+            0 => J0(size),
+            1 => J1(size),
+            _ when x == 0 => 0,
+            _ when double.IsSubnormal(x) => double.NaN,
+            _ when size > order => GetHigherOrder(ctx, size, order, J0(size), J1(size), isModified: false),
+            _ => GetJOfLargeOrder(ctx, size, order)
+        }, x, order);
     }
 
     /// <summary>
@@ -56,7 +74,19 @@ internal static class BesselFunctions
     /// </summary>
     internal static double I(CalcContext ctx, double x, int order)
     {
-        return ReflectOddOrder(IOfPositive(ctx, Math.Abs(x), order), x, order);
+        // This is the limit of Excel. The function EXP accepts a larger number.
+        const double maxSize = 709.7;
+        var size = Math.Abs(x);
+        if (size > maxSize)
+            return double.NaN;
+
+        return ReflectOddOrder(order switch
+        {
+            0 => I0(size),
+            1 => I1(size),
+            _ when x == 0 => 0,
+            _ => GetIOfHigherOrder(ctx, size, order)
+        }, x, order);
     }
 
     /// <summary>
@@ -64,23 +94,14 @@ internal static class BesselFunctions
     /// </summary>
     internal static double Y(CalcContext ctx, double x, int order)
     {
-        // 9.2.6 has enough precision only for an order that is small in comparison with x.
-        if (IsAsymptotic(x, order))
-            return AsymptoticJY(x, order).Y;
-
-        var (previous, current) = x < AsymptoticLimit
-            ? SmallY(ctx, x)
-            : (AsymptoticJY(x, 0).Y, AsymptoticJY(x, 1).Y);
-        if (order == 0)
-            return previous;
-
-        for (var k = 1; k < order && double.IsFinite(current); ++k)
+        Number result = order switch
         {
-            ctx.ThrowIfCancelled();
-            (previous, current) = (current, 2 * k / x * current - previous);
-        }
-
-        return current;
+            0 => Y0(x),
+            1 => Y1(x),
+            _ when double.IsSubnormal(x) => double.NaN,
+            _ => GetHigherOrder(ctx, x, order, Y0(x), Y1(x), isModified: false)
+        };
+        return result.Value;
     }
 
     /// <summary>
@@ -88,355 +109,299 @@ internal static class BesselFunctions
     /// </summary>
     internal static double K(CalcContext ctx, double x, int order)
     {
-        var length = double.Hypot(order, x);
-        var logarithm = -GetModifiedExponent(x, order, length) - Math.Log(2 * length / Math.PI) / 2;
-        if (logarithm < UnderflowLogarithm)
-            return 0;
-        if (logarithm > OverflowLogarithm)
-            return double.PositiveInfinity;
+        if (double.IsSubnormal(x))
+            return double.NaN;
 
-        // The values of the recurrence do not have the factor exp(-x).
-        var (previous, current) = ScaledK(x);
-        if (order == 0)
-            return previous * Math.Exp(-x);
-
-        var exponent = 0;
-        for (var k = 1; k < order; ++k)
+        Number result = order switch
         {
-            ctx.ThrowIfCancelled();
-            (previous, current) = (current, 2 * k / x * current + previous);
-            if (current > LargeNumber)
-            {
-                previous *= SmallNumber;
-                current *= SmallNumber;
-                exponent += ScaleExponent;
-            }
-        }
-
-        // exp(-x) can be too small, although the result is not. The first part of the logarithm of 2 has zeros at the end,
-        // so its product is exact.
-        const double ln2High = 6.93147180369123816490e-01;
-        const double ln2Low = 1.90821492927058770002e-10;
-        var power = (int)Math.Round(x / (ln2High + ln2Low));
-        return Math.ScaleB(current * Math.Exp(-(x - power * ln2High - power * ln2Low)), exponent - power);
+            0 => K0(x),
+            1 => K1(x),
+            _ => GetHigherOrder(ctx, x, order, K0(x), K1(x), isModified: true)
+        };
+        return result.Value;
     }
 
-    #region Scaled numbers
+    private static double ReflectOddOrder(Number value, double x, int order)
+    {
+        return x < 0 && order % 2 != 0 ? -value.Value : value.Value;
+    }
 
-    // A value of a recurrence or a series can be out of the range of a double, although the result is not. The values then get
-    // a factor that is a power of 2.
-    private const int ScaleExponent = 500;
-    private static readonly double LargeNumber = Math.ScaleB(1, ScaleExponent);
-    private static readonly double SmallNumber = Math.ScaleB(1, -ScaleExponent);
+    #region Order 0 and 1
+
+    private static Number J0(Number x)
+    {
+        return x.Value < MinLarge
+            ? GetRational(x * x,
+                [57568490574, -13362590354, 651619640.7, -11214424.18, 77392.33017, -184.9052456],
+                [57568490411, 1029532985, 9494680.718, 59272.64853, 267.8532712, 1])
+            : GetWave(x, PhaseOfOrder0,
+                // Two digits of the second number are exchanged. The correct number is -0.1098628627E-2.
+                [1, -0.1098628267E-2, 0.2734510407E-4, -0.2073370639E-5, 0.2093887211E-6],
+                [-0.1562499995E-1, 0.1430488765E-3, -0.6911147651E-5, 0.7621095161E-6, -0.934935152E-7],
+                isSecondKind: false);
+    }
+
+    private static Number J1(Number x)
+    {
+        return x.Value < MinLarge
+            ? GetRational(x * x,
+                [72362614232, -7895059235, 242396853.1, -2972611.439, 15704.48260, -30.16036606],
+                [144725228442, 2300535178, 18583304.74, 99447.43394, 376.9991397, 1],
+                x.Value)
+            : GetWave(x, PhaseOfOrder1,
+                // The third number is there two times. The correct polynomial has it only one time.
+                [1, 0.183105E-2, -0.3516396496E-4, -0.3516396496E-4, 0.2457520174E-5, -0.240337019E-6],
+                PhaseCorrectionOfOrder1,
+                isSecondKind: false);
+    }
+
+    private static Number Y0(double x)
+    {
+        if (x >= MinLarge)
+        {
+            return GetWave(x, PhaseOfOrder0,
+                [1, -0.1098628627E-2, 0.2734510407E-4, -0.2073370639E-5, 0.2093887211E-6],
+                [-0.1562499995E-1, 0.1430488765E-3, -0.6911147651E-5, 0.7621095161E-6, -0.934945152E-7],
+                isSecondKind: true);
+        }
+
+        Number number = x;
+        var rational = GetRational(number * number,
+            [-2957821389, 7062834065, -512359803.6, 10879881.29, -86327.92757, 228.4622733],
+            [40076544269, 745249964.8, 7189466.438, 47447.26470, 226.1030244, 1]);
+
+        // The logarithm exists for each positive number, also for a subnormal one.
+        return rational + TwoOverPi * (J0(x) * Math.Log(x));
+    }
+
+    private static Number Y1(double x)
+    {
+        // Excel multiplies by the number, and the product of a subnormal number is 0.
+        if (double.IsSubnormal(x))
+            return 0;
+
+        if (x >= MinLarge)
+        {
+            return GetWave(x, PhaseOfOrder1,
+                [1, 0.183105E-2, -0.3516396496E-4, 0.2457520174E-5, -0.240337019E-6],
+                PhaseCorrectionOfOrder1,
+                isSecondKind: true);
+        }
+
+        Number number = x;
+        var rational = GetRational(number * number,
+            [-0.4900604943E+13, 0.1275274390E+13, -0.5153438139E+11, 0.7349264551E+9, -0.4237922726E+7, 0.8511937935E+4],
+            [0.2499580570E+14, 0.4244419664E+12, 0.3733650367E+10, 0.2245904002E+8, 0.1020426050E+6, 0.3549632885E+3, 1],
+            x);
+        return rational + TwoOverPi * (J1(x) * Math.Log(x) - 1 / number);
+    }
+
+    private static Number I0(Number x)
+    {
+        if (x.Value < MinLargeModified)
+        {
+            var ratio = x / MinLargeModified;
+            return GetPolynomial(ratio * ratio, [1, 3.5156229, 3.0899424, 1.2067492, 0.2659732, 0.0360768, 0.0045813]);
+        }
+
+        return GetLargeFactor(x) * GetPolynomial(MinLargeModified / x,
+            [0.39894228, 0.01328592, 0.00225319, -0.00157565, 0.00916281, -0.02057706, 0.02635537, -0.01647633, 0.00392377]);
+    }
+
+    private static Number I1(Number x)
+    {
+        if (x.Value < MinLargeModified)
+        {
+            var ratio = x / MinLargeModified;
+            return x * GetPolynomial(ratio * ratio, [0.5, 0.87890594, 0.51498869, 0.15084934, 0.02658733, 0.00301532, 0.00032411]);
+        }
+
+        return GetLargeFactor(x) * GetPolynomial(MinLargeModified / x,
+            [0.39894228, -0.03988024, -0.00362018, 0.00163801, -0.01031555, 0.02282967, -0.02895312, 0.01787654, -0.00420059]);
+    }
+
+    private static Number K0(Number x)
+    {
+        if (x.Value > 2)
+        {
+            return RegisterMath.Exp(-x.Value) / (Number)RegisterMath.Sqrt(x.Value) * GetPolynomial(2 / x,
+                [1.25331414, -0.07832358, 0.02189568, -0.01062446, 0.00587872, -0.00251540, 0.00053208]);
+        }
+
+        Number logarithm = Math.Log((x / 2).Value);
+        return GetPolynomial(x * x / 4, [-0.57721566, 0.42278420, 0.23069756, 0.03488590, 0.00262698, 0.00010750, 0.00000740]) -
+               logarithm * I0(x);
+    }
+
+    private static Number K1(Number x)
+    {
+        if (x.Value > 2)
+        {
+            return RegisterMath.Exp(-x.Value) / (Number)RegisterMath.Sqrt(x.Value) * GetPolynomial(2 / x,
+                [1.25331414, 0.23498619, -0.03655620, 0.01504268, -0.00780353, 0.00325614, -0.00068245]);
+        }
+
+        Number logarithm = Math.Log((x / 2).Value);
+        return logarithm * I1(x) +
+               1 / x * GetPolynomial(x * x / 4, [1, 0.15443144, -0.67278579, -0.18156897, -0.01919402, -0.00110404, -0.00004686]);
+    }
+
+    private static ReadOnlySpan<double> PhaseCorrectionOfOrder1 =>
+        [0.04687499995, -0.2002690873E-3, 0.8449199096E-5, -0.88228987E-6, 0.105787412E-6];
+
+    /// <summary>
+    /// The factor <c>exp(x)/sqrt(x)</c> of the functions I for a large number.
+    /// </summary>
+    private static Number GetLargeFactor(Number x) => RegisterMath.Exp(x.Value) / (Number)RegisterMath.Sqrt(x.Value);
+
+    private static Number GetRational(Number square, ReadOnlySpan<double> numerator, ReadOnlySpan<double> denominator, double factor = 1)
+    {
+        return factor * GetPolynomial(square, numerator) / GetPolynomial(square, denominator);
+    }
+
+    /// <summary>
+    /// The functions J and Y for a large number. They are waves with an amplitude that gets smaller.
+    /// </summary>
+    private static Number GetWave(Number x, double phase, ReadOnlySpan<double> amplitude, ReadOnlySpan<double> correction, bool isSecondKind)
+    {
+        var (sin, cos) = CircularMath.SinCos((x - phase).Value);
+        var ratio = MinLarge / x;
+        var square = ratio * ratio;
+        var (first, second) = isSecondKind ? (sin, cos) : (cos, sin);
+        var leading = first * GetPolynomial(square, amplitude);
+
+        // The order of the factors is different for the function J of the order 0. It can change the last digit.
+        var factor = GetPolynomial(square, correction);
+        var trailing = !isSecondKind && phase == PhaseOfOrder0
+            ? ratio * second * factor
+            : second * factor * ratio;
+        return RegisterMath.Sqrt((TwoOverPi / x).Value) * (isSecondKind ? leading + trailing : leading - trailing);
+    }
+
+    private static Number GetPolynomial(Number x, ReadOnlySpan<double> coefficients) => RegisterMath.GetPolynomial(coefficients, x.Value);
 
     #endregion
 
-    private static double ReflectOddOrder(double value, double x, int order)
+    #region Higher orders
+
+    /// <summary>
+    /// The recurrence 9.1.27 or 9.6.26 from the orders 0 and 1.
+    /// </summary>
+    private static double GetHigherOrder(CalcContext ctx, Number x, int order, Number previous, Number current, bool isModified)
     {
-        return x < 0 && order % 2 != 0 ? -value : value;
-    }
-
-    private static double JOfPositive(CalcContext ctx, double x, int order)
-    {
-        if (x == 0)
-            return order == 0 ? 1 : 0;
-
-        if (order > x && GetOscillatingExponent(x, order) < UnderflowLogarithm)
-            return 0;
-
-        // The terms of the series only get smaller, so the sum does not lose digits.
-        if (x * x / 4 <= order + 1d)
-            return PowerSeries(ctx, x, order, -1);
-
-        if (x < AsymptoticLimit)
-            return SmallJ(ctx, x, order);
-
-        if (IsAsymptotic(x, order))
-            return AsymptoticJY(x, order).J;
-
-        var (zeroOrder, firstOrder) = (AsymptoticJY(x, 0).J, AsymptoticJY(x, 1).J);
-        if (order > x)
-            return DownwardJ(ctx, x, order, zeroOrder, firstOrder);
-
-        // 9.1.27. The upward recurrence is stable while the order is less than x.
-        var (previous, current) = (zeroOrder, firstOrder);
-        for (var k = 1; k < order; ++k)
+        var factor = 2 / x;
+        for (var k = 1; k < order && double.IsFinite(current.Value); ++k)
         {
             ctx.ThrowIfCancelled();
-            (previous, current) = (current, 2 * k / x * current - previous);
+            var step = k * factor * current;
+            (previous, current) = (current, isModified ? previous + step : step - previous);
         }
 
-        return order == 0 ? previous : current;
+        return current.Value;
     }
 
-    private static double IOfPositive(CalcContext ctx, double x, int order)
-    {
-        if (x == 0)
-            return order == 0 ? 1 : 0;
-
-        var length = double.Hypot(order, x);
-        // The product 2 * PI * length can be infinite.
-        var logarithm = GetModifiedExponent(x, order, length) - (Math.Log(2 * Math.PI) + Math.Log(length)) / 2;
-        if (logarithm > OverflowLogarithm)
-            return double.PositiveInfinity;
-
-        // The approximation of the logarithm is good only for a large order or a large x. A result near 1 has neither.
-        return logarithm < UnderflowLogarithm ? 0 : PowerSeries(ctx, x, order, 1);
-    }
+    // The recurrence is not stable upward if the order is more than the number. Downward, a start with any numbers gives a
+    // multiple of the function after some steps.
+    private const double LargeNumber = 1E+10;
+    private const double SmallNumber = 1E-10;
 
     /// <summary>
-    /// The logarithm of the main factor of the modified function I, from 9.7.7. The function K has the reciprocal of the factor.
+    /// The function J of an order that is not less than the number.
     /// </summary>
-    private static double GetModifiedExponent(double x, int order, double length)
+    private static double GetJOfLargeOrder(CalcContext ctx, Number x, int order)
     {
-        return order == 0 ? x : length + order * Math.Log(x / (order + length));
-    }
-
-    /// <summary>
-    /// The logarithm of the main factor of the function J for an order that is more than x, from 9.3.7.
-    /// </summary>
-    private static double GetOscillatingExponent(double x, int order)
-    {
-        var length = Math.Sqrt((order - x) * (order + x));
-
-        // The quotient (order + length) / x can be infinite.
-        return length - order * (Math.Log(order + length) - Math.Log(x));
-    }
-
-    private static bool IsAsymptotic(double x, int order)
-    {
-        return x >= AsymptoticLimit && x >= (double)order * order / 2;
-    }
-
-    /// <summary>
-    /// The power series 9.1.10 and 9.6.10.
-    /// </summary>
-    /// <param name="ctx">Calculation context.</param>
-    /// <param name="x">The argument, a positive number.</param>
-    /// <param name="order">The order.</param>
-    /// <param name="sign">-1 for the function J, 1 for the function I.</param>
-    private static double PowerSeries(CalcContext ctx, double x, int order, int sign)
-    {
-        // The first term (x/2)^order/order!
-        var factor = 1d;
-        var exponent = 0;
-        for (var k = 1; k <= order; ++k)
+        var start = 2 * (int)((order + Math.Floor(Math.Sqrt(40d * order))) / 2);
+        var factor = 2 / x;
+        Number next = 0;
+        Number current = 1;
+        Number result = 0;
+        Number sum = 0;
+        for (var k = start; k > 0; --k)
         {
             ctx.ThrowIfCancelled();
-            factor *= x / 2 / k;
-            if (factor > LargeNumber)
+            (next, current) = (current, k * factor * current - next);
+            if (double.IsNaN(current.Value))
+                return double.NaN;
+
+            if (Math.Abs(current.Value) > LargeNumber)
             {
-                factor *= SmallNumber;
-                exponent += ScaleExponent;
-            }
-            else if (factor < SmallNumber)
-            {
-                factor *= LargeNumber;
-                exponent -= ScaleExponent;
-            }
-        }
-
-        var square = x / 2 * (x / 2);
-        var sum = 1d;
-        var term = 1d;
-        for (var k = 1; Math.Abs(term) > sum * 1e-17; ++k)
-        {
-            ctx.ThrowIfCancelled();
-            term *= sign * square / (k * ((double)order + k));
-            sum += term;
-            if (sum > LargeNumber)
-            {
-                sum *= SmallNumber;
-                term *= SmallNumber;
-                exponent += ScaleExponent;
-            }
-        }
-
-        return Math.ScaleB(factor * sum, exponent);
-    }
-
-    /// <summary>
-    /// The functions J and Y for a large x, from 9.2.5 to 9.2.10.
-    /// </summary>
-    private static (double J, double Y) AsymptoticJY(double x, int order)
-    {
-        var square = 4d * order * order;
-        var p = 1d;
-        var q = 0d;
-        var term = 1d;
-        for (var k = 1; Math.Abs(term) > 1e-17; ++k)
-        {
-            var odd = 2d * k - 1;
-            term *= (square - odd * odd) / (k * 8 * x);
-            switch (k % 4)
-            {
-                case 1:
-                    q += term;
-                    break;
-                case 2:
-                    p -= term;
-                    break;
-                case 3:
-                    q -= term;
-                    break;
-                default:
-                    p += term;
-                    break;
-            }
-        }
-
-        // The angle x - pi/4 - order*pi/2. A subtraction from x loses the digits of the angle.
-        var (sin, cos) = Math.SinCos(x);
-        (sin, cos) = ((sin - cos) / Math.Sqrt(2), (sin + cos) / Math.Sqrt(2));
-        (sin, cos) = (order % 4) switch
-        {
-            0 => (sin, cos),
-            1 => (-cos, sin),
-            2 => (-sin, -cos),
-            _ => (cos, -sin),
-        };
-
-        var amplitude = Math.Sqrt(2 / Math.PI / x);
-        return (amplitude * (p * cos - q * sin), amplitude * (p * sin + q * cos));
-    }
-
-    /// <summary>
-    /// The function J for a large x and an order that is more than x.
-    /// </summary>
-    private static double DownwardJ(CalcContext ctx, double x, int order, double zeroOrder, double firstOrder)
-    {
-        // The recurrence is stable in this direction. A start with any numbers gives a multiple of J after some steps.
-        var next = 0d;
-        var current = 1d;
-        var exponent = 0;
-        var (result, resultExponent) = (0d, 0);
-        for (var k = order + 20 + (int)(10 * Math.Cbrt(order)); k > 0; --k)
-        {
-            ctx.ThrowIfCancelled();
-            if (k == order)
-                (result, resultExponent) = (current, exponent);
-
-            (next, current) = (current, 2 * k / x * current - next);
-            if (Math.Abs(current) > LargeNumber)
-            {
-                next *= SmallNumber;
                 current *= SmallNumber;
-                exponent += ScaleExponent;
+                next *= SmallNumber;
+                result *= SmallNumber;
+                sum *= SmallNumber;
+                if (k < order && result.Value == 0 && IsBounded(factor, start))
+                    return 0;
             }
+
+            // 9.1.46: J0 + 2*(J2 + J4 + ...) = 1
+            if (k % 2 != 0)
+                sum += current;
+
+            if (k == order)
+                result = next;
         }
 
-        // One of the two numbers can be near 0.
-        var multiple = Math.Abs(zeroOrder) > Math.Abs(firstOrder) ? zeroOrder / current : firstOrder / next;
-        return Math.ScaleB(result * multiple, resultExponent - exponent);
+        return (result / (2 * sum - current)).Value;
     }
 
-    private static double SmallJ(CalcContext ctx, double x, int order)
+    private static double GetIOfHigherOrder(CalcContext ctx, Number x, int order)
     {
-        var values = GetSmallJ(ctx, x, stackalloc double[SmallJCount]);
-        return values[order];
-    }
+        // The steps for a subnormal number are too large.
+        if (x.Value == 0)
+            return double.NaN;
 
-    /// <summary>
-    /// The number of orders of <see cref="GetSmallJ"/>. The largest order for the function is 155.
-    /// </summary>
-    private const int SmallJCount = 200;
-
-    /// <summary>
-    /// The functions J of all orders for a number that is less than <see cref="AsymptoticLimit"/>.
-    /// </summary>
-    private static ReadOnlySpan<double> GetSmallJ(CalcContext ctx, double x, Span<double> values)
-    {
-        ctx.ThrowIfCancelled();
-        values[^1] = 0;
-        values[^2] = SmallNumber;
-        for (var k = values.Length - 2; k > 0; --k)
+        var start = 2 * (order + (int)Math.Sqrt(40d * order));
+        var factor = 2 / x;
+        Number next = 0;
+        Number current = 1;
+        Number result = 0;
+        for (var k = start; k > 0; --k)
         {
-            values[k - 1] = 2 * k / x * values[k] - values[k + 1];
-            if (Math.Abs(values[k - 1]) > LargeNumber)
+            ctx.ThrowIfCancelled();
+            (next, current) = (current, next + k * factor * current);
+            if (!double.IsFinite(current.Value))
+                return double.NaN;
+
+            if (current.Value > LargeNumber)
             {
-                foreach (ref var value in values[(k - 1)..])
-                    value *= SmallNumber;
+                current *= SmallNumber;
+                next *= SmallNumber;
+                result *= SmallNumber;
+                if (k < order && result.Value == 0 && IsBounded(factor, start))
+                    return 0;
             }
+
+            if (k == order)
+                result = next;
         }
 
-        // 9.1.46: J0 + 2*(J2 + J4 + ...) = 1
-        var sum = 0d;
-        for (var k = values.Length - 2; k > 0; k -= 2)
-            sum += 2 * values[k];
-
-        sum += values[0];
-        foreach (ref var value in values)
-            value /= sum;
-
-        return values;
+        return (result * (I0(x) / current)).Value;
     }
 
     /// <summary>
-    /// The functions Y of the orders 0 and 1 for a number that is less than <see cref="AsymptoticLimit"/>.
+    /// Are all numbers of a downward recurrence finite? A result that is 0 then stays 0, so the other steps are not necessary.
     /// </summary>
-    private static (double Zero, double First) SmallY(CalcContext ctx, double x)
-    {
-        // The half of the smallest number is 0.
-        var logarithm = Math.Log(x) - Math.Log(2) + EulerGamma;
-        if (x < 1e-8)
-            return (2 / Math.PI * logarithm, -2 / Math.PI / x);
+    private static bool IsBounded(Number factor, int start) => (start * factor).Value < LargeNumber;
 
-        // 9.1.88 and 9.1.89
-        var j = GetSmallJ(ctx, x, stackalloc double[SmallJCount]);
-        var zeroSum = 0d;
-        var firstSum = 0d;
-        for (var k = SmallJCount / 2 - 1; k > 0; --k)
-        {
-            var sign = k % 2 == 0 ? 1 : -1;
-            zeroSum += sign * j[2 * k] / k;
-            firstSum += sign * (2 * k + 1) * j[2 * k + 1] / (k * (k + 1));
-        }
-
-        return (2 / Math.PI * (logarithm * j[0] - 2 * zeroSum),
-                2 / Math.PI * ((logarithm - 1) * j[1] - j[0] / x - firstSum));
-    }
+    #endregion
 
     /// <summary>
-    /// The functions K of the orders 0 and 1 without the factor <c>exp(-x)</c>.
+    /// A number that has the two roundings of <see cref="RegisterMath"/> after each operation. A subnormal number is 0.
     /// </summary>
-    private static (double Zero, double First) ScaledK(double x)
+    private readonly struct Number
     {
-        // The limits 9.6.8 and 9.6.9, multiplied by exp(x)
-        if (x < 1e-9)
-            return ((1 + x) * (Math.Log(2) - Math.Log(x) - EulerGamma), (1 + x) / x);
+        private Number(double value) => Value = XLMath.ToZeroIfSubnormal(value);
 
-        var zero = 0d;
-        var first = 0d;
-        if (x < AsymptoticLimit)
-        {
-            // The integral 9.6.24. The error of the trapezoidal rule is much smaller than the last digit of a double.
-            const double step = 0.125;
-            for (var i = 0; ; ++i)
-            {
-                var halfSinh = Math.Sinh(i * step / 2);
-                var coshMinusOne = 2 * halfSinh * halfSinh;
-                var term = Math.Exp(-x * coshMinusOne) * (i == 0 ? step / 2 : step);
-                zero += term;
-                first += term * (1 + coshMinusOne);
-                if (term * coshMinusOne < first * 1e-18 && i > 0)
-                    return (zero, first);
-            }
-        }
+        internal double Value { get; }
 
-        // 9.7.2
-        var factor = Math.Sqrt(Math.PI / 2 / x);
-        for (var (k, term) = (1, factor); Math.Abs(term) > factor * 1e-17; ++k)
-        {
-            zero += term;
-            term *= -(2d * k - 1) * (2 * k - 1) / (k * 8 * x);
-        }
+        public static implicit operator Number(double value) => new(value);
 
-        for (var (k, term) = (1, factor); Math.Abs(term) > factor * 1e-17; ++k)
-        {
-            first += term;
-            term *= (4 - (2d * k - 1) * (2 * k - 1)) / (k * 8 * x);
-        }
+        public static Number operator +(Number x, Number y) => RegisterMath.Add(x.Value, y.Value);
 
-        return (zero, first);
+        public static Number operator -(Number x, Number y) => RegisterMath.Subtract(x.Value, y.Value);
+
+        public static Number operator *(Number x, Number y) => RegisterMath.Multiply(x.Value, y.Value);
+
+        public static Number operator /(Number x, Number y) => RegisterMath.Divide(x.Value, y.Value);
     }
 }
