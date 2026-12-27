@@ -86,7 +86,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Compare two numbers at 15 significant digits, like Excel. E.g. <c>0.1+0.2</c> is equal to <c>0.3</c>.
+        /// The operators for a comparison do not round the second number from this limit, 2^1023.
+        /// </summary>
+        private const double MinNotRounded = 8.98846567431158e307;
+
+        /// <summary>
+        /// Compare two numbers at 15 significant digits, as the operators of Excel do. E.g. <c>0.1+0.2</c> is equal to <c>0.3</c>.
         /// </summary>
         public static int CompareAt15Digits(double left, double right)
         {
@@ -94,8 +99,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return 0;
 
             // Excel does not round the second number if it is near the largest number. A number near the smallest number has no digits.
-            const double maxRight = 8.98846567431158e307;
-            if (!double.IsNormal(left) || !double.IsNormal(right) || Math.Abs(right) >= maxRight)
+            if (!double.IsNormal(left) || !double.IsNormal(right) || Math.Abs(right) >= MinNotRounded)
                 return left.CompareTo(right);
 
             // Rounding never changes the order, so numbers that differ well above 15 digits need no rounding.
@@ -104,6 +108,19 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var hasSameDigits = SignificantDigits.ReadWithEstimate(left).HasSameDigits(SignificantDigits.ReadWithEstimate(right));
             return hasSameDigits ? 0 : left.CompareTo(right);
+        }
+
+        /// <summary>
+        /// Compare a number with the number of a criterion, e.g. of <c>COUNTIF</c>. It is the same as
+        /// <see cref="CompareAt15Digits"/>, but Excel also rounds the numbers near the largest number.
+        /// </summary>
+        internal static int CompareWithCriterion(double number, double criterion)
+        {
+            var size = Math.Max(Math.Abs(number), Math.Abs(criterion));
+            if (!(size >= MinNotRounded) || !double.IsNormal(number) || !double.IsNormal(criterion))
+                return CompareAt15Digits(number, criterion);
+
+            return SignificantDigits.Read(number).ToDouble() == SignificantDigits.Read(criterion).ToDouble() ? 0 : number.CompareTo(criterion);
         }
 
         /// <summary>
