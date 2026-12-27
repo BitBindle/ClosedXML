@@ -786,6 +786,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             {
                 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
                 Assert.AreEqual(-5, XLWorkbook.EvaluateExprCurrent("NUMBERVALUE(\"-5\",\".\",\",\")"));
+                Assert.AreEqual(-5, XLWorkbook.EvaluateExprCurrent("NUMBERVALUE(-5,\".\",\",\")"));
                 Assert.AreEqual(-0.5, XLWorkbook.EvaluateExprCurrent("VALUE(\"-5E-1\")"));
             }
             finally

@@ -56,6 +56,33 @@ public class RecordedSheetTests
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("VLOOKUP(99,A1:C3,C1,FALSE)"));
     }
 
+    // The two functions have the same rule. The result of QUARTILE.EXC is not recorded.
+    [TestCase("PERCENTILE.EXC({1,#N/A,3},0)")]
+    [TestCase("QUARTILE.EXC({1,#N/A,3},0)")]
+    [Issue("339")]
+    public void Error_in_the_numbers_comes_before_the_error_of_the_position(string formula)
+    {
+        Assert.AreEqual(XLError.NoValueAvailable, XLWorkbook.EvaluateExpr(formula));
+    }
+
+    [Test]
+    [Issue("339")]
+    public void Lookup_of_many_values_checks_the_numbers_one_time()
+    {
+        // An array of all numbers for each item does not fit into the memory.
+        using var wb = CreateLookupWorkbook(new LoadOptions { MaxCalculationMemoryBytes = 32 * 1024 * 1024 });
+        var ws = wb.Worksheet(1);
+        const int count = 5000;
+        ws.Range(1, 12, count, 12).Value = 2;
+        ws.Range(1, 13, count, 13).Value = 3;
+
+        ws.Range(1, 14, count, 14).FormulaArrayA1 = $"VLOOKUP(L1:L{count},A1:C3,M1:M{count},FALSE)";
+        Assert.AreEqual(ws.Evaluate("VLOOKUP(2,A1:C3,3,FALSE)"), ws.Cell(count, 14).Value);
+
+        ws.Cell(count, 13).Value = 4;
+        Assert.AreEqual(XLError.CellReference, ws.Cell(1, 14).Value);
+    }
+
     // The recorded formulas are in a row without a cell of the range.
     [TestCase("FVSCHEDULE(1,A1:A3*1)")]
     [TestCase("PERCENTILE.EXC(A1:A3*1,1)")]
@@ -266,9 +293,9 @@ public class RecordedSheetTests
         return wb;
     }
 
-    private static XLWorkbook CreateLookupWorkbook()
+    private static XLWorkbook CreateLookupWorkbook(LoadOptions options = null)
     {
-        var wb = new XLWorkbook();
+        var wb = new XLWorkbook(options ?? new LoadOptions());
         var ws = wb.AddWorksheet();
         for (var i = 1; i <= 3; i++)
         {

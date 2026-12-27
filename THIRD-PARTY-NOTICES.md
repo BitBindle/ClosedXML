@@ -33,6 +33,8 @@ ClosedXML uses these parts of DnaCalc:
   and `MatrixFactorization.cs`.
 - The steps of the conversion between a number and its 15 decimal digits.
 - The rules for an array in the third argument of `VLOOKUP`, `HLOOKUP` and `MATCH`. They are in `Lookup.cs`.
+- The rules of `TRANSPOSE` in a normal formula, of `INDEX` with one index, of the errors of `SUMPRODUCT` and of a constant
+  condition in the database functions. They are in `Lookup.cs`, `MathTrig.cs` and `Database.cs`.
 - The rules of `MODE`, `DVAR`, `DSTDEV` and `NUMBERVALUE`, and of the quantifier `{,2}` of a regular expression. They are in
   `Statistical.cs`, `Database.cs`, `Text.cs` and `PcreTranslator.cs`.
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.

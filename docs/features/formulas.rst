@@ -484,6 +484,9 @@ The functions read their arguments as Excel does:
   the next day.
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
+* A criterion with the euro is a text, e.g. ``COUNTIF(A1:A9,"€5")`` does not count the number 5.
+* If a date of the culture can have points, a time can't have a point, e.g. ``"22:30:15.5"`` in the cultures ``de-CH`` and
+  ``ko-KR``. Beside a date, Excel ignores the point and the digits after the seconds.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
@@ -538,10 +541,12 @@ The number format of ``TEXT`` has these rules:
   The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German and Japanese.
   In Turkish, Excel reads the letters of ``General`` one by one.
 * The function does not write the fill character after ``*``.
-* These formats give ``#VALUE!``: an unknown name in brackets, more than 127 decimal places, a slash without digits or a part
-  of a date, and a fraction with a decimal point.
+* An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
+* A slash without digits or a part of a date and a fraction with a decimal point also give ``#VALUE!``.
 * The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
+* A digit beside a part of a date is also ``#VALUE!``, e.g. ``0 mmm``. The fraction of a second is valid with at most three
+  digits, e.g. ``ss.000``.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
   has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.
