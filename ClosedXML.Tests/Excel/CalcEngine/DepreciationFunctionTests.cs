@@ -229,7 +229,7 @@ public class DepreciationFunctionTests
 
     [TestCase("VDB(-1,300,10,0,1)")]
     [TestCase("VDB(2400,-1,10,0,1)")]
-    [TestCase("VDB(2400,300,0,0,0)")]
+    [TestCase("VDB(2400,300,0,0,1)")]
     [TestCase("VDB(2400,300,10,-1,1)")]
     [TestCase("VDB(2400,300,10,2,1)")]
     [TestCase("VDB(2400,300,10,0,11)")]
@@ -270,18 +270,24 @@ public class DepreciationFunctionTests
         Assert.AreEqual(0, Evaluate("VDB(100,10,13,0,1,1,TRUE)-VDB(100,10,13,0,0.5,1,TRUE)-VDB(100,10,13,0.5,1,1,TRUE)"), 1e-12);
     }
 
-    // The function has no loop through the periods, so compare it with a loop.
+    // Compare the function with a loop in simple arithmetic. The last period can be shorter than the other ones. If the
+    // declining balance takes all of the available value, a short period has only a part of it. The recorded result for
+    // VDB(1000,100,2.5,1.5,2,2,0) shows this rule.
     [Test]
     public void Vdb_is_the_sum_of_the_periods([Values(0, 300, 2000)] double salvage, [Values(1, 5, 12.7, 60)] double life, [Values(0.5, 1, 2, 7.5)] double factor, [Values] bool noSwitch)
     {
         using var wb = new XLWorkbook();
         const double cost = 2400;
         var value = cost;
+        var sum = 0.0;
+        var isStraightLine = false;
         for (var period = 0; period < life; period++)
         {
             var part = Math.Min(1, life - period);
-            var declining = Math.Min(value * Math.Min(factor / life, 1), value - salvage);
-            var depreciation = noSwitch ? declining : Math.Max(declining, (value - salvage) / (life - period));
+            var available = value - salvage;
+            var declining = Math.Min(value * Math.Min(factor / life, 1), available);
+            isStraightLine |= !noSwitch && declining < available && available / (life - period) > declining;
+            var depreciation = isStraightLine ? available / (life - period) : declining;
             foreach (var end in new[] { 0.3 * part, part })
             {
                 var formula = FormattableString.Invariant($"VDB({cost},{salvage},{life},{period},{period + end},{factor},{noSwitch})");
@@ -289,21 +295,24 @@ public class DepreciationFunctionTests
             }
 
             value -= depreciation;
+            sum += depreciation * part;
         }
 
         var totalFormula = FormattableString.Invariant($"VDB({cost},{salvage},{life},0,{life},{factor},{noSwitch})");
         var total = (double)wb.Evaluate(totalFormula);
-        if (noSwitch)
-            Assert.That(total, Is.InRange(0, cost - salvage), totalFormula);
-        else
+        Assert.AreEqual(sum, total, 1e-9, totalFormula);
+        Assert.That(total, Is.InRange(0, cost - salvage + 1e-9), totalFormula);
+        if (!noSwitch && life == Math.Floor(life))
             Assert.AreEqual(cost - salvage, total, 1e-9, totalFormula);
     }
 
     [TestCase("VDB(2400,300,1E9,0,1E9)", 2100)]
+    [TestCase("VDB(2400,300,1E9,0,1E9,2,TRUE)", 2075.1953208)]
+    [TestCase("VDB(2400,300,1000000,0,1000000)", 2100)]
     [TestCase("VDB(2400,300,1E300,0,1E300)", 2100)]
     [TestCase("VDB(2400,300,1E-300,0,1E-300)", 2100)]
-    [TestCase("VDB(2400,300,10,0,10,1E308)", 2100)]
-    [TestCase("VDB(1E308,0,10,0,10,1E308)", 1e308)]
+    [TestCase("VDB(2400,300,10,0,10,1E300)", 2100)]
+    [TestCase("VDB(1E308,0,10,0,10,10)", 1e308)]
     [TestCase("AMORLINC(2400,39679,39813,300,1E9,1E-12,1)", 2.4e-9)]
     [TestCase("AMORDEGRC(2400,39679,39813,300,1E9,1E-12,1)", 0)]
     [TestCase("AMORDEGRC(2400,39679,39813,300,1E300,3E-308,1)", 0)]
@@ -311,6 +320,84 @@ public class DepreciationFunctionTests
     public void Depreciation_of_many_periods_has_no_long_loop(string formula, double expected)
     {
         Assert.AreEqual(expected, Evaluate(formula), 1e-9 * Math.Abs(expected));
+    }
+
+    // Excel stores each step with two roundings and calculates each period, so the last digits are different from the exact
+    // result.
+    [TestCase("DB", 15258.991267077634, 597679.4821917507, 88561.10906614579, 18.410473053354842, 14.825289720652208)]
+    [TestCase("DB", 9069.388490300102, 925448.7382643423, 90906.04571928231, 39.72986756097512, 31.707164886570286)]
+    [TestCase("DB", -1062.212896398812, 1, 2000, 10, 10, 12)]
+    [TestCase("DB", 0, 1.0123638476905227E+110, 2.2250738585072014E-308, 4.494232837155791E+307, 1099511627776, 5)]
+    [TestCase("DB", 249.97500000000002, 1000, 100, 0.5, 1, 6)]
+    [TestCase("DB", 31.982404899884347, 1000, 100, 10, 10, 1)]
+    [TestCase("DB", 18143.57537431399, 947509.2107771839, 87293.75487089473, 27.7951323081614, 18.905984170470905)]
+    [TestCase("DB", 11524.573270806453, 433363.7011373258, 57941.90645539186, 49.5925208095007, 11.69100344766859)]
+    [TestCase("DDB", 19372.20678405789, 784822.8885250507, 55160.86171755866, 42.26065396384049, 14.42584341679662)]
+    [TestCase("DDB", 55254.6518217442, 825344.510700963, 75494.61583947377, 5.854322250409309, 4.89921909155052)]
+    [TestCase("DDB", 1.3150684931506849, 2400, 300, 3650, 1)]
+    [TestCase("DDB", 33911.15583728444, 800919.6068154208, 19103.106587003826, 44.22827183983364, 2.4219455362916538)]
+    [TestCase("DDB", 148.7603305785124, 1000, 100, 5.5, 2, 1)]
+    [TestCase("DDB", 31.51247048623047, 1000, 100, 10, 10, 0.5)]
+    [TestCase("DDB", 8032.68967305104, 317941.6109756118, 57689.86173619059, 40.266983270905904, 14.26865705520638)]
+    [TestCase("DDB", 5386.627841363098, 240579.24020430198, 93355.76116041809, 46.797064034390395, 15.80055592478805)]
+    [TestCase("VDB", 5.06E-321, 3.928936852345455E-305, 3.9289368523454547E-305, 30.017903492764052, 0.8047512954350853, 16.97762102670297, 5.5567846027800885, 0.0)]
+    [TestCase("VDB", 270664.66596053547, 819591.1676776409, 26894.9195475927, 44.76746487189905, 1.5458053515224979, 11.12303583381383)]
+    [TestCase("VDB", 1.3150684931506849, 2400, 300, 3650, 0, 1)]
+    [TestCase("VDB", 7963512.803667853, 759781319.4473927, 737145770.1335682, 23.619012001975033, 0.9226626757822772, 1.9226626757822773, 0.25, 0.0)]
+    [TestCase("VDB", 2.3719063771796403E+32, 6.431149626194703E+48, 6.431149626194702E+48, 0.6539749739832309, 0.12044316541294076, 0.2399407560606701, 0, 0.0)]
+    [TestCase("VDB", 0, 5.692855175274956E-76, 5.692855175274955E-76, 18.139390257347312, 0.49988063507845104, 15.609761043880738, 8.520080548996768, 0.0)]
+    [TestCase("VDB", 107736.44491516256, 347151.4943476771, 6361.1048298422675, 36.55255359178742, 2.5413495613112924, 10.417802779514709)]
+    [TestCase("VDB", 4.589214833167055E-308, 8.900295434028806E-308, 0, 2, 1, 2, 0.9687500000009095, 0.0)]
+    [TestCase("VDB", 4.75832841727725E-29, 2.8609133029704347E-12, 1.0899950744808847E-11, 12.660905118953657, 8.60036630411116, 8.92612822093366, 0, 0.0)]
+    [TestCase("VDB", 1.6031549839305446E+27, 7.931503209860547E+42, 2.1557242655443765E+43, 46.41951417471734, 1.2072210508866064, 30.48259415306022, 0, 0.0)]
+    [TestCase("VDB", 4.31108060086175E-308, 8.900295434028806E-308, 0, 2, 0, 1, 0.9687500000009095, 0.0)]
+    [TestCase("VDB", 4.589214833171103E-308, 8.900295434028806E-308, 0, 2, 1, 2, 0.9687500000000001, 0.0)]
+    [TestCase("VDB", -4.291946094770253E-24, 1.4711616117938839E-24, 5.763107706564137E-24, 9.339955505233787, 0.353695700210116, 7.064162961894157, 2, 0.0)]
+    [TestCase("VDB", 9045.267388737193, 140779.3326758163, 97587.24406350373, 45.45918688452008, 6.177710698343001, 40.44151606147568)]
+    [Issue("381")]
+    public void Depreciation_has_the_digits_of_Excel(string function, double expected, params double[] arguments)
+    {
+        // A number in the text of a formula can lose digits.
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(arguments);
+        var cells = Enumerable.Range(1, arguments.Length).Select(row => $"A{row}");
+
+        // A different platform can have a different last digit of a logarithm.
+        Assert.That((double)ws.Evaluate($"{function}({string.Join(",", cells)})"), Is.EqualTo(expected).Within(2).Ulps);
+    }
+
+    [TestCase("DB(1,10,1/(2^32-2),0.5,12)", 0.99)] // The exponent is an integer of 32 bits.
+    [TestCase("DB(1E-300,1E+10,1,1,12)", 1E-300)] // A ratio that is too large is zero.
+    [TestCase("DB(1E-300,1E+10,4.4E+307,0.5,6)", 2.5E-301)]
+    [TestCase("DB(1000,0,4.5E+307,0.5,6)", 0)]
+    [TestCase("DDB(1000,0,1.79769313486231E+308,1.79769313486231E+308,0.9*1.79769313486231E+308)", 900)]
+    [TestCase("SYD(1E-300,0,1E-300,1E-300)", 2)]
+    [TestCase("VDB(0,1E-300,1,1,1,1E-5)", 0)]
+    [TestCase("VDB(1000,0,10,10,10)", 0)]
+    [Issue("381")]
+    public void Depreciation_has_the_limits_of_the_steps_of_Excel(string formula, double expected)
+    {
+        Assert.AreEqual(expected, Evaluate(formula));
+    }
+
+    [TestCase("DB(100,10,2.3E-308,1)", XLError.NumberInvalid)]
+    [TestCase("DB(100,10,2^-1022/2,1)", XLError.NumberInvalid)]
+    [TestCase("DB(360,1000,1E-300,0.5,1)", XLError.NumberInvalid)]
+    [TestCase("DB(1E-300,1E+10,4.5E+307,0.5,6)", XLError.NumberInvalid)]
+    [TestCase("VDB(10,0,0,0,0)", XLError.DivisionByZero)]
+    [TestCase("VDB(10,0,0,0,1)", XLError.NumberInvalid)]
+    [TestCase("VDB(0,1E-300,1,1,1,1E-10)", XLError.DivisionByZero)]
+    [TestCase("VDB(1000,0,1,1,1)", XLError.DivisionByZero)]
+    [TestCase("VDB(0,1E+300,1,1,1,1E+20)", XLError.DivisionByZero)]
+    [TestCase("VDB(0,1E+300,2,1,1,1E+20)", XLError.NumberInvalid)]
+    [TestCase("VDB(2400,300,10,0,10,1E308)", XLError.NumberInvalid)] // The depreciation of the first period is too large.
+    [TestCase("VDB(1E308,0,10,0,10,1E308)", XLError.NumberInvalid)]
+    [TestCase("VDB(2400,300,10,0,10,1E308,TRUE)", XLError.NumberInvalid)]
+    [Issue("381")]
+    public void Depreciation_has_the_errors_of_the_steps_of_Excel(string formula, XLError expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula));
     }
 
     private static double Evaluate(string formula) => (double)XLWorkbook.EvaluateExpr(formula);

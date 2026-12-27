@@ -13,8 +13,8 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("AMORLINC", 6, 7, WithoutOmitted(AdaptWithoutLogical(7, static (ctx, x) => Depreciation.AmorLinc(ctx, x[0], x[1], x[2], x[3], x[4], x[5], x[6])), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the depreciation for each accounting period
             ce.RegisterFunction("CUMIPMT", 6, 6, WithoutOmitted(AdaptWithoutLogical(6, static (_, x) => SumPeriods(x[0], x[1], x[2], x[3], x[4], x[5], principal: false)), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the cumulative interest paid between two periods
             ce.RegisterFunction("CUMPRINC", 6, 6, WithoutOmitted(AdaptWithoutLogical(6, static (_, x) => SumPeriods(x[0], x[1], x[2], x[3], x[4], x[5], principal: true)), 6), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the cumulative principal paid on a loan between two periods
-            ce.RegisterFunction("DB", 4, 5, AdaptLastTwoOptional(Db, 0, 12), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the fixed-declining balance method
-            ce.RegisterFunction("DDB", 4, 5, AdaptLastTwoOptional(Ddb, 0, 2), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the double-declining balance method or some other method that you specify
+            ce.RegisterFunction("DB", 4, 5, AdaptLastTwoOptional(Depreciation.Db, 0, 12), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the fixed-declining balance method
+            ce.RegisterFunction("DDB", 4, 5, AdaptLastTwoOptional(Depreciation.Ddb, 0, 2), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified period by using the double-declining balance method or some other method that you specify
             ce.RegisterFunction("DOLLARDE", 2, 2, WithoutOmitted(AdaptWithoutLogical(DollarDe), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a dollar price, expressed as a fraction, into a dollar price, expressed as a decimal number
             ce.RegisterFunction("DOLLARFR", 2, 2, WithoutOmitted(AdaptWithoutLogical(DollarFr), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Converts a dollar price, expressed as a decimal number, into a dollar price, expressed as a fraction
             ce.RegisterFunction("EFFECT", 2, 2, WithoutOmitted(AdaptWithoutLogical(Effect), 2), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns the effective annual interest rate
@@ -34,7 +34,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("RATE", 3, 6, AdaptLastThreeOptional(Rate, 0, 0, 0.1), FunctionFlags.Scalar); // Returns the interest rate per period of an annuity
             ce.RegisterFunction("RRI", 3, 3, Adapt(Rri), FunctionFlags.Scalar | FunctionFlags.Future); // Returns an equivalent interest rate for the growth of an investment
             ce.RegisterFunction("SLN", 3, 3, Adapt(Sln), FunctionFlags.Scalar); // Returns the straight-line depreciation of an asset for one period
-            ce.RegisterFunction("SYD", 4, 4, Adapt(Syd), FunctionFlags.Scalar); // Returns the sum-of-years' digits depreciation of an asset for a specified period
+            ce.RegisterFunction("SYD", 4, 4, Adapt(Depreciation.Syd), FunctionFlags.Scalar); // Returns the sum-of-years' digits depreciation of an asset for a specified period
             ce.RegisterFunction("VDB", 5, 7, AdaptVdb(Depreciation.Vdb, 2), FunctionFlags.Scalar); // Returns the depreciation of an asset for a specified or partial period by using a declining balance method
             ce.RegisterFunction("XIRR", 2, 3, WithoutOmitted(WithDefaults(WithoutLogical(AdaptLastOptional(XIrr, 0.1), 2), 2, 0.1), 2), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0, 1); // Returns the internal rate of return for a schedule of cash flows that is not necessarily periodic
             ce.RegisterFunction("XNPV", 3, 3, WithoutOmitted(WithoutLogical(Adapt(XNpv), 0), 3), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0); // Returns the net present value for a schedule of cash flows that is not necessarily periodic
@@ -63,54 +63,6 @@ namespace ClosedXML.Excel.CalcEngine
             return principal
                 ? Annuity.GetPrincipalSum(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type != 0)
                 : Annuity.GetInterestSum(rate, numberOfPayments, presentValue, startPeriod, endPeriod, type != 0);
-        }
-
-        private static AnyValue Db(double cost, double salvage, double life, double period, double month)
-        {
-            month = Math.Truncate(month);
-            if (cost < 0 || salvage < 0 || life <= 0 || period <= 0 || month is < 1 or > 12)
-                return XLError.NumberInvalid;
-
-            // Only the rate uses the fraction of the life. The error of a binary fraction is not a fraction, e.g. in 0.7/0.1.
-            var wholeLife = Math.Truncate(XLMath.SnapToInteger(life));
-            if (wholeLife > int.MaxValue)
-                return XLError.NumberInvalid;
-
-            period = Math.Truncate(XLMath.SnapToInteger(period));
-
-            // An incomplete first year moves the rest of its depreciation to one extra year.
-            var lastPeriod = month < 12 ? wholeLife + 1 : wholeLife;
-            if (period > lastPeriod)
-                return XLError.NumberInvalid;
-
-            if (cost == 0)
-                return 0;
-
-            var rate = Math.Round(1 - Math.Pow(salvage / cost, 1 / life), 3, MidpointRounding.AwayFromZero);
-            var firstDepreciation = cost * rate * month / 12;
-            var isExtraPeriod = period > wholeLife;
-            if (period <= 1 && !isExtraPeriod)
-                return firstDepreciation;
-
-            // Each full period leaves (1 - rate) of the value.
-            var fullPeriods = Math.Max(period - 2, 0);
-            var value = (cost - firstDepreciation) * Math.Pow(1 - rate, fullPeriods);
-            return isExtraPeriod
-                ? value * rate * (12 - month) / 12
-                : value * rate;
-        }
-
-        private static AnyValue Ddb(double cost, double salvage, double life, double period, double factor)
-        {
-            if (cost < 0 || salvage < 0 || life <= 0 || period <= 0 || factor <= 0 || period > life)
-                return XLError.NumberInvalid;
-
-            // The rate can't take more than the full value in the first period.
-            var rate = Math.Min(factor / life, 1);
-            var startValue = period <= 1 ? cost : cost * Math.Pow(1 - rate, period - 1);
-            var endValue = period <= 1 ? cost * (1 - rate) : cost * Math.Pow(1 - rate, period);
-
-            return Math.Max(startValue - Math.Max(endValue, salvage), 0);
         }
 
         private static ScalarValue DollarDe(CalcContext ctx, double fractionalDollar, double fraction)
@@ -326,21 +278,6 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.DivisionByZero;
 
             return (cost - salvage) / life;
-        }
-
-        private static ScalarValue Syd(CalcContext ctx, double cost, double salvage, double life, double period)
-        {
-            if (salvage < 0 || !IsPositive(life) || !IsPositive(period) || IsPositive(period - life))
-                return XLError.NumberInvalid;
-
-            var sumOfYears = XLMath.ToZeroIfSubnormal(life * (life + 1) / 2);
-            if (sumOfYears == 0 || !double.IsFinite(sumOfYears))
-                return XLError.DivisionByZero;
-
-            // The calculation of the remaining life loses the same digits as Excel for a very long life.
-            return XLMath.ToZeroIfSubnormal(XLMath.ToZeroIfSubnormal(cost - salvage) * (life + 1 - period) / sumOfYears);
-
-            static bool IsPositive(double number) => number > 0 && !XLMath.IsZeroAsLogical(number);
         }
 
         /// <summary>
