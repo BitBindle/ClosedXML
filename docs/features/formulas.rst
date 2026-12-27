@@ -302,6 +302,8 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
   has fewer digits for 2 degrees of freedom of the numerator, so ``F.DIST.RT(100,2,200002)`` is ``0``. The inverse functions can
   stop too early for a very small probability. For example, ``F.INV.RT(1E-100,5,200002)`` is about ``39916``, and the exact
   result is about ``95``.
+* ``GAMMA`` and the exponential, lognormal and Weibull distributions. The density of the
+  Weibull distribution for the number 0 is ``0`` for all shapes, so ``WEIBULL.DIST(0,0.5,1,FALSE)`` is ``0``.
 
 Rounding
 ========
