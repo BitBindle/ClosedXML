@@ -398,10 +398,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="number">The nearest double of the first <see cref="MaxNumberDigits"/> digits.</param>
         internal static double ConvertDigits(ReadOnlySpan<char> text, double number)
         {
-            if (double.IsNormal(number))
-                number = Functions.SignificantDigits.Read(number).ToDouble(Math.Min(CountDigits(text), MaxNumberDigits));
-
-            return Functions.XLMath.ToZeroIfSubnormal(number);
+            return double.IsNormal(number)
+                ? Functions.SignificantDigits.Read(number).ToDouble(Math.Min(CountDigits(text), MaxNumberDigits))
+                : number;
         }
 
         /// <summary>
