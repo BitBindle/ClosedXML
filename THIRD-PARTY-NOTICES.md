@@ -18,6 +18,8 @@ ClosedXML uses these parts of DnaCalc:
 - The steps of the functions of loans and investments, e.g. `PMT`, `RATE` and `IRR`.
 - The steps of the depreciation functions `DB`, `DDB`, `SYD` and `VDB`.
 - The steps of the functions of securities `DISC`, `PRICE`, `YIELD`, `ODDFPRICE` and `ODDFYIELD`.
+- The steps and the coefficients of the binomial, hypergeometric, Poisson, gamma, chi-squared and normal distributions, and
+  of the functions `ERF`, `ERFC` and `GAMMALN`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
   recorded results and a part of a different workbook.
 
@@ -27,19 +29,27 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `Annuity.cs`
 - `CalendarPeriod.cs`
 - `ComplexNumber.cs`
+- `ContinuedFraction.cs`
 - `Depreciation.cs`
+- `Distributions.cs`
+- `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
+- `IncompleteGamma.cs`
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
+- `NormalDistribution.cs`
 - `PivotTableData.cs`
+- `ProbabilityMass.cs`
 - `RegisterMath.cs`
 - `SeasonDetector.cs`
 - `Securities.cs`
 - `SecurityPayments.cs`
 - `SmoothingModel.cs`
+- `SpecialFunctions.cs`
 - `TimelineGrid.cs`
 - `TimelineStep.cs`
 - `TimeSeries.cs`
+- `WholeShapeBeta.cs`
 
 The rules for the text of a date are in `ClosedXML/Excel/CalcEngine/DateTextParser.cs`.
 

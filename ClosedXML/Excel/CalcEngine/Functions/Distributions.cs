@@ -142,7 +142,21 @@ internal static class Distributions
         if (x < 0 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
-        return SpecialFunctions.IncompleteGamma(degreesOfFreedom / 2, x / 2).Upper;
+        return GetUpperTailOfChiSquare(x, degreesOfFreedom);
+    }
+
+    /// <summary>
+    /// The probability of a value that is more than <paramref name="x"/> in the chi-squared distribution.
+    /// </summary>
+    internal static ScalarValue GetUpperTailOfChiSquare(double x, double degreesOfFreedom)
+    {
+        // This tail is a power, and Excel does not change a power that is less than the smallest normal number.
+        if (degreesOfFreedom == 2)
+            return RegisterMath.Exp(-x / 2);
+
+        return degreesOfFreedom == 1
+            ? ErrorFunction.Erfc(RegisterMath.Sqrt(x / 2))
+            : ToResult(IncompleteGamma.GetTails(degreesOfFreedom / 2, x / 2).Upper);
     }
 
     private static ScalarValue ChiSquareDist(CalcContext ctx, double x, double degreesOfFreedom, bool cumulative)
@@ -151,26 +165,30 @@ internal static class Distributions
         if (degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
+        // GAMMA.DIST has an error for these arguments.
+        if (x == 0 && degreesOfFreedom == 2 && !cumulative)
+            return 0.5;
+
         return GetGammaDist(x, degreesOfFreedom / 2, 2, cumulative);
     }
 
     private static ScalarValue ChiSquareUpperInv(CalcContext ctx, double probability, double degreesOfFreedom)
     {
-        return GetChiSquareInv(probability, degreesOfFreedom, true);
+        // Excel has a limit of the degrees of freedom only for the lower tail.
+        degreesOfFreedom = Math.Truncate(degreesOfFreedom);
+        if (probability is <= 0 or > 1 || degreesOfFreedom < 1)
+            return XLError.NumberInvalid;
+
+        return GetGammaInv(probability, degreesOfFreedom / 2, 2, true);
     }
 
     private static ScalarValue ChiSquareInv(CalcContext ctx, double probability, double degreesOfFreedom)
-    {
-        return GetChiSquareInv(probability, degreesOfFreedom, false);
-    }
-
-    private static ScalarValue GetChiSquareInv(double probability, double degreesOfFreedom, bool isUpper)
     {
         degreesOfFreedom = Math.Truncate(degreesOfFreedom);
         if (probability is < 0 or > 1 || degreesOfFreedom is < 1 or > MaxDegreesOfFreedom)
             return XLError.NumberInvalid;
 
-        return 2 * SpecialFunctions.InverseIncompleteGamma(degreesOfFreedom / 2, probability, isUpper);
+        return GetGammaInv(probability, degreesOfFreedom / 2, 2, false);
     }
 
     private static ScalarValue Confidence(CalcContext ctx, double alpha, double standardDeviation, double size)
@@ -267,39 +285,66 @@ internal static class Distributions
 
     private static AnyValue GammaDist(CalcContext ctx, double x, double alpha, double beta, bool cumulative)
     {
-        // Excel has no density for the shape 1 at the bound, but CHISQ.DIST has one for two degrees of freedom.
-        if (x == 0 && alpha == 1 && !cumulative)
-            return XLError.NumberInvalid;
-
         return GetGammaDist(x, alpha, beta, cumulative).ToAnyValue();
     }
 
     private static ScalarValue GetGammaDist(double x, double alpha, double beta, bool cumulative)
     {
-        if (x < 0 || alpha <= 0 || beta <= 0)
+        if (x < 0 || alpha <= 0 || beta <= 0 || XLMath.IsZeroAsLogical(alpha) || XLMath.IsZeroAsLogical(beta))
             return XLError.NumberInvalid;
 
-        if (x == 0)
-            return cumulative ? 0 : GetDensityAtBound(alpha, 1 / beta);
-
-        // Excel has an error for a quotient that is too large for a double, not the limit of the function.
-        var z = x / beta;
-        if (double.IsPositiveInfinity(z))
-            return XLError.NumberInvalid;
-
-        if (z < SpecialFunctions.MinNormal)
+        // Excel uses zero for a divisor or a quotient without all digits.
+        if (cumulative)
         {
-            // The quotient has no digits. The distribution is z^alpha/gamma(alpha+1) for a small z.
-            var logarithm = alpha * (Math.Log(x) - Math.Log(beta));
-            return cumulative
-                ? Math.Exp(logarithm - SpecialFunctions.LogGamma(alpha + 1))
-                : Math.Exp(logarithm - Math.Log(x) - SpecialFunctions.LogGamma(alpha));
+            if (double.IsSubnormal(beta))
+                return XLError.DivisionByZero;
+
+            var z = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, beta));
+            if (double.IsInfinity(z))
+                return XLError.NumberInvalid;
+
+            return alpha == 0.5
+                ? ErrorFunction.Erf(RegisterMath.Sqrt(z))
+                : ToResult(IncompleteGamma.GetTails(alpha, z).Lower);
         }
 
-        if (cumulative)
-            return SpecialFunctions.IncompleteGamma(alpha, z).Lower;
+        if (x == 0)
+        {
+            if (alpha <= 1)
+                return XLError.NumberInvalid;
 
-        return alpha * SpecialFunctions.GammaKernel(alpha, z) / z / beta;
+            if (double.IsSubnormal(beta))
+                return XLError.DivisionByZero;
+
+            return 0;
+        }
+
+        if (double.IsSubnormal(x))
+            return XLError.DivisionByZero;
+
+        var scale = RegisterMath.Divide(alpha, x);
+        var quotient = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(x, beta));
+        if (double.IsSubnormal(beta) || double.IsInfinity(scale) || double.IsInfinity(quotient))
+            return XLError.NumberInvalid;
+
+        var mass = ProbabilityMass.GetPoisson(alpha, quotient);
+        if (double.IsInfinity(mass))
+            return XLError.DivisionByZero;
+
+        var density = RegisterMath.Multiply(mass, scale);
+        return double.IsFinite(density) ? XLMath.ToZeroIfSubnormal(density) : XLError.NumberInvalid;
+    }
+
+    /// <summary>
+    /// Get the result of a function that uses infinity for a division by zero. Excel uses zero for a number that is less than
+    /// the smallest normal number.
+    /// </summary>
+    private static ScalarValue ToResult(double value)
+    {
+        if (double.IsNaN(value))
+            return XLError.NumberInvalid;
+
+        return double.IsInfinity(value) ? XLError.DivisionByZero : XLMath.ToZeroIfSubnormal(value);
     }
 
     private static ScalarValue GammaInv(CalcContext ctx, double probability, double alpha, double beta)
@@ -307,19 +352,27 @@ internal static class Distributions
         if (probability is < 0 or > 1 || alpha <= 0 || beta <= 0)
             return XLError.NumberInvalid;
 
-        var z = SpecialFunctions.InverseIncompleteGamma(alpha, probability, false);
-        if (z < SpecialFunctions.MinNormal && probability > 0)
-        {
-            // The value has no digits without the scale. The distribution is z^alpha/gamma(alpha+1) for a small z.
-            return Math.Exp((Math.Log(probability) + SpecialFunctions.LogGamma(alpha + 1)) / alpha + Math.Log(beta));
-        }
+        return GetGammaInv(probability, alpha, beta, false);
+    }
 
-        return beta * z;
+    private static ScalarValue GetGammaInv(double probability, double alpha, double beta, bool isUpper)
+    {
+        // The value for the lower probability 0.
+        if (probability == (isUpper ? 1 : 0))
+            return 0;
+
+        var quantile = IncompleteGamma.GetQuantile(alpha, probability, isUpper, beta);
+        if (!double.IsFinite(quantile))
+            return ToResult(quantile);
+
+        var result = RegisterMath.Multiply(beta, quantile);
+        return double.IsFinite(result) ? XLMath.ToZeroIfSubnormal(result) : XLError.NumberInvalid;
     }
 
     private static ScalarValue GammaLn(CalcContext ctx, double x)
     {
-        if (x <= 0)
+        // Excel uses zero for a number without all digits.
+        if (x <= 0 || double.IsSubnormal(x))
             return XLError.NumberInvalid;
 
         return SpecialFunctions.LogGamma(x);
@@ -327,12 +380,12 @@ internal static class Distributions
 
     private static ScalarValue Gauss(CalcContext ctx, double z)
     {
-        // The square of a small value has no digits. The function is linear there.
-        if (Math.Abs(z) < 1e-9)
-            return z * NormalDistribution.Density(0);
+        const double maxDirect = 1E-15;
+        if (Math.Abs(z) > maxDirect)
+            return RegisterMath.Subtract(NormalDistribution.Cumulative(z), 0.5);
 
-        // The difference between the cumulative distribution and 0.5 loses digits for a small value.
-        return Math.CopySign(SpecialFunctions.IncompleteGamma(0.5, z * z / 2).Lower / 2, z);
+        // The difference has no digits for a small value.
+        return XLMath.ToZeroIfSubnormal(ErrorFunction.Erf(RegisterMath.Multiply(z, NormalDistribution.InverseSqrt2)) / 2);
     }
 
     private static ScalarValue HypergeometricMass(CalcContext ctx, double sampleSuccesses, double sampleSize, double populationSuccesses, double populationSize)
@@ -342,50 +395,80 @@ internal static class Distributions
 
     private static ScalarValue HypergeometricDist(CalcContext ctx, double sampleSuccesses, double sampleSize, double populationSuccesses, double populationSize, bool cumulative)
     {
+        if (sampleSuccesses < 0 || sampleSize < 0 || populationSuccesses < 0 || populationSize < 0)
+            return XLError.NumberInvalid;
+
         var x = Math.Truncate(sampleSuccesses);
         var n = Math.Truncate(sampleSize);
         var successes = Math.Truncate(populationSuccesses);
         var size = Math.Truncate(populationSize);
-        if (size is <= 0 or >= int.MaxValue || n <= 0 || n > size || successes <= 0 || successes > size)
-            return XLError.NumberInvalid;
-
-        var minimum = Math.Max(0, n - (size - successes));
-        if (x < minimum || x > Math.Min(n, successes))
+        if (x >= int.MaxValue || size >= int.MaxValue || n > size || successes > size)
             return XLError.NumberInvalid;
 
         if (!cumulative)
-            return GetMass(ctx, x, n, successes, size);
+            return ToResult(GetMass(x, n, successes, size));
 
-        // Sum only the terms that can change the result. The other terms are more than 40 standard deviations away.
-        var mean = n * (successes / size);
-        var variance = mean * (1 - successes / size) * (size - n) / Math.Max(1, size - 1);
-        var last = Math.Min(x, Math.Ceiling(mean + 40 * (Math.Sqrt(variance) + 1)));
-        var sum = 0d;
-        for (var i = last; i >= minimum; --i)
-        {
-            ctx.ThrowIfCancelled();
-            var mass = GetMass(ctx, i, n, successes, size);
-            sum += mass;
+        if (x > Math.Min(n, successes))
+            return 1;
 
-            // The terms decrease below the mean. If the first term is 0, all other terms are 0.
-            if (i < mean && mass <= sum * 1e-17)
-                break;
-        }
-
-        return Math.Min(sum, 1);
+        // Excel calculates the tail that is not near 1. The products are exact, because each factor has 31 bits.
+        return ToResult((long)x * (long)size <= (long)n * (long)successes
+            ? GetLowerTail(ctx, x, n, successes, size)
+            : RegisterMath.Subtract(1, GetLowerTail(ctx, n - x - 1, n, size - successes, size)));
 
         // Catherine Loader (2000). Fast and Accurate Computation of Binomial Probabilities. The probability is a quotient
         // of three probabilities of the binomial distribution.
-        static double GetMass(CalcContext ctx, double x, double n, double successes, double size)
+        static double GetMass(double x, double n, double successes, double size)
         {
-            // The other part of the population has the other successes. The ratio of the smaller part is more exact.
-            if (n > size / 2)
-                (x, n) = (successes - x, size - n);
+            if (x < 0 || x > n || x > successes || n - x > size - successes)
+                return 0;
 
-            var ratio = n / size;
-            return Statistical.GetBinomialMass(ctx, x, successes, ratio)
-                   * Statistical.GetBinomialMass(ctx, n - x, size - successes, ratio)
-                   / Statistical.GetBinomialMass(ctx, n, size, ratio);
+            if (n == 0 || n == size)
+                return 1;
+
+            var (divisor, p) = GetDivisor(n, size, Math.Max(x, n - x));
+            if (divisor == 0)
+                (divisor, p) = GetDivisor(n, size, n);
+
+            if (divisor == 0)
+                return 0;
+
+            var q = RegisterMath.Subtract(1, p);
+            var successMass = XLMath.ToZeroIfSubnormal(ProbabilityMass.GetBinomial(x, successes, p, q));
+            var failureMass = XLMath.ToZeroIfSubnormal(ProbabilityMass.GetBinomial(n - x, size - successes, p, q));
+            return RegisterMath.Multiply(RegisterMath.Divide(successMass, divisor), failureMass);
+        }
+
+        static (double Mass, double Probability) GetDivisor(double n, double size, double count)
+        {
+            var p = RegisterMath.Divide(count, size);
+            return (XLMath.ToZeroIfSubnormal(ProbabilityMass.GetBinomial(n, size, p, RegisterMath.Subtract(1, p))), p);
+        }
+
+        // Each term is a factor times the next larger term.
+        static double GetLowerTail(CalcContext ctx, double x, double n, double successes, double size)
+        {
+            var mass = GetMass(x, n, successes, size);
+            if (mass == 0)
+                return 0;
+
+            var minimum = Math.Max(0, n + successes - size);
+            var weight = 1d;
+            var sum = 0d;
+            for (; x > minimum; --x)
+            {
+                ctx.ThrowIfCancelled();
+                var numerator = RegisterMath.Multiply(x, size - successes - n + x);
+                var denominator = RegisterMath.Multiply(successes - x + 1, n - x + 1);
+                weight = RegisterMath.Multiply(weight, RegisterMath.Divide(numerator, denominator));
+                var next = RegisterMath.Add(sum, weight);
+                if (next == sum)
+                    break;
+
+                sum = next;
+            }
+
+            return Math.Min(1, RegisterMath.Multiply(mass, RegisterMath.Add(1, sum)));
         }
     }
 
@@ -430,26 +513,49 @@ internal static class Distributions
 
     private static ScalarValue GetNegativeBinomialDist(CalcContext ctx, double failures, double successes, double successProbability, bool cumulative)
     {
+        if (failures < 0 || successProbability is <= 0 or >= 1)
+            return XLError.NumberInvalid;
+
         failures = Math.Truncate(failures);
         successes = Math.Truncate(successes);
-        if (successProbability is < 0 or > 1 || failures < 0 || successes < 1)
+        if (successes < 1)
             return XLError.NumberInvalid;
 
+        // This probability is a power, and Excel does not change a power that is less than the smallest normal number.
+        if (failures == 0)
+        {
+            var exponent = RegisterMath.Multiply(successes, Math.Log(successProbability));
+            return double.IsInfinity(exponent) ? XLError.NumberInvalid : RegisterMath.Exp(exponent);
+        }
+
+        var secondShape = RegisterMath.Add(failures, 1);
         if (cumulative)
-            return SpecialFunctions.IncompleteBeta(successes, failures + 1, successProbability, 1 - successProbability).Lower;
+        {
+            var complement = RegisterMath.Subtract(1, successProbability);
+            return ToResult(WholeShapeBeta.GetTails(successes, secondShape, successProbability, complement).Lower);
+        }
 
-        // Excel has no mass for a probability of 0 or 1. Its documentation accepts them.
-        if (successProbability is 0 or 1)
-            return XLError.NumberInvalid;
+        var trials = RegisterMath.Add(successes, failures);
+        if (double.IsInfinity(trials))
+            return XLError.DivisionByZero;
 
-        // The last trial is always a success.
-        var trials = failures + successes;
-        return Statistical.GetBinomialMass(ctx, successes, trials, successProbability) * (successes / trials);
+        var density = ProbabilityMass.GetBetaDensity(successProbability, successes, secondShape);
+        var factor = XLMath.ToZeroIfSubnormal(RegisterMath.Divide(successProbability, trials));
+        return ToResult(double.IsFinite(density) ? RegisterMath.Multiply(density, factor) : density);
     }
 
     private static ScalarValue Phi(CalcContext ctx, double x)
     {
-        return XLMath.ToZeroIfSubnormal(NormalDistribution.Density(x));
+        return GetNormalDensity(x);
+    }
+
+    /// <summary>
+    /// The density of the standard normal distribution. Excel has an error for a square that is too large for a double, not
+    /// the limit of the function.
+    /// </summary>
+    internal static ScalarValue GetNormalDensity(double z)
+    {
+        return double.IsInfinity(z * z) ? XLError.NumberInvalid : NormalDistribution.Density(z);
     }
 
     private static ScalarValue TTails(CalcContext ctx, double x, double degreesOfFreedom, double tails)

@@ -3,8 +3,8 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// The functions that the statistical distributions use: the gamma function, the regularized incomplete gamma and beta
-/// functions, and their inverses. A probability in a tail has the same relative accuracy as the other probabilities.
+/// The functions that the statistical distributions use: the gamma function, the regularized incomplete beta functions, and
+/// their inverse. A probability in a tail has the same relative accuracy as the other probabilities.
 /// </summary>
 /// <remarks>
 /// Each loop has a limit. If the continued fraction of the beta function does not converge, the result is
@@ -73,40 +73,86 @@ internal static class SpecialFunctions
     }
 
     /// <summary>
-    /// The natural logarithm of the gamma function.
+    /// The natural logarithm of the gamma function. Excel calculates it with a rational function for each of three intervals.
     /// </summary>
     /// <param name="x">A number greater than 0.</param>
     internal static double LogGamma(double x)
     {
-        if (x >= 2.5)
-            return (x - 0.5) * Math.Log(x) - x + LogSqrt2Pi + XLMath.StirlingError(x);
+        const double minCenter = 0.7;
+        const double minSeries = 8;
+        if (x < minCenter)
+            return RegisterMath.Subtract(LogGammaOfCenter(RegisterMath.Add(x, 1)), Math.Log(x));
 
-        if (x < 0.5)
-            return LogGammaNearTwo(x) - XLMath.LogOnePlus(x) - Math.Log(x);
+        if (x < minSeries)
+            return LogGammaOfCenter(x);
 
-        // The logarithm is 0 at 1 and at 2. The series keeps the digits near them.
-        return x < 1.5
-            ? LogGammaNearTwo(x - 1) - XLMath.LogOnePlus(x - 1)
-            : LogGammaNearTwo(x - 2);
+        // Stirling's formula.
+        var product = RegisterMath.Multiply(x - 0.5, Math.Log(x));
+        var sum = RegisterMath.Add(RegisterMath.Subtract(product, x), ProbabilityMass.LogSqrt2Pi);
+        return RegisterMath.Add(sum, ProbabilityMass.GetStirlingSeries(x));
+    }
 
-        // The Taylor series of ln(gamma(2+z)) for z between -0.5 and 0.5. The factors are (-1)^k*(zeta(k)-1)/k.
-        static double LogGammaNearTwo(double z)
+    /// <summary>
+    /// The natural logarithm of the gamma function for a number from 0.7 to 8.
+    /// </summary>
+    private static double LogGammaOfCenter(double x)
+    {
+        ReadOnlySpan<double> numeratorNearOne =
+        [
+            -0.0013197882040786866, -0.04911446265811902, -0.38022218164752886, -0.9139496999798583, -0.6484448947931473,
+            0.08444954272660925, 0.17824801801297252, 0.03713648410519788, 0.0017229588753124984, 4.584763696465309E-06
+        ];
+        ReadOnlySpan<double> denominatorNearOne =
+        [
+            0.00024414062500000005, 0.015179725319263595, 0.1811125816700855, 0.7090705046673076, 1.097293435412016,
+            0.7156609687242211, 0.19252471992099643, 0.018873569341735803, 0.00046920726378311164
+        ];
+        ReadOnlySpan<double> numeratorBelowTwo =
+        [
+            0.0023873092153412494, 0.0229342658544273, 0.05430422061154502, 0.042228853771971823, 0.01112538134974981,
+            0.0008225599628169399, 5.398776377798661E-06, -4.4839231109042693E-08
+        ];
+        ReadOnlySpan<double> denominatorBelowTwo =
+        [
+            -7.62939453125E-06, 0.001206554919517492, 0.020257898631812196, 0.07438172852960556, 0.08958835847853176,
+            0.03985971337481304, 0.00626652309635617, 0.0002630570156181063
+        ];
+        ReadOnlySpan<double> numeratorAboveTwo =
+        [
+            -2.266786438166037, -29.907511646103817, -66.72197991305013, -2.063975725136574, 62.08239808377191,
+            33.24858631079838, 5.362058736627363, 0.26453758918914383, 0.0026730135451229087
+        ];
+        ReadOnlySpan<double> denominatorAboveTwo =
+        [
+            1.0000000000000002, 25.696574388700785, 123.4678964737532, 189.61325507101878, 113.27059743840893,
+            27.704029458859964, 2.6485411594408865, 0.08276042744897276, 0.0004955148084238959
+        ];
+
+        // The logarithm is 0 at 1 and at 2, so a factor of each function is the difference to one of these numbers.
+        if (x < 1.5)
+            return RegisterMath.Multiply(x - 1, GetQuotient(numeratorNearOne, denominatorNearOne, x));
+
+        if (x < 2)
         {
-            ReadOnlySpan<double> factors =
-            [
-                0.32246703342411322, -0.067352301053198095, 0.020580808427784548, -0.0073855510286739853, 0.0028905103307415233,
-                -0.001192753911703261, 0.00050966952474304242, -0.00022315475845357938, 9.9457512781808534e-5, -4.4926236738133142e-5,
-                2.0507212775670692e-5, -9.4394882752683959e-6, 4.3748667899074878e-6, -2.0392157538013662e-6, 9.5514121304074198e-7,
-                -4.492469198764566e-7, 2.1207184805554666e-7, -1.00432248239681e-7, 4.7698101693639806e-8, -2.2711094608943165e-8,
-                1.0838659214896954e-8, -5.1834750419700467e-9, 2.4836745438024783e-9, -1.1921401405860912e-9, 5.731367241678862e-10,
-                -2.7595228851242331e-10, 1.3304764374244489e-10, -6.4229645638381e-11, 3.1044247747322273e-11, -1.5021384080754142e-11
-            ];
-            const double firstFactor = 0.42278433509846714;
-            var sum = 0d;
-            for (var i = factors.Length - 1; i >= 0; --i)
-                sum = sum * z + factors[i];
+            var product = RegisterMath.Multiply(x, GetQuotient(numeratorBelowTwo, denominatorBelowTwo, x));
+            return RegisterMath.Multiply(x - 1, RegisterMath.Multiply(x - 2, product));
+        }
 
-            return z * (firstFactor + z * sum);
+        if (x <= 3)
+            return RegisterMath.Multiply(x - 2, GetQuotient(numeratorAboveTwo, denominatorAboveTwo, x));
+
+        // The gamma function of the number is a product and the gamma function of a number between 2 and 3.
+        var whole = Math.Floor(x);
+        var fraction = x - whole;
+        var factor = fraction + 2;
+        for (var i = 3; i < whole; ++i)
+            factor = RegisterMath.Multiply(factor, fraction + i);
+
+        return RegisterMath.Add(Math.Log(factor), LogGammaOfCenter(fraction + 2));
+
+        static double GetQuotient(ReadOnlySpan<double> numerator, ReadOnlySpan<double> denominator, double x)
+        {
+            return RegisterMath.Divide(RegisterMath.GetPolynomial(numerator, x), RegisterMath.GetPolynomial(denominator, x));
         }
     }
 
@@ -159,149 +205,6 @@ internal static class SpecialFunctions
         }
 
         return sum;
-    }
-
-    /// <summary>
-    /// The value <c>x^a*e^-x/gamma(a+1)</c>. For a whole number <paramref name="a"/>, it is the probability of the Poisson
-    /// distribution with the mean <paramref name="x"/>.
-    /// </summary>
-    internal static double GammaKernel(double a, double x)
-    {
-        if (x == 0)
-            return a == 0 ? 1 : 0;
-
-        // The product is exact enough only if each factor is a normal number.
-        const double maxFactorial = 170;
-        if (a <= maxFactorial)
-        {
-            var power = Math.Pow(x, a);
-            var exponential = Math.Exp(-x);
-            if (power is >= MinNormal and <= double.MaxValue && exponential >= MinNormal)
-                return power / Gamma(a + 1) * exponential;
-        }
-
-        if (a == 0)
-            return Math.Exp(-x);
-
-        return Math.Exp(-XLMath.StirlingError(a) - Deviance(a, x) - LogSqrt2Pi) / Math.Sqrt(a);
-    }
-
-    /// <summary>
-    /// The regularized incomplete gamma functions. They are the two tails of the gamma distribution with a scale of 1.
-    /// </summary>
-    /// <param name="a">The shape, a number greater than 0.</param>
-    /// <param name="x">A number that is 0 or more.</param>
-    internal static (double Lower, double Upper) IncompleteGamma(double a, double x)
-    {
-        if (x == 0)
-            return (0, 1);
-
-        if (double.IsPositiveInfinity(x))
-            return (1, 0);
-
-        if (a >= 1e8)
-            return IncompleteGammaOfLargeShape(a, x);
-
-        // The factor of the smallest shapes is not finite. Then the result has no digits.
-        var kernel = GammaKernel(a, x);
-        if (!double.IsFinite(kernel))
-            return (double.NaN, double.NaN);
-
-        if (x < a + 1)
-        {
-            // The series has only positive terms.
-            var sum = 1d;
-            var term = 1d;
-            for (var i = 1; i < MaxTerms; ++i)
-            {
-                term *= x / (a + i);
-                sum += term;
-                if (term < sum * Epsilon)
-                    break;
-            }
-
-            var lower = Math.Min(1, kernel * sum);
-            return (lower, 1 - lower);
-        }
-
-        // The continued fraction does not converge for the largest numbers. The tail is too small for a double.
-        if (kernel == 0)
-            return (1, 0);
-
-        // The continued fraction of Legendre, calculated with the method of Lentz.
-        var b = x + 1 - a;
-        var c = double.PositiveInfinity;
-        var d = 1 / b;
-        var fraction = d;
-        for (var i = 1; i < MaxTerms; ++i)
-        {
-            var numerator = -i * (i - a);
-            b += 2;
-            d = 1 / (numerator * d + b);
-            c = b + numerator / c;
-            var factor = c * d;
-            fraction *= factor;
-            if (Math.Abs(factor - 1) < 1e-16)
-                break;
-        }
-
-        var upper = Math.Min(1, kernel * a * fraction);
-        return (1 - upper, upper);
-    }
-
-    /// <summary>
-    /// The first two terms of the uniform asymptotic expansion of Temme. The other terms do not change the result for a
-    /// shape of 1E+8 or more.
-    /// </summary>
-    private static (double Lower, double Upper) IncompleteGammaOfLargeShape(double a, double x)
-    {
-        var deviance = Deviance(a, x);
-        var z = Math.CopySign(Math.Sqrt(2 * deviance), x - a);
-        var eta = z / Math.Sqrt(a);
-        var factor = Math.Abs(eta) < 1e-5
-            ? eta / 12 - 1 / 3d
-            : a / (x - a) - 1 / eta;
-        var correction = Math.Exp(-deviance) / Math.Sqrt(2 * Math.PI * a) * factor;
-        return (NormalDistribution.Cumulative(z) - correction, NormalDistribution.Cumulative(-z) + correction);
-    }
-
-    /// <summary>
-    /// The value for which <see cref="IncompleteGamma"/> gives the probability of a tail.
-    /// </summary>
-    /// <param name="a">The shape, a number greater than 0.</param>
-    /// <param name="probability">The probability of the tail, a number from 0 to 1.</param>
-    /// <param name="isUpper">Is it the probability of the upper tail?</param>
-    internal static double InverseIncompleteGamma(double a, double probability, bool isUpper)
-    {
-        if (probability is 0 or 1)
-            return (probability == 0) == isUpper ? double.PositiveInfinity : 0;
-
-        // The smaller tail has more digits. The difference is exact for a probability above 0.5.
-        if (probability > 0.5)
-        {
-            probability = 1 - probability;
-            isUpper = !isUpper;
-        }
-
-        // The transformation of Wilson and Hilferty.
-        var z = NormalDistribution.Inverse(probability);
-        var root = 1 - 1 / (9 * a) + (isUpper ? -z : z) / (3 * Math.Sqrt(a));
-        var start = root > 0 ? a * root * root * root : 0;
-        if (!isUpper)
-        {
-            // The lower tail is less than x^a/gamma(a+1).
-            var limit = Math.Exp((Math.Log(probability) + LogGamma(a + 1)) / a);
-            if (limit < MinNormal && IncompleteGamma(a, MinNormal).Lower >= probability)
-                return 0;
-
-            start = Math.Max(start, limit);
-        }
-
-        return FindQuantile(probability, isUpper, start, x =>
-        {
-            var (lower, upper) = IncompleteGamma(a, x);
-            return (isUpper ? upper : lower, a * GammaKernel(a, x));
-        });
     }
 
     /// <summary>
@@ -426,7 +329,7 @@ internal static class SpecialFunctions
             // The logarithm of the ratio has almost a normal distribution.
             var z = NormalDistribution.Inverse(probability);
             var start = Math.Max(limit, a / b * Math.Exp(z * Math.Sqrt(1 / a + 1 / b)));
-            return FindQuantile(probability, false, start, ratio =>
+            return FindQuantile(probability, start, ratio =>
             {
                 var (x, y) = SplitRatio(ratio);
                 return (IncompleteBeta(a, b, x, y).Lower, BetaKernel(a, b, x, y));
@@ -445,18 +348,17 @@ internal static class SpecialFunctions
     }
 
     /// <summary>
-    /// Find the positive value at which the tail of a distribution has a probability.
+    /// Find the positive value at which the lower tail of a distribution has a probability.
     /// </summary>
     /// <param name="probability">The probability of the tail.</param>
-    /// <param name="isUpper">Is it the upper tail, which becomes smaller for a larger value?</param>
     /// <param name="start">The first value of the search.</param>
     /// <param name="getTail">
     /// Get the probability of the tail at a value, and the density of the distribution of the logarithm of the value.
     /// </param>
-    private static double FindQuantile(double probability, bool isUpper, double start, Func<double, (double Tail, double Density)> getTail)
+    private static double FindQuantile(double probability, double start, Func<double, (double Tail, double Density)> getTail)
     {
         // The method of Newton for the logarithm of the tail as a function of the logarithm of the value. This function
-        // is concave for the gamma and the beta distribution, so the method converges from one side. A step out of the
+        // is concave for the beta distribution, so the method converges from one side. A step out of the
         // interval that has the result becomes a bisection.
         const int maxSteps = 200;
         var (low, high) = (0d, double.PositiveInfinity);
@@ -471,17 +373,17 @@ internal static class SpecialFunctions
             if (tail == probability)
                 return value;
 
-            if (tail < probability == isUpper)
-                high = value;
-            else
+            if (tail < probability)
                 low = value;
+            else
+                high = value;
 
             var quotient = tail / probability;
             var difference = quotient is > 0 and < double.PositiveInfinity
                 ? Math.Log(quotient)
                 : Math.Log(tail) - Math.Log(probability);
             var step = difference * (tail / density);
-            var next = value * Math.Exp(isUpper ? step : -step);
+            var next = value * Math.Exp(-step);
             if (next > low && next < high)
             {
                 // A step near the result becomes smaller until it has only rounding errors.

@@ -155,7 +155,6 @@ public class FunctionLimitTests
     [TestCase("ASINH(-1E-9)", -1e-9)]
     [TestCase("WEIBULL.DIST(0,1,3,FALSE)", 0)]
     [TestCase("CHISQ.DIST(0,2,FALSE)", 0.5)] // Same distribution as GAMMA.DIST(0,1,2,FALSE)
-    [TestCase("NEGBINOM.DIST(3,2,1,TRUE)", 1)]
     [TestCase("MODE(5,\"7\",\"7\",5)", 5)]
     [TestCase("MODE.SNGL(4,TRUE,TRUE,4)", 4)]
     [TestCase("MODE.MULT(4,\"x\",4)", 4)]
@@ -196,6 +195,8 @@ public class FunctionLimitTests
     [TestCase("WEIBULL.DIST(1E200,2,1,TRUE)", XLError.NumberInvalid)]
     [TestCase("WEIBULL.DIST(1E200,2,1,FALSE)", XLError.NumberInvalid)]
     [TestCase("NEGBINOM.DIST(3,2,1,FALSE)", XLError.NumberInvalid)]
+    [TestCase("NEGBINOM.DIST(3,2,1,TRUE)", XLError.NumberInvalid)]
+    [TestCase("NORMDIST(0,0,EXP(-714),FALSE)", XLError.DivisionByZero)] // The divisor is 0 for Excel
     [TestCase("NEGBINOMDIST(3,2,0)", XLError.NumberInvalid)]
     [TestCase("T.DIST(2,0.9,FALSE)", XLError.DivisionByZero)]
     [TestCase("T.DIST(2,0.9,TRUE)", XLError.NumberInvalid)]

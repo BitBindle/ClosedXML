@@ -86,8 +86,8 @@ public class BesselAndErrorFunctionTests
     [TestCase("ERF(-0.6)", -0.60385609084792591)]
     [TestCase("ERF(2.5)", 0.99959304798255504)]
     [TestCase("ERF(-1E308)", -1)]
-    [TestCase("ERF(5,6)", 1.5374382746913224e-12)] // The difference of two values near 1 has only few digits
-    [TestCase("ERF(-6,-5)", 1.5374382746913224e-12)]
+    [TestCase("ERF(5,6)", 1.5374368445009168e-12)] // Excel subtracts two numbers near 1. The result has only few digits.
+    [TestCase("ERF(-6,-5)", 1.5374368445009168e-12)]
     [TestCase("ERF(-1,2)", 1.8380230579686676)]
     [TestCase("ERF(2,-1)", -1.8380230579686676)]
     [TestCase("ERFC(0)", 1)]

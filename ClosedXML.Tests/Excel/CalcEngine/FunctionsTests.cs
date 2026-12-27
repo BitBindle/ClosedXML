@@ -25,7 +25,6 @@ public class FunctionsTests
     [TestCase("PPMT(-0.9,1,10000,1000)")]
     [TestCase("SLN(1E+308,-1E+308,1)")]
     [TestCase("CONVERT(1E+300,\"Ym\",\"ym\")")]
-    [TestCase("NORMDIST(0,0,EXP(-714),FALSE)")]
     [TestCase("PERCENTILE({-1E+308,1E+308},0.5)")]
     [TestCase("CORREL({1E+200,-1E+200},{1E+200,-1E+200})")]
     [TestCase("SLOPE({1E+200,-1E+200},{1E+200,-1E+200})")]

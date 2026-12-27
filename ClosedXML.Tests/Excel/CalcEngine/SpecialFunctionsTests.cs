@@ -20,10 +20,10 @@ public class SpecialFunctionsTests
     [TestCase(1e4, 10500, 0.9999995724127545, 4.275872455059647e-7)]
     [TestCase(1e6, 998000, 0.0226961140067368, 0.9773038859932632)]
     [TestCase(3, 0, 0, 1)]
-    [TestCase(3, double.PositiveInfinity, 1, 0)]
+    [TestCase(3, 1e300, 1, 0)]
     public void IncompleteGamma_has_accurate_tails(double a, double x, double lower, double upper)
     {
-        var actual = SpecialFunctions.IncompleteGamma(a, x);
+        var actual = IncompleteGamma.GetTails(a, x);
         Assert.AreEqual(lower, actual.Lower, lower * 1e-12);
         Assert.AreEqual(upper, actual.Upper, upper * 1e-12);
     }
@@ -85,11 +85,11 @@ public class SpecialFunctionsTests
             {
                 foreach (var isUpper in new[] { true, false })
                 {
-                    var gamma = SpecialFunctions.InverseIncompleteGamma(a, probability, isUpper);
-                    Assert.IsTrue(gamma >= 0, $"{a}, {probability}, {isUpper}");
+                    // The result is not a number if no result is found.
+                    var gamma = IncompleteGamma.GetQuantile(a, probability, isUpper, 1);
+                    Assert.IsFalse(gamma < 0, $"{a}, {probability}, {isUpper}");
                     foreach (var b in new[] { 1e-10, 2, 1e9 })
                     {
-                        // The result is not a number if no result is found.
                         var beta = SpecialFunctions.InverseIncompleteBeta(a, b, probability, isUpper);
                         Assert.IsFalse(beta < 0, $"{a}, {b}, {probability}, {isUpper}");
                     }
