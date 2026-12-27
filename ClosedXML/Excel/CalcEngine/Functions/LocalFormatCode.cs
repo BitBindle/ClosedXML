@@ -29,6 +29,11 @@ internal sealed class LocalFormatCode
     private const char Minute = 'N';
 
     /// <summary>
+    /// The end of a month in the format of a <see cref="DatePart"/>. The characters after it are not a part of the result.
+    /// </summary>
+    internal const char EndOfMonth = '\uF8FF';
+
+    /// <summary>
     /// The letters of a language and the English letters for them. A lower case letter is also for the upper case letter, if the
     /// upper case letter is not in the list. The letter <c>a</c> of the year in Spanish, French, Italian and Portuguese is not in
     /// the list, because <see cref="TextFormat"/> reads it.
@@ -79,8 +84,7 @@ internal sealed class LocalFormatCode
         _culture = culture;
         _names = names;
         _letters = letters;
-        _decimalSeparator = culture.NumberFormat.NumberDecimalSeparator[0];
-        _groupSeparator = culture.NumberFormat.NumberGroupSeparator is [var separator, ..] ? separator : default;
+        (_decimalSeparator, _groupSeparator) = GetSeparators(culture);
         _hasDateSlash = !Letters.ContainsKey(culture.TwoLetterISOLanguageName) || culture.DateTimeFormat.DateSeparator == "/";
         _result = new StringBuilder(text.Length + 8);
     }
@@ -96,7 +100,7 @@ internal sealed class LocalFormatCode
     {
         var names = TextFormatNames.Get(culture);
         var letters = GetLetters(culture);
-        if (letters == EnglishLetters && names == TextFormatNames.English && culture.NumberFormat is { NumberDecimalSeparator: ['.', ..], NumberGroupSeparator: [',', ..] })
+        if (letters == EnglishLetters && names == TextFormatNames.English && GetSeparators(culture) is ('.', ','))
             return (text, []);
 
         var code = new LocalFormatCode(text, culture, names, letters);
@@ -126,12 +130,22 @@ internal sealed class LocalFormatCode
         return !hasBothLetters && Letters.TryGetValue(language, out var letters) ? letters : EnglishLetters;
     }
 
+    private static (char DecimalSeparator, char GroupSeparator) GetSeparators(CultureInfo culture)
+    {
+        // For some languages, e.g. Arabic, .NET has separators that the settings of Windows do not have.
+        var format = culture.NumberFormat;
+        return format.NumberDecimalSeparator[0] is '.' or ','
+            ? (format.NumberDecimalSeparator[0], format.NumberGroupSeparator is [var groupSeparator, ..] ? groupSeparator : default)
+            : ('.', ',');
+    }
+
     private bool TryAddSection(ReadOnlySpan<char> section)
     {
-        var (isDate, hasSlash) = GetKind(section);
+        var (isDate, hasSlash, hasText) = GetKind(section);
         var hasPart = false;
         var hasSecond = false;
-        var hasFraction = false;
+        var hasTime = false;
+        var fractionDigits = 0;
         var firstPart = _parts.Count;
         var start = _result.Length;
         var language = "";
@@ -149,7 +163,9 @@ internal sealed class LocalFormatCode
                 if (token.StartsWith("[$"))
                     language = token.ToString();
 
-                hasSecond |= GetElapsedLetter(token) is 's' or 'S';
+                var elapsedLetter = GetElapsedLetter(token);
+                hasTime |= elapsedLetter is not null;
+                hasSecond |= elapsedLetter is 's' or 'S';
                 AddBracket(token);
             }
             else if (IsSign(token))
@@ -158,6 +174,7 @@ internal sealed class LocalFormatCode
             }
             else if (GetLetter(token[0]) is { } letter)
             {
+                hasTime |= letter is 'h' or 's' or Minute;
                 hasSecond |= letter == 's';
                 if (letter is Month or Minute)
                     AddPart(letter, length);
@@ -178,7 +195,10 @@ internal sealed class LocalFormatCode
                 var rest = section[(i + length)..];
                 if (!isDate)
                 {
-                    AddNumberSeparator(token, section[..i], rest, hasSlash);
+                    if (hasText)
+                        AddText(token);
+                    else
+                        AddNumberSeparator(token, section[..i], rest, hasSlash);
                 }
                 else if (token[0] == _decimalSeparator && !hasPart)
                 {
@@ -187,7 +207,8 @@ internal sealed class LocalFormatCode
                 }
                 else if (token[0] == _decimalSeparator && hasSecond && rest.StartsWith('0'))
                 {
-                    hasFraction = true;
+                    var digits = rest.IndexOfAnyExcept('0');
+                    fractionDigits = Math.Max(fractionDigits, digits < 0 ? rest.Length : digits);
                     _result.Append('.', length);
                 }
                 else
@@ -211,30 +232,39 @@ internal sealed class LocalFormatCode
             return true;
         }
 
-        // The library rounds a time to its last part, so the minute needs the same parts.
-        var time = !hasSecond ? "h:mm" : hasFraction ? "h:mm:ss.000" : "h:mm:ss";
+        if (firstPart == _parts.Count)
+            return true;
+
+        // The library rounds a time to the digits of the second, so each part needs the same digits. A time that rounds to midnight
+        // is on the next day. The month does not need the symbol of a currency before the language.
+        var time = fractionDigits == 0 ? "h:mm:ss" : "h:mm:ss." + new string('0', fractionDigits);
+        var languageStart = language.IndexOf('-');
+        var monthStart = languageStart < 0 ? string.Empty : "[$" + language[languageStart..];
+        var monthEnd = hasTime ? $"\"{EndOfMonth}\"{time}" : string.Empty;
         for (var i = firstPart; i < _parts.Count; ++i)
-            _parts[i] = _parts[i] with { Format = _parts[i].IsMinute ? time : language + _parts[i].Format };
+            _parts[i] = _parts[i] with { Format = _parts[i].IsMinute ? time : monthStart + _parts[i].Format + monthEnd };
 
         return true;
     }
 
     /// <summary>
-    /// Has the section a part of a date, and has it a slash?
+    /// Has the section a part of a date, a slash and the text of the value?
     /// </summary>
-    private (bool IsDate, bool HasSlash) GetKind(ReadOnlySpan<char> section)
+    private (bool IsDate, bool HasSlash, bool HasText) GetKind(ReadOnlySpan<char> section)
     {
         var isDate = false;
         var hasSlash = false;
+        var hasText = false;
         for (int i = 0, length; i < section.Length; i += length)
         {
             length = GetTokenLength(section[i..]);
             var token = section.Slice(i, length);
             hasSlash |= token[0] == '/';
+            hasText |= token[0] == '@';
             isDate |= IsDatePart(token);
         }
 
-        return (isDate, hasSlash);
+        return (isDate, hasSlash, hasText);
     }
 
     /// <summary>
@@ -364,6 +394,8 @@ internal sealed class LocalFormatCode
     /// <param name="Placeholder">The character in the format at the place of the part.</param>
     /// <param name="IsMinute">Is the part the minute? If not, it is the month.</param>
     /// <param name="Length">The number of letters.</param>
-    /// <param name="Format">The English format that has the part. The minute is after the first colon.</param>
+    /// <param name="Format">
+    /// The English format that has the part. The minute is after the first colon. The month is before <see cref="EndOfMonth"/>.
+    /// </param>
     internal sealed record DatePart(char Placeholder, bool IsMinute, int Length, string Format);
 }
