@@ -77,6 +77,7 @@ namespace ClosedXML.Excel
             _protection = new XLSheetProtection(DefaultProtectionAlgorithm);
             AutoFilter = new XLAutoFilter();
             ConditionalFormats = new XLConditionalFormats(this);
+            ExtensionRules = new XLExtensionRules(this);
             SparklineGroupsInternal = new XLSparklineGroups(this);
             Internals = new XLWorksheetInternals
             {
@@ -1674,6 +1675,7 @@ namespace ClosedXML.Excel
                 sheetListeners.Add(worksheet.DataValidations);
                 sheetListeners.AddRange(worksheet.SparklineGroupsInternal);
                 sheetListeners.Add(worksheet.ConditionalFormats);
+                sheetListeners.Add(worksheet.ExtensionRules);
             }
 
             return sheetListeners;
@@ -2113,9 +2115,10 @@ namespace ClosedXML.Excel
             // This can add a range to the repository, so do it before the read of the repository.
             var area = Excel.Area.FromRangeAddress(range.RangeAddress);
             var isDelete = columnsShifted < 0;
+
+            // A delete can remove the last condition of a filter.
+            var filteredRows = _isFilterChange || !isDelete ? [] : GetFilteredRows();
             var markers = isDelete ? BeforeDeleteOfRange(area, rows: false) : BeforeInsertOfRange(area, GetLostArea(area, columnsShifted, rows: false), rows: false);
-            var shift = new XLCellShift(this, area, !isDelete, IsRowShift: false);
-            var changedTables = GetTablesWithChangedCells(shift);
             var rangesToShift = GetRangesToShift(isDelete, address => address.FirstAddress.ColumnNumber, address => address.LastAddress.ColumnNumber);
 
             // The range also moves, so the shift needs a range that keeps the address.
@@ -2136,8 +2139,7 @@ namespace ClosedXML.Excel
             foreach (var table in Tables)
                 table.RenameRemovedFields();
 
-            foreach (var table in changedTables)
-                table.ReadFieldsAfterChange(shift.MovedArea);
+            ShowRowsOutsideOfFilters(filteredRows, null);
         }
 
         /// <summary>
@@ -2170,6 +2172,7 @@ namespace ClosedXML.Excel
             // A shift does not remove the rules of full rows and full columns.
             DataValidations.Delete(Excel.Area.Full);
             ConditionalFormats.RemoveAll();
+            ExtensionRules.RemoveAll();
 
             var otherDateRanges = Workbook.WorksheetsInternal
                 .SelectMany<XLWorksheet, IXLSparklineGroup>(sheet => sheet.SparklineGroupsInternal)
@@ -2423,6 +2426,11 @@ namespace ClosedXML.Excel
 
         internal XLConditionalFormats ConditionalFormats { get; }
 
+        /// <summary>
+        /// The conditional formats that the file has only in the extension list of the sheet.
+        /// </summary>
+        internal XLExtensionRules ExtensionRules { get; }
+
         public IXLSparklineGroups SparklineGroups => SparklineGroupsInternal;
 
         public IXLRanges SelectedRanges
@@ -2598,7 +2606,7 @@ namespace ClosedXML.Excel
             var newArea = new Area(headerRow.FirstPoint, new Point(headerRow.BottomRow + 1, headerRow.RightColumn));
             ArrayFormulaShiftCheck.ThrowIfInsertSplits(this, rows: true, newArea.BottomRow, 1, newArea.LeftColumn, newArea.RightColumn);
             var insert = new XLCellShift(this, newArea.SliceFromBottom(1), IsInsert: true, IsRowShift: true);
-            TableOverlapCheck.ThrowIfTablesOverlap(this, [insert], newArea: newArea);
+            TableOverlapCheck.ThrowIfShiftBreaksTables(this, [insert], newArea: newArea);
         }
 
         internal static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)

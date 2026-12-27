@@ -459,10 +459,6 @@ public class TableTotalCellTests
         Write("empty formula", ws => ws.Cell("B5").FormulaA1 = ""),
         Write("empty dynamic formula", ws => ws.Cell("B5").SetDynamicFormulaA1(null)),
         Write("clear", ws => ws.Cell("B5").Clear()),
-        Write("delete and shift up", ws => ws.Cell("B5").Delete(XLShiftDeletedCells.ShiftCellsUp)),
-        Write("delete and shift left", ws => ws.Cell("B5").Delete(XLShiftDeletedCells.ShiftCellsLeft)),
-        Write("insert above", ws => ws.Cell("B5").InsertCellsAbove(1)),
-        Write("insert before", ws => ws.Cell("B5").InsertCellsBefore(1)),
     ];
 
     [TestCaseSource(nameof(Removals))]
@@ -479,59 +475,6 @@ public class TableTotalCellTests
         table.Name = "Other";
         Assert.False(table.Worksheet.Cell("B5").HasFormula);
         Assert.AreEqual("SUBTOTAL(109,[A])", table.Worksheet.Cell("A5").FormulaA1);
-    }
-
-    [Test]
-    [Issue("230")]
-    public void Shift_of_a_part_of_the_table_moves_a_formula_to_a_totals_cell()
-    {
-        using var wb = new XLWorkbook();
-        var table = CreateTableWithTotals(wb);
-        table.Worksheet.Cell("B6").FormulaA1 = "MAX(B2:B3)";
-
-        table.Worksheet.Cell("B3").Delete(XLShiftDeletedCells.ShiftCellsUp);
-
-        Assert.AreEqual(("MAX(B2)", XLTotalsRowFunction.Custom), (table.Worksheet.Cell("B5").FormulaA1, table.Field("B").TotalsRowFunction));
-        Assert.AreEqual(XLTotalsRowFunction.Sum, table.Field("A").TotalsRowFunction);
-    }
-
-    private static readonly TestCaseData[] HeaderShifts =
-    [
-        Shift("delete and shift up", ws => ws.Cell("A1").Delete(XLShiftDeletedCells.ShiftCellsUp), "3", "B", "C"),
-        Shift("delete and shift left", ws => ws.Cell("A1").Delete(XLShiftDeletedCells.ShiftCellsLeft), "B", "C", "x"),
-        Shift("delete of two cells", ws => ws.Range("A1:B1").Delete(XLShiftDeletedCells.ShiftCellsLeft), "C", "x", "Column3"),
-        Shift("insert above", ws => ws.Cell("B1").InsertCellsAbove(1), "A", "Column2", "C"),
-        Shift("insert before", ws => ws.Cell("B1").InsertCellsBefore(1), "A", "Column2", "B"),
-        Shift("equal name", ws =>
-        {
-            ws.Cell("D1").Value = "B";
-            ws.Cell("C1").Delete(XLShiftDeletedCells.ShiftCellsLeft);
-        }, "A", "B", "B2"),
-    ];
-
-    private static TestCaseData Shift(string name, Action<IXLWorksheet> shift, params string[] expected) => new TestCaseData(shift, expected).SetArgDisplayNames(name);
-
-    [TestCaseSource(nameof(HeaderShifts))]
-    [Issue("230")]
-    public void Shift_of_a_part_of_the_header_row_gives_the_fields_the_new_texts(Action<IXLWorksheet> shift, string[] expected)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet("S");
-        var table = ws.Cell("A1").InsertData(new object[] { ("A", "B", "C"), (3, 10, 100), (1, 20, 200) }).CreateTable("T");
-        ws.Cell("D1").Value = "x";
-        var otherSheet = wb.AddWorksheet();
-        for (var i = 0; i < 3; ++i)
-            otherSheet.Cell(i + 1, 1).FormulaA1 = $"COLUMN(T[{"ABC"[i]}])";
-
-        shift(ws);
-
-        CollectionAssert.AreEqual(expected, table.Fields.Select(field => field.Name));
-        CollectionAssert.AreEqual(expected, ws.Cells("A1:C1").Select(cell => cell.GetText()));
-        for (var i = 0; i < 3; ++i)
-        {
-            var cell = otherSheet.Cell(i + 1, 1);
-            Assert.AreEqual(($"COLUMN(T[{expected[i]}])", (XLCellValue)(i + 1)), (cell.FormulaA1, cell.Value));
-        }
     }
 
     [Test]
@@ -673,28 +616,6 @@ public class TableTotalCellTests
         Assert.AreEqual(expectedFormula, cell.FormulaA1);
         Assert.AreEqual(expectedValue is { } value ? (XLCellValue)value : cell.Value, cell.Value);
         Assert.AreEqual(expectedValue is null, cell.Value.IsError);
-    }
-
-    [TestCase("B2:B2", true, "B6")]
-    [TestCase("B4:B5", true, "B6")]
-    [TestCase("B5:B5", false, "C5")]
-    [Issue("230")]
-    public void Total_of_the_user_has_its_table_when_an_insert_moves_only_its_cell_out_of_the_table(string range, bool insertRows, string totalsCell)
-    {
-        using var wb = new XLWorkbook();
-        var table = CreateTable(wb).SetShowTotalsRow();
-        var ws = table.Worksheet;
-        table.Field("A").TotalsRowFormulaA1 = "MAX([A])";
-        table.Field("B").TotalsRowFormulaA1 = "SUM([A])";
-
-        if (insertRows)
-            ws.Range(range).InsertRowsAbove(1);
-        else
-            ws.Range(range).InsertColumnsBefore(1);
-
-        Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
-        Assert.AreEqual(("SUM(T[A])", (XLCellValue)6), (ws.Cell(totalsCell).FormulaA1, ws.Cell(totalsCell).Value));
-        Assert.AreEqual("MAX([A])", ws.Cell("A5").FormulaA1);
     }
 
     [TestCase(null, "SUM(T[A])")]

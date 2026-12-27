@@ -285,6 +285,7 @@ header cell gets a blank value or an empty text, the field gets a name such as *
 `IXLRange.Transpose` can move the tables below and beside the range. If a table would overlap a different table or the
 autofilter of the sheet, the method throws `InvalidOperationException` and does not change the sheet. It also throws
 if a table would lose its last data row, or if an array formula with more than one cell would move into a table.
+The method also throws this exception if it would move only some cells of a table.
 
 The text of a rich text in a header cell is also the name of the field. Each change of the rich text
 renames the field and keeps the formats. If another field has the new text, the change throws
@@ -371,11 +372,14 @@ Table can display a totals row. Totals row usually contains formulas that
 summarize the field values. Whether the totals row is displayed or not is
 determined by the `IXLTable.ShowTotalsRow` property.
 
-Two tables cannot have the same cells. The totals row moves the cells below the
-table down. A table below moves only if the first table has all its columns.
-Otherwise the property throws an ``InvalidOperationException`` if the totals row
-would be in the other table. An insert, a delete and ``AppendData`` have the same
-rule. The autofilter of the sheet has the same rule as a table.
+The totals row moves the cells below the table down. If this moves only some
+columns of a different table, the property throws an ``InvalidOperationException``
+and does not change the sheet. Excel also refuses such a change. An insert, a delete
+and ``AppendData`` have the same rule. For a shift to the right or to the left, the
+rule applies to the rows of a table.
+
+Two tables cannot have the same cells. A change that puts a table on cells of
+a different table or of the autofilter of the sheet throws the same exception.
 
 Methods that modify totals row will throw an exception if the table doesn't
 show totals row.

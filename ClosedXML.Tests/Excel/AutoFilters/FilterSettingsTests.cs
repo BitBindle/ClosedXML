@@ -744,15 +744,15 @@ public class FilterSettingsTests
 
     [Test]
     [Issue("248")]
-    public void Shift_of_cells_above_a_totals_row_does_not_move_the_sort_state([Values(SortPlace.Table, SortPlace.TableFilter)] SortPlace place)
+    public void Shift_of_cells_before_a_part_of_a_table_does_not_move_the_sort_state([Values(SortPlace.Table, SortPlace.TableFilter)] SortPlace place)
     {
         const string sortState = """<sortState ref="A2:C10"><sortCondition ref="B2:B10" /></sortState>""";
         using var file = CreateSortedFile(place, sortState, range: "A1:C10");
         using var wb = new XLWorkbook(file);
         wb.Worksheet(1).Table("T").ShowTotalsRow = true;
 
-        // The table does not move, because its totals row does not move.
-        wb.Worksheet(1).Range("A1:A10").InsertColumnsBefore(1);
+        // The insert does not move the totals row.
+        Assert.Throws<InvalidOperationException>(() => wb.Worksheet(1).Range("A1:A10").InsertColumnsBefore(1));
 
         Assert.AreEqual((true, 2), (GetFilter(wb, place).Sorted, GetFilter(wb, place).SortColumn));
         AssertSortState(sortState, wb, place);

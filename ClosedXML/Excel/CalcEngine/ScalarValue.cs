@@ -294,13 +294,15 @@ namespace ClosedXML.Excel.CalcEngine
             if (string.IsNullOrWhiteSpace(text) || text.Length > MaxNumberTextLength)
                 return XLError.IncompatibleValue;
 
-            // Each number, percent, fraction, date and time has an ASCII digit. A text without a
-            // digit is not a number. This check also stops texts such as 'Infinity' or 'NaN'.
+            // Each number, percent, fraction, date and time has a digit. A text without a digit is not a number. This check also
+            // stops texts such as 'Infinity' or 'NaN'. The spaces of the text are important for a date.
+            var dateText = text;
+            text = LocalNumberText.ToAscii(text, culture);
+
+            // The digits, the separators and the date patterns depend on the locale, also when the text is not a number.
+            CalculationRecorder.Current?.LocaleIfDigit(text);
             if (text.AsSpan().IndexOfAnyInRange('0', '9') < 0)
                 return XLError.IncompatibleValue;
-
-            // The separators and the date patterns depend on the locale, also when the text is not a number.
-            CalculationRecorder.Current?.Locale();
 
             // Numbers without a symbol. This is the faster check.
             // Format 1 '0'
@@ -320,7 +322,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (NumberTextParser.TryParse(text, culture, out var result))
                 return result;
 
-            if (ToSerialDateTime(text, culture, timeProvider, use1904DateSystem, out var serialDateTime))
+            if (LocalNumberText.HasDateSpaces(dateText, culture) && AsciiToSerialDateTime(text, culture, timeProvider, use1904DateSystem, out var serialDateTime))
                 return serialDateTime;
 
             return XLError.IncompatibleValue;
@@ -497,20 +499,21 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static readonly string[] DateFormat15DatePatterns = { "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy" };
 
+        // The patterns with 24 hours are first, because the text for AM and PM can be empty.
         private static readonly string[] DateFormat15Patterns =
         {
             "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy",
-            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
             "d-MMM-yyyy H:m", "d-MMMM-yyyy H:m", "d-MMM-yy H:m", "d-MMMM-yy H:m",
+            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
         };
 
         private static readonly string[] DateFormat15PatternsWithSeconds =
         {
             "d-MMM-yyyy", "d-MMMM-yyyy", "d-MMM-yy", "d-MMMM-yy",
-            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
             "d-MMM-yyyy H:m", "d-MMMM-yyyy H:m", "d-MMM-yy H:m", "d-MMMM-yy H:m",
-            "d-MMM-yyyy h:m:s tt", "d-MMMM-yyyy h:m:s tt", "d-MMM-yy h:m:s tt", "d-MMMM-yy h:m:s tt",
+            "d-MMM-yyyy h:m tt", "d-MMMM-yyyy h:m tt", "d-MMM-yy h:m tt", "d-MMMM-yy h:m tt",
             "d-MMM-yyyy H:m:s", "d-MMMM-yyyy H:m:s", "d-MMM-yy H:m:s", "d-MMMM-yy H:m:s",
+            "d-MMM-yyyy h:m:s tt", "d-MMMM-yyyy h:m:s tt", "d-MMM-yy h:m:s tt", "d-MMMM-yy h:m:s tt",
         };
 
         public static bool ToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
@@ -519,12 +522,52 @@ namespace ClosedXML.Excel.CalcEngine
             if (text.Length > MaxNumberTextLength)
                 return false;
 
-            // The date patterns and the names of the months depend on the locale.
-            CalculationRecorder.Current?.LocaleIfDigit(text);
+            // The spaces, the date patterns and the names of the months depend on the locale.
+            var ascii = LocalNumberText.ToAscii(text, culture);
+            CalculationRecorder.Current?.LocaleIfDigit(ascii);
+            return LocalNumberText.HasDateSpaces(text, culture) && AsciiToSerialDateTime(ascii, culture, timeProvider, use1904DateSystem, out serialDateTime);
+        }
 
+        /// <summary>
+        /// Read a date or a time from a text without the characters that <see cref="LocalNumberText.ToAscii"/> replaces.
+        /// </summary>
+        private static bool AsciiToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
+        {
+            if (DateTimeParser.HasUnknownDayPeriod(text, culture))
+            {
+                serialDateTime = default;
+                return false;
+            }
+
+            text = RemoveHyphenAfterTime(LocalNumberText.ReplaceWords(text, culture, timeProvider), culture, timeProvider, use1904DateSystem);
             return TryParseDate(text, culture, timeProvider, use1904DateSystem, hasTime: true, out serialDateTime) ||
                    TryParseTime(text, culture, out serialDateTime) ||
                    TryParseDateAndTime(text, culture, timeProvider, use1904DateSystem, out serialDateTime);
+        }
+
+        /// <summary>
+        /// Replace a hyphen after a time with a space. Excel ignores it at the end of a text, e.g. <c>1:30-</c>, and it can be between
+        /// a time and a date, e.g. <c>1:30-5-5</c>.
+        /// </summary>
+        private static string RemoveHyphenAfterTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
+        {
+            var colon = text.LastIndexOf(':');
+            if (colon < 0)
+                return text;
+
+            // The last digit of the time is before the hyphen. In "1:-5", the hyphen is not after the time.
+            var hyphen = text.IndexOf('-', colon);
+            var lastPart = hyphen < 0 ? [] : text.AsSpan(colon + 1, hyphen - colon - 1).Trim(' ');
+            if (lastPart.IsEmpty || lastPart.ContainsAnyExceptInRange('0', '9'))
+                return text;
+
+            var date = text[(hyphen + 1)..].Trim(' ');
+            if (date.Length == 0)
+                return text[..hyphen].TrimEnd(' ');
+
+            return TryParseDate(date, culture, timeProvider, use1904DateSystem, hasTime: false, out _)
+                ? string.Concat(text.AsSpan(0, hyphen), " ", date)
+                : text;
         }
 
         /// <summary>

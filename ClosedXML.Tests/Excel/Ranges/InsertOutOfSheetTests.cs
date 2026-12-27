@@ -132,7 +132,7 @@ namespace ClosedXML.Tests.Excel.Ranges
 
         [Test]
         [Issue("205")]
-        public void Table_keeps_its_totals_row_after_the_cells_of_the_row_move_to_the_right()
+        public void Table_keeps_its_totals_row_if_only_its_cells_would_move_out_of_the_sheet()
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
@@ -140,8 +140,7 @@ namespace ClosedXML.Tests.Excel.Ranges
             var table = ws.Range("XFC1:XFD3").CreateTable("T");
             table.ShowTotalsRow = true;
 
-            // The table does not move, because the other rows do not move.
-            ws.Range("A4").InsertColumnsBefore(2);
+            Assert.Throws<InvalidOperationException>(() => ws.Range("A4").InsertColumnsBefore(2));
 
             Assert.AreEqual("XFC1:XFD4", GetAddress(table));
             Assert.IsTrue(table.ShowTotalsRow);

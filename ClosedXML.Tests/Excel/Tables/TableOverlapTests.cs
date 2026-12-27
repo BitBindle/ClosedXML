@@ -9,7 +9,9 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.Tables;
 
 /// <summary>
-/// A change of the cells must not put two tables on the same cells. ClosedXML can't load a file with such tables.
+/// A change of the cells must not put two tables on the same cells. ClosedXML can't load a file with such tables. It must also
+/// not move only some cells of a table. Excel refuses such a change with the message "The operation is attempting to shift cells
+/// in a table on your worksheet".
 /// </summary>
 [TestFixture]
 public class TableOverlapTests
@@ -34,8 +36,14 @@ public class TableOverlapTests
         from other in new[] { "A5:B6", "B5:C6", "A5:D7" }
         select new TestCaseData(change.Change, other).SetArgDisplayNames(change.Name, other)).ToArray();
 
+    // The table is not on the new row, but the change would move only some of its columns.
+    private static readonly TestCaseData[] RowsAboveWiderTable = GrowingRows
+        .Select(change => new TestCaseData(change.Change, "A7:B8").SetArgDisplayNames(change.Name, "A7:B8")).ToArray();
+
     [TestCaseSource(nameof(OverlappingRows))]
+    [TestCaseSource(nameof(RowsAboveWiderTable))]
     [Issue("354")]
+    [Issue("251")]
     public void Change_does_not_put_a_table_on_a_table_below(Action<IXLTable> change, string otherAddress)
     {
         using var wb = CreateWorkbook("B2:B4", otherAddress);
@@ -45,7 +53,7 @@ public class TableOverlapTests
 
     private static readonly TestCaseData[] RowsWithSpace = (
         from change in GrowingRows
-        from other in new[] { "B5:B6", "A7:B8", "C2:D5" }
+        from other in new[] { "B5:B6", "C2:D5" }
         select new TestCaseData(change.Change, other).SetArgDisplayNames(change.Name, other)).ToArray();
 
     [TestCaseSource(nameof(RowsWithSpace))]
@@ -147,7 +155,7 @@ public class TableOverlapTests
         AssertCanLoad(wb);
     }
 
-    // An insert that is larger than the table moves the table below the other table. The table then also gets the new rows.
+    // An insert that is larger than the table would move the table below the other table.
     [TestCase(1, false)]
     [TestCase(1, true)]
     [TestCase(5, false)]
@@ -155,29 +163,70 @@ public class TableOverlapTests
     [Issue("354")]
     public void Insert_above_the_first_row_of_a_table_without_header_row_does_not_put_it_on_a_table_below(int rows, bool isRow)
     {
-        using var wb = CreateWorkbook("B1:B3", "A6:B7");
+        using var wb = CreateWorkbook("B1:B3", "D1:E2");
         var table = wb.Table("T");
         table.ShowTotalsRow = true;
         table.ShowHeaderRow = false;
+        wb.Worksheet(1).Range("A6:B7").CreateTable("Below");
 
-        if (rows == 1)
-        {
-            InsertRows();
-            Assert.AreEqual("B2:B5", table.RangeAddress.ToString());
-            AssertCanLoad(wb);
-        }
-        else
-        {
-            AssertThrowsWithoutChange(wb, InsertRows);
-        }
-
-        void InsertRows()
+        AssertThrowsWithoutChange(wb, () =>
         {
             if (isRow)
                 table.DataRange.FirstRow().InsertRowsAbove(rows);
             else
                 table.DataRange.InsertRowsAbove(rows);
-        }
+        });
+    }
+
+    private static readonly TestCaseData[] ShiftsOfPart = new (string Name, Action<IXLWorksheet> Shift)[]
+    {
+        ("Insert above some header cells", ws => ws.Range("B2:C2").InsertRowsAbove(1)),
+        ("Insert above some columns", ws => ws.Range("D1:F1").InsertRowsAbove(1)),
+        ("Insert in one column", ws => ws.Cell("C3").InsertCellsAbove(1)),
+        ("Insert before some rows", ws => ws.Range("A2:A3").InsertColumnsBefore(1)),
+        ("Insert in one row", ws => ws.Cell("C3").InsertCellsBefore(1)),
+        ("Delete of cells above some columns", ws => ws.Range("A1:B1").Delete(XLShiftDeletedCells.ShiftCellsUp)),
+        ("Delete of one cell with a shift up", ws => ws.Cell("D4").Delete(XLShiftDeletedCells.ShiftCellsUp)),
+        ("Delete of one cell with a shift to the left", ws => ws.Cell("D4").Delete(XLShiftDeletedCells.ShiftCellsLeft)),
+        ("Delete of cells before some rows", ws => ws.Range("A3:A9").Delete(XLShiftDeletedCells.ShiftCellsLeft)),
+        ("Delete of many cells", ws => ws.Range("B3:C4").Rows().Delete()),
+        ("Transpose", ws => ws.Range("B2:C4").Transpose(XLTransposeOptions.MoveCells))
+    }.Select(x => new TestCaseData(x.Shift).SetArgDisplayNames(x.Name)).ToArray();
+
+    // The table has the cells B2:D4 and is the only table of the sheet.
+    [TestCaseSource(nameof(ShiftsOfPart))]
+    [Issue("251")]
+    public void Shift_of_a_part_of_a_table_throws_before_the_first_change(Action<IXLWorksheet> shift)
+    {
+        using var wb = CreateWorkbook("B2:D4", "F20:F21");
+        var ws = wb.Worksheet(1);
+        ws.Tables.Remove("Other");
+
+        AssertThrowsWithoutChange(wb, () => shift(ws));
+    }
+
+    private static readonly TestCaseData[] ShiftsOfTable = new (string Name, Action<IXLWorksheet> Shift, string Address)[]
+    {
+        ("Insert above all columns", ws => ws.Range("B1:D1").InsertRowsAbove(1), "B3:D5"),
+        ("Insert of a data row", ws => ws.Range("B4:D4").InsertRowsAbove(1), "B2:D5"),
+        ("Insert below", ws => ws.Range("C5").InsertRowsAbove(1), "B2:D4"),
+        ("Insert after", ws => ws.Range("E3").InsertColumnsBefore(1), "B2:D4"),
+        ("Insert before all rows", ws => ws.Range("A2:A4").InsertColumnsBefore(1), "C2:E4"),
+        ("Delete of a data row", ws => ws.Range("A3:D3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:D3"),
+        ("Delete of a column", ws => ws.Range("C1:C4").Delete(XLShiftDeletedCells.ShiftCellsLeft), "B2:C4"),
+        ("Delete below", ws => ws.Range("C5").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:D4")
+    }.Select(x => new TestCaseData(x.Shift, x.Address).SetArgDisplayNames(x.Name)).ToArray();
+
+    [TestCaseSource(nameof(ShiftsOfTable))]
+    [Issue("251")]
+    public void Shift_that_moves_no_cell_or_all_cells_of_a_line_of_the_table_is_possible(Action<IXLWorksheet> shift, string expectedAddress)
+    {
+        using var wb = CreateWorkbook("B2:D4", "F20:F21");
+
+        shift(wb.Worksheet(1));
+
+        Assert.AreEqual(expectedAddress, wb.Table("T").RangeAddress.ToString());
+        AssertCanLoad(wb);
     }
 
     [Test]
@@ -445,18 +494,15 @@ public class TableOverlapTests
     [Issue("354")]
     public void Delete_of_table_rows_deletes_an_equal_row_one_time()
     {
-        using var wb = CreateWorkbook("B1:B6", "A8:B9");
+        using var wb = CreateWorkbook("B1:B6", "D8:E9");
         var ws = wb.Worksheet(1);
         ws.Range("B11:B12").CreateTable("Below");
 
         wb.Table("T").DataRange.Rows("2,2").Delete();
 
-        Assert.AreEqual("T=B1:B5/False,Other=A8:B9/False,Below=B10:B11/False", GetTables());
+        Assert.AreEqual("T=B1:B5/False,Other=D8:E9/False,Below=B10:B11/False", GetTables());
         Assert.AreEqual("B2,B4,B5,B6", string.Join(',', ws.Cells("B2:B5").Select(cell => cell.Value)));
         AssertCanLoad(wb);
-
-        // The next delete would move the table to the row 9.
-        AssertThrowsWithoutChange(wb, () => wb.Table("T").DataRange.Rows("1:2").Delete());
 
         string GetTables() => string.Join(',', ws.Tables.Select(table => $"{table.Name}={table.RangeAddress}/{table.ShowTotalsRow}"));
     }
@@ -544,7 +590,7 @@ public class TableOverlapTests
     {
         var state = GetState(wb);
         var exception = Assert.Throws<InvalidOperationException>(() => change())!;
-        StringAssert.StartsWith("The operation would put the ", exception.Message);
+        StringAssert.IsMatch("^The operation would (put the|move only some cells of the) ", exception.Message);
         Assert.AreEqual(state, GetState(wb));
         AssertCanLoad(wb);
     }
