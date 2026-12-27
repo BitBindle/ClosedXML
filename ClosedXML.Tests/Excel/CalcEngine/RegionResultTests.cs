@@ -266,6 +266,8 @@ public class RegionResultTests
     [TestCase("fr-FR", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
     // These results are not recorded.
     [TestCase("de-CH", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("de-DE", "VALUE(\"1:30:00.5 2026/1/2\")", 46024.0625)]
+    [TestCase("sk-SK", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
     [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30.5\"),-1)", -1)]
     [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30:00.\"),-1)", -1)]
     [Issue("453")]
