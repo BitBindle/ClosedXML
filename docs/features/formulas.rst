@@ -250,7 +250,7 @@ The last operation of a formula can be an addition or a subtraction. If its resu
 ``0``, as in Excel. For example, ``0.1+0.2-0.3`` gives ``0`` and not ``5.55E-17``. The limit is a difference of less
 than 8 units in the last place of the left operand.
 
-An operation in braces or in a function gives the exact result, e.g. ``(0.1+0.2-0.3)`` and ``ABS(0.1+0.2-0.3)``. A
+An operation in braces or in a function does not use this rule, e.g. ``(0.1+0.2-0.3)`` and ``ABS(0.1+0.2-0.3)``. A
 lambda that the formula calls directly is an exception: ``LAMBDA(a,b,a-b)(0.1+0.2,0.3)`` gives ``0``.
 
 ``SUM``, ``AVERAGE``, ``AVERAGEA``, ``SUBTOTAL`` and ``AGGREGATE`` use the same rule for the last number that they add.
@@ -262,7 +262,7 @@ Last digit of a result
 ======================
 
 Excel for Windows rounds the result of each operation two times, at first to 64 bits and then to 53 bits. The operators ``+``,
-``-``, ``*``, ``/`` and ``%``, and functions such as ``SUM``, ``AVERAGE``, ``PRODUCT`` and ``SUMPRODUCT``, do the same. In rare
+``-``, ``*`` and ``/``, and functions such as ``SUM``, ``AVERAGE``, ``PRODUCT`` and ``SUMPRODUCT``, do the same. In rare
 cases the last digit is not the nearest one. For example, ``0.00995*8786.7`` is ``87.42766500000002`` and not ``87.427665``.
 
 Powers and very small numbers
