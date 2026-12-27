@@ -524,10 +524,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return ConvertDigits(number);
             }
 
-            private static double ConvertDigits(double number)
-            {
-                return Functions.XLMath.ToZeroIfSubnormal(double.IsNormal(number) ? Functions.SignificantDigits.Read(number).ToDouble() : number);
-            }
+            private static double ConvertDigits(double number) => Functions.XLMath.ToZeroIfSubnormal(Functions.SignificantDigits.Limit(number));
 
             private static XLError GetErrorValue(ReadOnlySpan<char> error)
             {

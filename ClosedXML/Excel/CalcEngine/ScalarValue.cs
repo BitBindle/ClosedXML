@@ -369,9 +369,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             // Excel does not always read the nearest number, e.g. 4022800.8089835998 for 4022800.8089836.
-            if (double.IsNormal(number))
-                number = Functions.SignificantDigits.Read(number).ToDouble();
-
+            number = Functions.SignificantDigits.Limit(number);
             return true;
         }
 
