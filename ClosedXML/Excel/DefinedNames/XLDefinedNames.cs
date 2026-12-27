@@ -18,6 +18,16 @@ namespace ClosedXML.Excel
 
         internal XLWorksheet? Worksheet { get; }
 
+        /// <summary>
+        /// The name of the sheet with the names, also of a chart sheet. It is <c>null</c> for the scope of the workbook.
+        /// </summary>
+        internal string? SheetName => Worksheet?.Name ?? _unsupportedSheetName;
+
+        /// <summary>
+        /// The name of a sheet that ClosedXML can't load. The name of such a sheet does not change.
+        /// </summary>
+        private readonly string? _unsupportedSheetName;
+
         internal XLNamedRangeScope Scope { get; }
 
         public XLDefinedNames(XLWorksheet worksheet)
@@ -27,9 +37,12 @@ namespace ClosedXML.Excel
             Scope = XLNamedRangeScope.Worksheet;
         }
 
-        public XLDefinedNames(XLWorkbook workbook)
+        /// <param name="workbook">The workbook with the names.</param>
+        /// <param name="unsupportedSheetName">The name of the sheet, if ClosedXML can't load the sheet with the names.</param>
+        public XLDefinedNames(XLWorkbook workbook, string? unsupportedSheetName = null)
         {
             Workbook = workbook;
+            _unsupportedSheetName = unsupportedSheetName;
             Scope = XLNamedRangeScope.Workbook;
         }
 
@@ -164,6 +177,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void OnRenamed(String oldName, String newName)
         {
+            // A new sheet can have the name of the deleted sheet.
+            if (Worksheet is { IsDeleted: true })
+                return;
+
             Workbook.WorksheetsInternal.OnReferencesRenamed(new XLNameRename(Workbook, Worksheet, oldName, newName));
             Workbook.CalcEngine.OnFormulaTextChanged(Workbook);
         }

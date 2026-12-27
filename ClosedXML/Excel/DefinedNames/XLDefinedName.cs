@@ -199,7 +199,7 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
     void IWorkbookListener.OnReferencesRenamed(XLReferenceRename rename)
     {
         // A defined name of a file can have a formula that the setter does not accept.
-        var renamedFormula = rename.Rename(_formula, _container.Worksheet);
+        var renamedFormula = rename.Rename(_formula, _container.SheetName);
         if (renamedFormula == _formula)
             return;
 

@@ -17,7 +17,7 @@ namespace ClosedXML.Excel
 
         internal override string Rename(string formula, XLTable table) => Rename(formula, IsTable(table));
 
-        internal override string Rename(string formula, XLWorksheet? sheet) => Rename(formula, false);
+        internal override string Rename(string formula, string? sheetName) => Rename(formula, false);
 
         /// <summary>
         /// Can a formula of the cell omit the name of the table with the new names?

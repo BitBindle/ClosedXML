@@ -48,6 +48,7 @@ internal sealed class XLNameRename : XLReferenceRename
         _sheetsWithOldName = workbook.WorksheetsInternal
             .Where<XLWorksheet>(sheet => sheet.DefinedNames.TryGetScopedValue(oldName, out _))
             .Select(static sheet => sheet.Name)
+            .Concat(workbook.UnsupportedSheets.Where(sheet => sheet.DefinedNames.TryGetScopedValue(oldName, out _)).Select(static sheet => sheet.Name))
             .ToHashSet(XLHelper.SheetComparer);
     }
 
@@ -60,6 +61,10 @@ internal sealed class XLNameRename : XLReferenceRename
     /// </summary>
     internal bool IsInWorkbookScope => _scope is null;
 
+    /// <remarks>
+    /// A sheet can already have its own defined name with the new text, and then a formula of this sheet has a different result.
+    /// The collection of the names calculates the formulas with the old or the new name again.
+    /// </remarks>
     internal override bool KeepsResults => true;
 
     internal override bool KeepsFormula(XLWorksheet sheet, Point point) => false;
@@ -68,11 +73,7 @@ internal sealed class XLNameRename : XLReferenceRename
 
     internal override string Rename(string formula, XLTable table) => Rename(formula, table.Worksheet.Name);
 
-    internal override string Rename(string formula, XLWorksheet? sheet) => Rename(formula, sheet?.Name);
-
-    /// <param name="formula">The A1 formula.</param>
-    /// <param name="sheetName">The sheet of the formula. It is <c>null</c> for a name with the scope of the workbook.</param>
-    internal string Rename(string formula, string? sheetName)
+    internal override string Rename(string formula, string? sheetName)
     {
         // Most formulas do not have the name, so do not parse them.
         if (!formula.Contains(OldName, StringComparison.OrdinalIgnoreCase))

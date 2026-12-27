@@ -8,7 +8,7 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// </summary>
 internal sealed class MovedSheetVisitor : SheetRangeEndVisitor
 {
-    private readonly int _newIndex;
+    private readonly int _newPosition;
 
     private readonly string _firstSheetText;
 
@@ -19,7 +19,7 @@ internal sealed class MovedSheetVisitor : SheetRangeEndVisitor
     internal MovedSheetVisitor(XLWorksheet movedSheet, int newPosition)
         : base(movedSheet)
     {
-        _newIndex = newPosition - 1;
+        _newPosition = newPosition;
 
         // One pair of apostrophes is around both names of a 3D reference, e.g. in 'First sheet:Last sheet'!A1.
         _firstSheetText = NameInFormula + ":";
@@ -32,9 +32,12 @@ internal sealed class MovedSheetVisitor : SheetRangeEndVisitor
         return formula.Contains(_firstSheetText, StringComparison.OrdinalIgnoreCase) || formula.Contains(_lastSheetText, StringComparison.OrdinalIgnoreCase);
     }
 
-    private protected override bool KeepsEnd(int changedIndex, int otherIndex)
+    private protected override bool KeepsEnd(int changedPosition, int? otherPosition)
     {
         // The other end also moves by one position if the sheet moves to its position.
-        return changedIndex < otherIndex ? _newIndex < otherIndex : _newIndex > otherIndex || changedIndex == otherIndex;
+        if (otherPosition is null || changedPosition == otherPosition)
+            return true;
+
+        return changedPosition < otherPosition ? _newPosition < otherPosition : _newPosition > otherPosition;
     }
 }

@@ -538,7 +538,7 @@ namespace ClosedXML.Excel
             foreach (var (location, sourceData) in _sparklines.ToList())
             {
                 if (sourceData is { } formula)
-                    _sparklines[location] = new SparklineFormula(rename.Rename(formula.Text, _worksheet));
+                    _sparklines[location] = new SparklineFormula(rename.Rename(formula.Text, _worksheet.Name));
             }
         }
 

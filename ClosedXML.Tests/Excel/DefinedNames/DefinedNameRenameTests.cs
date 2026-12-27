@@ -129,6 +129,60 @@ public class DefinedNameRenameTests
         Assert.AreEqual("=Percent", ws.Cell("C2").Value);
     }
 
+    /// <summary>
+    /// The result of Excel is not recorded.
+    /// </summary>
+    [Test]
+    public void Formula_uses_the_name_of_its_sheet_if_the_sheet_already_has_the_new_name()
+    {
+        using var wb = CreateWorkbook();
+        var ws = wb.AddWorksheet("Third");
+        ws.DefinedNames.Add("Percent", "7");
+        ws.Cell("A1").FormulaA1 = "Rate";
+        Assert.AreEqual(2, ws.Cell("A1").Value);
+
+        wb.DefinedName("Rate")!.Name = "Percent";
+
+        Assert.AreEqual("Percent", ws.Cell("A1").FormulaA1);
+        Assert.AreEqual(7, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void New_name_in_a_deleted_sheet_does_not_change_a_new_sheet_with_the_same_name()
+    {
+        using var wb = CreateWorkbook();
+        var name = wb.Worksheet("Other").DefinedName("Rate");
+        wb.Worksheet("Other").Delete();
+        var ws = wb.AddWorksheet("Other");
+        ws.DefinedNames.Add("Rate", "3");
+        ws.Cell("A1").FormulaA1 = "Rate";
+
+        name.Name = "Percent";
+
+        Assert.AreEqual("Rate", ws.Cell("A1").FormulaA1);
+        Assert.AreEqual(3, ws.Cell("A1").Value);
+    }
+
+    [Test]
+    public void Name_of_a_chart_sheet_hides_the_name_of_the_workbook()
+    {
+        using var wb = CreateWorkbook();
+        var chart = new XLWorkbook.UnsupportedSheet(wb, "Chart") { SheetId = 9, Position = 3 };
+        chart.DefinedNames.Add("Rate", "9");
+        chart.DefinedNames.Add("Twice", "Rate*2");
+        chart.DefinedNames.Add("More", "Base+1");
+        wb.WorksheetsInternal.AddUnsupported(chart);
+        var cell = wb.Worksheet("Main").Cell("C1");
+        cell.FormulaA1 = "Chart!Rate+Rate";
+
+        wb.DefinedName("Rate")!.Name = "Percent";
+        wb.DefinedName("Base")!.Name = "Start";
+
+        Assert.AreEqual("Chart!Rate+Percent", cell.FormulaA1);
+        Assert.AreEqual("Rate*2", chart.DefinedNames.DefinedName("Twice").RefersTo);
+        Assert.AreEqual("Start+1", chart.DefinedNames.DefinedName("More").RefersTo);
+    }
+
     [Test]
     public void New_name_of_a_deleted_name_does_not_change_a_formula()
     {

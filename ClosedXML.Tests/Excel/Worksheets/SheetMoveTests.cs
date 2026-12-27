@@ -87,6 +87,55 @@ public class SheetMoveTests
     }
 
     [Test]
+    public void Positions_with_a_gap_do_not_change_the_rule()
+    {
+        // The position after the last sheet makes a gap.
+        using var wb = CreateWorkbook();
+        var main = wb.Worksheet("Main");
+        main.Cell("A1").FormulaA1 = "SUM(Bb:Ee!A1)";
+        main.Cell("A2").FormulaA1 = "SUM(Aa:Bb!A1)";
+        wb.Worksheet("Ee").Position = 7;
+
+        wb.Worksheet("Bb").Position = 6;
+        Assert.AreEqual("SUM(Bb:Ee!A1)", main.Cell("A1").FormulaA1);
+        Assert.AreEqual(10010, main.Cell("A1").Value);
+        Assert.AreEqual("SUM(Aa:Bb!A1)", main.Cell("A2").FormulaA1);
+        Assert.AreEqual(1111, main.Cell("A2").Value);
+
+        wb.Worksheet("Bb").Position = 7;
+        Assert.AreEqual("SUM(Ee!A1)", main.Cell("A1").FormulaA1);
+        Assert.AreEqual("SUM(Aa:Bb!A1)", main.Cell("A2").FormulaA1);
+    }
+
+    [Test]
+    public void New_sheet_with_a_high_position_does_not_change_the_rule()
+    {
+        using var wb = CreateWorkbook();
+        wb.AddWorksheet("Far", 20).Cell("A1").Value = 5;
+        wb.AddWorksheet("Farther", 30).Cell("A1").Value = 7;
+        var cell = wb.Worksheet("Main").Cell("A1");
+        cell.FormulaA1 = "SUM(Far:Farther!A1)";
+
+        wb.Worksheet("Far").Position = 9;
+        Assert.AreEqual("SUM(Far:Farther!A1)", cell.FormulaA1);
+
+        wb.Worksheet("Farther").Position = 8;
+        Assert.AreEqual("SUM(Far!A1)", cell.FormulaA1);
+    }
+
+    [Test]
+    public void Reference_to_a_missing_sheet_does_not_change()
+    {
+        using var wb = CreateWorkbook();
+        var cell = wb.Worksheet("Main").Cell("A1");
+        cell.FormulaA1 = "SUM(Bb:Missing!A1)";
+
+        wb.Worksheet("Bb").Position = 5;
+
+        Assert.AreEqual("SUM(Bb:Missing!A1)", cell.FormulaA1);
+    }
+
+    [Test]
     public void Same_position_does_not_change_a_formula()
     {
         using var wb = CreateWorkbook();

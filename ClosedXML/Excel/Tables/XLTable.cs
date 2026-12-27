@@ -1539,7 +1539,7 @@ namespace ClosedXML.Excel
 
                 var cell = (XLCell)ShownTotalsRow().Cell(field.Index + 1);
                 var formula = cell.FormulaA1;
-                var renamedFormula = rename.Rename(formula, Worksheet);
+                var renamedFormula = rename.Rename(formula, Worksheet.Name);
                 if (renamedFormula != formula)
                     cell.WriteFormulaA1(renamedFormula);
             }
@@ -1561,7 +1561,7 @@ namespace ClosedXML.Excel
             foreach (var cell in ShownTotalsRow().Cells().Cast<XLCell>().Where(cell => cell.HasFormula))
             {
                 if (XLTableField.TryGetFunction(cell.FormulaA1, out _, out var argument) && arguments.Contains(argument))
-                    cell.WriteFormulaA1(rename.Rename(cell.FormulaA1, Worksheet));
+                    cell.WriteFormulaA1(rename.Rename(cell.FormulaA1, Worksheet.Name));
             }
         }
 

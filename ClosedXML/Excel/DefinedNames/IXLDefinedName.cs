@@ -41,6 +41,8 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Gets or sets the name of the range. The formulas that use the old name get the new one, as in Excel.
+        /// <para>If the sheet of such a formula already has a different defined name with the new text, the formula then uses the name
+        /// of the sheet.</para>
         /// </summary>
         /// <value>
         /// The name of the range.

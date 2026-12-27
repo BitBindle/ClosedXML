@@ -45,7 +45,7 @@ internal class DeletedSheetVisitor : SheetRangeEndVisitor
         return false;
     }
 
-    private protected override bool KeepsEnd(int changedIndex, int otherIndex) => false;
+    private protected override bool KeepsEnd(int changedPosition, int? otherPosition) => false;
 
     public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
     {

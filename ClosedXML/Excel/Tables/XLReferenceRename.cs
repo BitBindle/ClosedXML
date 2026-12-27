@@ -32,7 +32,7 @@ namespace ClosedXML.Excel
         /// Get the formula without a cell with the new names, for example the formula of a defined name.
         /// </summary>
         /// <param name="formula">The A1 formula.</param>
-        /// <param name="sheet">The sheet of the formula. It is <c>null</c> for a name with the scope of the workbook.</param>
-        internal abstract string Rename(string formula, XLWorksheet? sheet);
+        /// <param name="sheetName">The sheet of the formula. It is <c>null</c> for a name with the scope of the workbook.</param>
+        internal abstract string Rename(string formula, string? sheetName);
     }
 }

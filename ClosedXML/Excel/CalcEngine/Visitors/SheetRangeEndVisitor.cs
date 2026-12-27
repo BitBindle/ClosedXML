@@ -14,7 +14,7 @@ internal abstract class SheetRangeEndVisitor : ColumnKeepingVisitor
     /// <summary>
     /// The names of all sheets in the order of the workbook before the change.
     /// </summary>
-    private readonly List<(string Name, bool IsWorksheet)> _sheets;
+    private readonly List<(string Name, int Position, bool IsWorksheet)> _sheets;
 
     private readonly int _changedIndex;
 
@@ -28,7 +28,6 @@ internal abstract class SheetRangeEndVisitor : ColumnKeepingVisitor
         _sheets = workbook.WorksheetsInternal.Select<XLWorksheet, (string Name, int Position, bool IsWorksheet)>(static sheet => (sheet.Name, sheet.Position, true))
             .Concat(workbook.UnsupportedSheets.Select(static sheet => (sheet.Name, sheet.Position, IsWorksheet: false)))
             .OrderBy(static sheet => sheet.Position)
-            .Select(static sheet => (sheet.Name, sheet.IsWorksheet))
             .ToList();
         _changedIndex = GetIndex(ChangedSheetName);
     }
@@ -61,7 +60,7 @@ internal abstract class SheetRangeEndVisitor : ColumnKeepingVisitor
 
         var otherEnd = isFirstChanged ? lastSheet : firstSheet;
         var otherIndex = GetIndex(otherEnd);
-        if (KeepsEnd(_changedIndex, otherIndex))
+        if (KeepsEnd(_sheets[_changedIndex].Position, otherIndex < 0 ? null : _sheets[otherIndex].Position))
             return base.Reference3D(ctx, range, firstSheet, lastSheet, reference);
 
         if (GetNextSheet(otherIndex) is not { } newEnd)
@@ -78,9 +77,9 @@ internal abstract class SheetRangeEndVisitor : ColumnKeepingVisitor
     /// <summary>
     /// Is the changed sheet still an end of a 3D reference after the change?
     /// </summary>
-    /// <param name="changedIndex">The index of the changed sheet before the change. The first sheet has the index 0.</param>
-    /// <param name="otherIndex">The index of the other end before the change. It is -1 if the workbook does not have the sheet.</param>
-    private protected abstract bool KeepsEnd(int changedIndex, int otherIndex);
+    /// <param name="changedPosition">The position of the changed sheet before the change. The positions can have gaps.</param>
+    /// <param name="otherPosition">The position of the other end before the change. It is <c>null</c> if the workbook does not have the sheet.</param>
+    private protected abstract bool KeepsEnd(int changedPosition, int? otherPosition);
 
     private protected bool IsChangedSheet(ReadOnlySpan<char> sheet) => XLHelper.SheetComparer.Equals(sheet.ToString(), ChangedSheetName);
 
