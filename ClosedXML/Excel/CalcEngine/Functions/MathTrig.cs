@@ -777,6 +777,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 for (var j = 0; j < matrixB.GetLength(1); j++)
                 {
+                    ctx.ThrowIfCancelled();
                     var sum = MatrixFactorization.Multiply(matrixA[i, 0], matrixB[0, j]);
                     for (var k = 1; k < matrixA.GetLength(1); k++)
                     {
@@ -787,7 +788,8 @@ namespace ClosedXML.Excel.CalcEngine
                     if (!double.IsFinite(sum))
                         return XLError.NumberInvalid;
 
-                    matrixC[i, j] = sum;
+                    // The sum changes a negative zero to zero.
+                    matrixC[i, j] = sum + 0.0;
                 }
             }
 
@@ -981,8 +983,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (lowerBound > upperBound)
                 return XLError.NumberInvalid;
 
-            // Excel does not round a very small number up to 1.
-            var lower = XLMath.IsZeroAsLogical(lowerBound) ? 0 : Math.Ceiling(lowerBound);
+            // Excel does not round a very small number up to 1. The sum changes a negative zero to zero.
+            var lower = XLMath.IsZeroAsLogical(lowerBound) ? 0 : Math.Ceiling(lowerBound) + 0.0;
             var upper = Math.Max(Math.Floor(upperBound), lower);
             return double.IsFinite(upper - lower + 1) ? GetRandomWholeNumber(lower, upper) : XLError.NumberInvalid;
         }

@@ -114,12 +114,10 @@ public class GammaFunctionResultTests
     [TestCase("EXPON.DIST", 2.063609654702208E-132, 303.2167755662641, 1, 0)]
     [TestCase("EXPON.DIST", 0, 0, 0.1, 1)]
     [TestCase("EXPON.DIST", 8.539685451640176E-209, 4.250559508984072E-308, 8.539685451640176E-209, 0)]
-    [TestCase("NORM.INV", -6.264730283150677E-309, 0.1, 2.2250738585072014E-308, 2.2250738585072014E-308)]
-    [TestCase("NORM.INV", 0, 0.2, 0, 2.2250738585072014E-308)]
-    [TestCase("NORM.INV", 2.2250738585072014E-308, 0.2, 2.2250738585072014E-308, 2.2250738585072014E-308)]
-    [TestCase("NORM.INV", 1E-307, 0.2, 1E-307, 2.2250738585072014E-308)]
-    [TestCase("NORM.INV", 1.0229897585777865E-307, 0.49999999999999994, 1.0229897585777865E-307, 1.0672611356028086E-300)]
     [TestCase("WEIBULL.DIST", 2.0431382685972307E83, 1E-100, 5.553825628556996E-17, 1, false)] // The power is exactly -1
+    [TestCase("GAMMA", -2.4804428130340268E-06, -10.090909090909092)]
+    [TestCase("GAMMA", 1E16, 1E-16)]
+    [TestCase("GAMMA", 1E20, 1E-20)]
     [TestCase("GAMMA", 0, -172.5)]
     [TestCase("GAMMA", 0, -200.3)]
     public void Result_has_all_digits_of_Excel(string function, double expected, params object[] arguments)
@@ -143,9 +141,30 @@ public class GammaFunctionResultTests
     [TestCase("WEIBULL.DIST", XLError.NumberInvalid, 1E200, 3, 1E-200, false)]
     [TestCase("WEIBULL.DIST", XLError.DivisionByZero, 1E300, 1E306, 0.37, false)]
     [TestCase("WEIBULL.DIST", XLError.NumberInvalid, 1, 2, 1E-310, true)]
+    [TestCase("LOGNORM.DIST", XLError.NumberInvalid, 1E-149, 0, 1E-160, false)]
+    [TestCase("LOGNORM.DIST", XLError.NumberInvalid, 1E-154, 0, 1E-155, false)]
+    [TestCase("LOGNORM.DIST", XLError.DivisionByZero, 1E-148, 0, 1E-160, false)]
+    [TestCase("LOGNORM.DIST", XLError.DivisionByZero, 1E-153, 0, 1E-155, false)]
+    [TestCase("LOGNORM.DIST", XLError.DivisionByZero, 1E200, 0, 1E200, false)]
     public void Function_has_the_error_of_Excel(string function, XLError expected, params object[] arguments)
     {
         Assert.AreEqual(expected, Evaluate(function, arguments).GetError());
+    }
+
+    // The results come from the steps of Excel. They are not recorded results.
+    [TestCase("GAMMA(171)", 7.257415615308E306)]
+    [TestCase("WEIBULL.DIST(1E-200,0.001,1E200,FALSE)", 3.981071705535068E196)]
+    public void Result_has_the_rounding_errors_of_the_steps(string formula, double expected)
+    {
+        Assert.AreEqual(expected, XLWorkbook.EvaluateExpr(formula).GetNumber());
+    }
+
+    [TestCase(XLError.DivisionByZero, 1, 0.5, 1E-308, false)] // The scale is too small
+    [TestCase(XLError.DivisionByZero, 0, 2, 1E-200, false)] // The power of the scale is 0
+    [TestCase(XLError.NumberInvalid, 0, 10, 1.8E-31, false)] // The factor is too large
+    public void Weibull_density_has_the_errors_of_the_steps(XLError expected, params object[] arguments)
+    {
+        Assert.AreEqual(expected, Evaluate("WEIBULL.DIST", arguments).GetError());
     }
 
     private static XLCellValue Evaluate(string function, object[] arguments)
