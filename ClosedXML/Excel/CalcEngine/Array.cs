@@ -711,24 +711,21 @@ internal sealed class CheckedArray : Array
     public override IEnumerator<ScalarValue> GetEnumerator() => _original.GetEnumerator();
 
     /// <summary>
-    /// Get the error of the first item that is not valid.
+    /// Get the result of an earlier check.
     /// </summary>
-    /// <param name="count">The limit of the items. The check runs again only for a different limit.</param>
-    /// <param name="getError">Gets the error of an item, or null for a valid item.</param>
-    public XLError? GetError(int count, Func<ScalarValue, XLError?> getError)
+    /// <param name="count">The limit of the items. A different limit needs a new check.</param>
+    /// <param name="error">The error of the first item that is not valid, or null if each item is valid.</param>
+    /// <returns><c>false</c> if there was no check for this limit.</returns>
+    public bool TryGetError(int count, out XLError? error)
     {
-        if (_checkedCount == count)
-            return _error;
+        error = _error;
+        return _checkedCount == count;
+    }
 
-        _error = null;
-        for (var row = 0; row < Height && _error is null; ++row)
-        {
-            for (var column = 0; column < Width && _error is null; ++column)
-                _error = getError(_original[row, column]);
-        }
-
+    public void SaveError(int count, XLError? error)
+    {
         _checkedCount = count;
-        return _error;
+        _error = error;
     }
 }
 

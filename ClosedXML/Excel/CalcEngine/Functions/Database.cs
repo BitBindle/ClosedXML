@@ -186,7 +186,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 for (var column = 0; column < criteria.Width; ++column)
                 {
                     var criterion = criteria[row, column];
-                    if (criterion.IsBlank || (criterion.IsText && criterion.GetText().Length == 0))
+                    if (criterion.IsBlank)
                         continue;
 
                     if (databaseColumns[column] is not { } databaseColumn)
@@ -220,7 +220,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         private static bool IsTrueCondition(ScalarValue constant)
         {
             if (constant.IsText)
+            {
+                // Excel reads a logical value only in the language of the application.
+                CalculationRecorder.Current?.Locale();
                 return string.Equals(constant.GetText(), "TRUE", StringComparison.OrdinalIgnoreCase);
+            }
 
             return constant.IsLogical ? constant.GetLogical() : constant.IsNumber && constant.GetNumber() != 0;
         }

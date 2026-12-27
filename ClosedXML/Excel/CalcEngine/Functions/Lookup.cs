@@ -178,7 +178,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NoValueAvailable;
 
             // The search goes before an error in the row number.
-            return GetItems(ctx, rowNumber, array.Height, rowIndex => array[rowIndex, foundColumn]);
+            return GetItems(ctx, rowNumber, array, foundColumn, isRowNumber: true);
         }
 
         private static AnyValue Hyperlink(CalcContext ctx, string linkLocation, ScalarValue? friendlyName)
@@ -792,7 +792,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NoValueAvailable;
 
             // The search goes before an error in the column number.
-            return GetItems(ctx, columnNumber, array.Width, columnIndex => array[foundRow, columnIndex]);
+            return GetItems(ctx, columnNumber, array, foundRow, isRowNumber: false);
         }
 
         /// <summary>
@@ -801,22 +801,25 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// </summary>
         /// <param name="ctx">The context of the calculation.</param>
         /// <param name="numbers">The 1-based numbers.</param>
-        /// <param name="count">The number of rows or columns in the table.</param>
-        /// <param name="getItem">Gets the item for a 0-based index of a row or a column.</param>
-        private static AnyValue GetItems(CalcContext ctx, in AnyValue numbers, int count, Func<int, ScalarValue> getItem)
+        /// <param name="table">The table.</param>
+        /// <param name="found">The 0-based index of the column that <c>HLOOKUP</c> found, or of the row that <c>VLOOKUP</c> found.</param>
+        /// <param name="isRowNumber">Are the numbers rows of the table? If not, they are columns.</param>
+        private static AnyValue GetItems(CalcContext ctx, in AnyValue numbers, Array table, int found, bool isRowNumber)
         {
+            var count = isRowNumber ? table.Height : table.Width;
             if (numbers.TryPickSingleOrMultiValue(out var number, out var array, ctx))
-                return GetIndex(ctx, number, count).TryPickT0(out var singleIndex, out var singleError) ? getItem(singleIndex).ToAnyValue() : singleError;
+                return GetIndex(ctx, number, count).TryPickT0(out var singleIndex, out var singleError) ? GetItem(singleIndex).ToAnyValue() : singleError;
 
             if (array is CheckedArray checkedArray)
             {
                 // Each item of the lookup values uses only the first number.
-                var firstError = checkedArray.GetError(count, item =>
+                if (!checkedArray.TryGetError(count, out var firstError))
                 {
-                    ctx.ThrowIfCancelled();
-                    return GetIndex(ctx, item, count).TryPickT0(out _, out var itemError) ? null : itemError;
-                });
-                return firstError is not null ? firstError.Value : GetItems(ctx, array[0, 0].ToAnyValue(), count, getItem);
+                    firstError = FindIndexError(ctx, array, count);
+                    checkedArray.SaveError(count, firstError);
+                }
+
+                return firstError is not null ? firstError.Value : GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
             }
 
             var items = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
@@ -828,11 +831,28 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     if (!GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out var error))
                         return error;
 
-                    items[row, column] = getItem(index);
+                    items[row, column] = GetItem(index);
                 }
             }
 
             return new ConstArray(items);
+
+            ScalarValue GetItem(int index) => isRowNumber ? table[index, found] : table[found, index];
+        }
+
+        /// <summary>
+        /// Get the error of the first number that is not valid, or null.
+        /// </summary>
+        private static XLError? FindIndexError(CalcContext ctx, Array numbers, int count)
+        {
+            foreach (var number in numbers)
+            {
+                ctx.ThrowIfCancelled();
+                if (!GetIndex(ctx, number, count).TryPickT0(out _, out var error))
+                    return error;
+            }
+
+            return null;
         }
 
         /// <summary>

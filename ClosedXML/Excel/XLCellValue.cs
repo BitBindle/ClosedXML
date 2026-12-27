@@ -676,7 +676,7 @@ namespace ClosedXML.Excel
         ///   <item>Type <see cref="XLDataType.Number"/>, the number is interpreted is a time span date time and it falls within the TimeSpan range.</item>
         ///   <item>Type <see cref="XLDataType.Text"/> and it can be parsed as a time span (accepts even hours over 24 hours).</item>
         /// </list>
-        /// If the culture has points in a date and a point as the decimal separator, e.g. <c>de-CH</c>, a text with a fraction of a
+        /// Some cultures have a point in a date and as the decimal separator, e.g. <c>de-CH</c>. There, a text with a fraction of a
         /// second is not a time span.
         /// </summary>
         /// <param name="value">The converted value.</param>

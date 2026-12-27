@@ -833,7 +833,8 @@ namespace ClosedXML.Excel.CalcEngine
                 if ((value.IsText || value.IsLogical) && !string.IsNullOrWhiteSpace(format))
                 {
                     // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
-                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ','))
+                    // For example, a space in a fraction is not valid in French.
+                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ',' or ' '))
                         CalculationRecorder.Current?.Locale();
 
                     var textFormat = TextFormat.TryCreate(format, ctx.Culture);
@@ -1219,10 +1220,15 @@ namespace ClosedXML.Excel.CalcEngine
                 {
                     // Do nothing. Skip all group separators before first encounter of decimal one
                 }
-                else if (char.IsWhiteSpace(c) || char.IsControl(c) || (char.GetUnicodeCategory(c) == UnicodeCategory.Format && !ctx.Culture.NumberFormat.NegativeSign.Contains(c)))
+                else if (char.IsWhiteSpace(c) || char.IsControl(c))
+                {
+                    // Excel does not ignore the other spaces, e.g. a no-break space.
+                    return XLError.IncompatibleValue;
+                }
+                else if (char.GetUnicodeCategory(c) == UnicodeCategory.Format && !ctx.Culture.NumberFormat.NegativeSign.Contains(c))
                 {
                     // The minus sign of some cultures has a mark for the direction, e.g. in Hebrew.
-                    // Excel does not ignore the other spaces, e.g. a no-break space.
+                    CalculationRecorder.Current?.Locale();
                     return XLError.IncompatibleValue;
                 }
                 else

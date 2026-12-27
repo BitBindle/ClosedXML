@@ -43,6 +43,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"DEC1\"+0", Locale)]
         [TestCase("IFERROR(DATEVALUE(\"JAN\"),0)")]
         [TestCase("COUNTIF(B1:B3,\">1\")", Locale)]
+        [TestCase("COUNTIF(B1:B3,\"\u20AC5\")", Locale)]
         // A number or a logical value to a text.
         [TestCase("\"a\"&1", Locale)]
         [TestCase("\"a\"&TRUE", Locale)]
@@ -51,12 +52,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("TEXT(\"abc\",\"0\")")]
         [TestCase("TEXT(\"abc\",\">@<\")")]
         [TestCase("TEXT(\"abc\",\"[Red]@\")", Locale)]
+        [TestCase("TEXT(\"abc\",\"0 ?/?\")", Locale)]
         [TestCase("IFERROR(TEXT(\"abc\",\"[Rot]@\"),0)", Locale)]
         // The separators of the culture decide if the text is 0 or an error.
         [TestCase("NUMBERVALUE(\",,\")", Locale)]
         [TestCase("NUMBERVALUE(\",,\",\".\")", Locale)]
         [TestCase("NUMBERVALUE(\",,\",\".\",\",\")")]
         [TestCase("NUMBERVALUE(\" \")")]
+        [TestCase("NUMBERVALUE(\"\u200E-5\",\".\",\",\")", Locale)]
+        [TestCase("NUMBERVALUE(\"\u00A05\",\".\",\",\")")]
         [TestCase("IFERROR(NUMBERVALUE(\"abc\"),0)")]
         [TestCase("FIXED(1)", Locale)]
         [TestCase("DOLLAR(1)", Locale)]
