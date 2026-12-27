@@ -342,8 +342,12 @@ result of a function or an operator. The other functions then read all these res
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
-Only ``INDEX`` still uses the first item of an array. The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have
-an additional rule:
+Only ``INDEX`` still uses the first item of an array.
+
+``INDEX`` of a range with more than one row and more than one column needs two indexes. So ``INDEX(A1:C3,2)`` is ``#REF!``,
+and ``INDEX(A1:C3,2,0)`` is the second row. An array needs only one index, e.g. ``INDEX({1,2;3,4},2)``.
+
+The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an additional rule:
 
 * If the lookup value is an array, each item of the result uses only the first number. So
   ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
@@ -353,8 +357,7 @@ an additional rule:
 The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
 has no such cell, the result is ``#REF!``.
 
-A range in an argument of one value is still the cell in the same row or
-column.
+A range in an argument of one value is still the cell in the same row or column.
 
 ``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
 Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.

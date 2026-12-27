@@ -60,7 +60,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         /// <summary>
         /// Create a database function for a sample. One number is not a sample, so the result is <c>#DIV/0!</c>, also if the
-        /// square of the number is too large. <c>VAR</c> and <c>STDEV</c> return <c>#NUM!</c> for such a number.
+        /// square of the number is too large. An error in a record stays the result. <c>VAR</c> and <c>STDEV</c> return <c>#NUM!</c> for such a number.
         /// </summary>
         private static CalcEngineFunction AdaptSample(Aggregate aggregate)
         {
@@ -296,7 +296,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 _values = values;
             }
 
-            internal bool HasOneNumber => _values.Count(static value => value.IsNumber) == 1;
+            internal bool HasOneNumber => _values.Count(static value => value.IsNumber) == 1 && !_values.Exists(static value => value.IsError);
 
             public OneOf<T, XLError> Tally<T>(CalcContext ctx, Span<AnyValue> args, T initialState)
                 where T : ITallyState<T>

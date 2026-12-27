@@ -98,6 +98,18 @@ public class RecordedSheetTests
         Assert.AreEqual(3, ws.Cell("K39").Value);
     }
 
+    // The engine of DnaCalc has this rule for the body of a LAMBDA. The results are not recorded.
+    [TestCase("SUM(MAP({1;2},LAMBDA(x,SUM(TRANSPOSE(A1:A3)))))", "2*SUM(A1:A3)")]
+    [TestCase("SUM(BYROW(A1:B3,LAMBDA(r,SUM(TRANSPOSE(r)))))", "SUM(A1:B3)")]
+    [Issue("339")]
+    public void Transpose_in_a_lambda_uses_the_complete_range(string formula, string sum)
+    {
+        using var wb = CreateLookupWorkbook();
+        var ws = wb.Worksheet(1);
+        ws.Cell("K36").FormulaA1 = formula;
+        Assert.AreEqual(ws.Evaluate(sum), ws.Cell("K36").Value);
+    }
+
     [Test]
     [Issue("339")]
     public void Match_type_uses_the_cell_in_the_row_of_the_formula()
@@ -147,6 +159,10 @@ public class RecordedSheetTests
         Assert.AreEqual(XLError.DivisionByZero, ws.Evaluate($"{function}(A1:A2,\"v\",B1:B2)"));
         Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate($"{function}P(A1:A2,\"v\",B1:B2)"));
         ws.Cell("A3").Value = 1;
+        Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate($"{function}(A1:A3,\"v\",B1:B2)"));
+
+        // The error of a record is the result, also if there is only one number.
+        ws.Cell("A3").Value = XLError.NumberInvalid;
         Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate($"{function}(A1:A3,\"v\",B1:B2)"));
     }
 
@@ -229,6 +245,18 @@ public class RecordedSheetTests
     {
         using var wb = CreateNumberWorkbook();
         Assert.AreEqual(expected, wb.Worksheet(1).Evaluate(formula));
+    }
+
+    [Test]
+    [CancelAfter(20_000)]
+    [Issue("339")]
+    public void Error_of_an_argument_of_sumproduct_does_not_need_the_blank_cells()
+    {
+        using var wb = CreateNumberWorkbook();
+        var ws = wb.Worksheet(1);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Evaluate("SUMPRODUCT(1:1048576,B1:B2)"));
+        ws.Cell("C3").Value = XLError.NoValueAvailable;
+        Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("SUMPRODUCT(1:1048576,B1:B2)"));
     }
 
     private static XLWorkbook CreateNumberWorkbook()
