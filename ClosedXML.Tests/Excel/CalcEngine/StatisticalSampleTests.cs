@@ -92,7 +92,7 @@ public class StatisticalSampleTests
     [TestCase("TRIMMEAN({5,1,30},0)", 12)]
     [TestCase("HARMEAN({2,TRUE,\"5\"},6)", 3)]
     [TestCase("FISHERINV(0)", 0)]
-    // Excel has no rule for equal numbers. The mean differs from 0.1 in the last digit, so the variance is not 0.
+    // No result of Excel is recorded for equal numbers. Its steps have no rule for them. The mean differs from 0.1 in the last digit, so the variance is not 0.
     [TestCase("KURT(0.1,0.1,0.1,0.1,0.1,0.1)", -3.3333333333333335)]
     [TestCase("SKEW(0.1,0.1,0.1)", -2.449489742783179)]
     [TestCase("SKEW.P(0.1,0.1,0.1)", -1)]
