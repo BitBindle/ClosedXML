@@ -1,5 +1,6 @@
 using ClosedXML.Excel.CalcEngine;
 using ClosedXML.Excel.CalcEngine.Visitors;
+using ClosedXML.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1695,7 +1696,7 @@ namespace ClosedXML.Excel
 
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
-            var formats = _conditionalFormats.Select(cf => cf.Format).Where(movedFormats.Add).ToList();
+            var formats = _conditionalFormats.Select(cf => cf.Format).Concat(GetExtensionRules()).Where(movedFormats.Add).ToList();
             foreach (var format in formats)
             {
                 var origin = format.Areas[0].FirstPoint;
@@ -1703,6 +1704,49 @@ namespace ClosedXML.Excel
                 var refMod = new MovedAreaRefModVisitor(new SheetArea(_worksheet.Name, movedArea), rows, columns, shift, origin, areas[0].FirstPoint);
                 format.ModifyFormulas(_worksheet.Name, origin, refMod);
                 format.Areas = new XLAreaList(areas);
+            }
+        }
+
+        /// <summary>
+        /// Get the conditional formats of the pivot table in the extension list of the sheet. The ids connect them to the pivot table.
+        /// </summary>
+        private List<XLConditionalFormat> GetExtensionRules()
+        {
+            var rules = _worksheet.ExtensionRules.PivotTableFormats;
+            if (rules.Count == 0)
+                return [];
+
+            var ids = GetExtensionRuleIds().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return rules.Where(rule => ids.Contains(rule.ExtensionRuleId)).ToList();
+        }
+
+        /// <summary>
+        /// Get the ids that a rule in the extension list can have. A data bar has a rule in the sheet and an extension with the id of
+        /// the rule.
+        /// </summary>
+        private IEnumerable<string?> GetExtensionRuleIds()
+        {
+            return OtherContent.ConditionalFormats2010.Select(format => format.GetAttribute("id"))
+                .Concat(_conditionalFormats.Select(cf => cf.Format.Id.WrapInBraces()));
+        }
+
+        /// <summary>
+        /// Remove the conditional formats of the deleted pivot table from the extension list of the sheet. A format stays if it is also
+        /// a format of a different pivot table.
+        /// </summary>
+        internal void RemoveExtensionRules()
+        {
+            var rules = GetExtensionRules();
+            if (rules.Count == 0)
+                return;
+
+            var otherIds = _worksheet.PivotTables.Where<XLPivotTable>(other => other != this)
+                .SelectMany(other => other.GetExtensionRuleIds())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var rule in rules)
+            {
+                if (!otherIds.Contains(rule.ExtensionRuleId))
+                    _worksheet.ExtensionRules.PivotTableFormats.Remove(rule);
             }
         }
 

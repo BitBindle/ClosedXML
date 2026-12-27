@@ -68,6 +68,7 @@ namespace ClosedXML.Excel
                 return;
 
             pivotTable.ClearCells();
+            pivotTable.RemoveExtensionRules();
             Worksheet.Workbook.DrawingReferences.OnPivotTableDeleted(Worksheet, name);
         }
 
