@@ -402,7 +402,9 @@ public class SecurityFunctionTests
     [TestCase("ACCRINT(39508,39691,39569,0.1,1000,3,0)")]
     [TestCase("ACCRINT(39508,39691,39569,0.1,1000,2,5)")]
     [TestCase("ACCRINT(39569,39691,39569,0.1,1000,2,0)")]
-    [TestCase("ACCRINTM(39614,39614,0.1,1000,3)")]
+    [TestCase("ACCRINT(40,130,2958464,0.05,100,4,1)")] // The coupon date after the settlement is after the year 9999.
+    [TestCase("ACCRINT(100,0,200,0.05,100,4,0)")]
+    [TestCase("ACCRINTM(39615,39614,0.1,1000,3)")]
     [TestCase("ACCRINTM(39539,39614,0,1000,3)")]
     [TestCase("ACCRINTM(39539,39614,0.1,0,3)")]
     [TestCase("COUPDAYBS(40862,40862,2)")]
@@ -574,7 +576,7 @@ public class SecurityFunctionTests
 
     // The longest term has 32,399 coupons. The coupon date before the settlement must not be before 1900.
     [TestCase("ACCRINT(91,2958465,2958464,0.05,100,4,1)")]
-    [TestCase("ACCRINT(40,130,2958464,0.05,100,4,1)")]
+    [TestCase("ACCRINT(40,130,2958413,0.05,100,4,1)")]
     [TestCase("ACCRINT(91,2958465,2958464,1E308,1E308,4,1)")] // A coupon that is too large is 0.
     [TestCase("ACCRINT(91,2958465,92,0.05,100,4,1,FALSE)")]
     [TestCase("COUPDAYBS(0,59,1,1)")]

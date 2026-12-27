@@ -532,7 +532,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!TryGetDate(ctx, purchased, out int startDate) || !TryGetDate(ctx, firstPeriodEnd, out int endDate))
                 return XLError.IncompatibleValue;
 
-            if (startDate > endDate || cost < 0 || salvage < 0 || salvage > cost || period < 0 || rate <= 0)
+            if (startDate > endDate || cost <= 0 || salvage < 0 || salvage > cost || period < 0 || rate <= 0)
                 return XLError.NumberInvalid;
 
             if (!DayCount.TryCreate(basis, out var dayCount) || dayCount.IsActualPer360)
