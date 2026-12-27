@@ -280,6 +280,10 @@ public class ComplexNumberFunctionTests
     [TestCase("de-DE", "COMPLEX(1.5,-2.5)", "1,5-2,5i")]
     [TestCase("de-DE", "IMSUM(\"1,5-2,5i\",1)", "2,5-2,5i")]
     [TestCase("de-DE", "IMSUM(\"1.5.2026-2,5i\",1)", "46144-2,5i")]
+    // The letter e must start an exponent, also as the first letter of a month. This is not recorded in these cultures.
+    [TestCase("tr-TR", "IFERROR(IMREAL(\"Eki 1\"),\"error\")", "error")]
+    [TestCase("tr-TR", "IFERROR(IMREAL(\"+Eki 1\"),\"error\")", "error")]
+    [TestCase("es-ES", "IFERROR(IMREAL(\"ene-1\"),\"error\")", "error")]
     [TestCase("fr-FR", "IFERROR(IMSUM(\"1.5+2i\",\"1\"),\"error\")", "error")]
     [TestCase("sv-SE", "COMPLEX(-1.5,-2.5)", "-1,5-2,5i")]
     [TestCase("sv-SE", "IMSUM(\"-1,5-2,5E-3i\",0)", "-1,5-0,0025i")]
