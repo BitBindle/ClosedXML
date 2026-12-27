@@ -171,9 +171,6 @@ namespace ClosedXML.Excel.CalcEngine
                 value.TryPickError(out error))
                 return error;
 
-            if (value.IsNumber)
-                CalculationRecorder.Current?.Locale();
-
             var text = ToText(ctx, value, isStrict);
             return text.Length <= XLHelper.CellTextLimit ? text : XLError.IncompatibleValue;
         }
