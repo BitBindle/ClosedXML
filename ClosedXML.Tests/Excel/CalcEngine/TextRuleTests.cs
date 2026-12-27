@@ -684,6 +684,7 @@ public class TextRuleTests
     [TestCase("tr-TR", "TEXT(45000.5,\"B2aa\")", "08")]
     [TestCase("tr-TR", "TEXT(45000.5,\"B2aa/dd\")", "08/00")]
     [TestCase("tr-TR", "TEXT(45000.5,\"B1gg.aa.yyyy\")", "15.03.2023")]
+    [TestCase("tr-TR", "TEXT(45000.5,\"B1[Red]B2aa\")&TEXT(45000.5,\"B1B2aa.gg\")", "0808.23")]
     // The time rounds to a day that Excel does not have.
     [TestCase("de-DE", "TEXT(2958465.99999999,\"mm\")", "#VALUE!")]
     // The narrow space of the group separator stays beside a section with the time of the operating system.
@@ -707,7 +708,20 @@ public class TextRuleTests
     // In .NET, these cultures have separators that Windows does not have.
     [TestCase("ar-EG", "TEXT(1234.5,\"0.00\")", "1234\u066B50")]
     [TestCase("fa-IR", "TEXT(1234.5,\"0.00\")", "1234\u066B50")]
-    [TestCase("de-DE", "TEXT(\"abc\",\"@,\")", "abc,")]
+    // The recorded format "@." is not valid in English.
+    [TestCase("de-DE", "TEXT(\"abc\",\"@,\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(\"abc\",\"x,@\")", "#VALUE!")]
+    [TestCase("de-DE", "TEXT(\"abc\",\"@.\")", "abc.")]
+    // Only the minute directly before the second is a minute.
+    [TestCase("de-DE", "TEXT(46000.75,\"TT.MM mm:ss\")", "09.12 00:00")]
+    [TestCase("de-DE", "TEXT(46000.75,\"JJJJ-MMM mm:ss,0\")", "2025-Dez 00:00,0")]
+    [TestCase("de-DE", "TEXT(46000.75,\"MM TT mm:ss\")", "12 09 00:00")]
+    [TestCase("de-DE", "TEXT(0.51,\"hh:MM:ss\")", "12:14:24")]
+    // A full-width character has the meaning of the ASCII character. In quotes, it is a text.
+    [TestCase("ja-JP", "TEXT(1234567,\"\uFF03,\uFF03\uFF03\uFF10\")", "1,234,567")]
+    [TestCase("ja-JP", "TEXT(1234.5,\"\uFF03\uFF0C\uFF03\uFF03\uFF10\uFF0E\uFF10\uFF10\"\"\uFF10\"\"\")", "1,234.50\uFF10")]
+    [TestCase("ja-JP", "TEXT(0.5,\"[mm]:ss.\uFF10\")", "720:00.0")]
+    [TestCase("de-DE", "TEXT(1234.5,\"\uFF03.\uFF03\uFF03\uFF10,\uFF10\")", "1.234,5")]
     [TestCase("fr-FR", "TEXT(46000,\"j/m/a\")", "9/12/25")]
     [TestCase("da-DK", "TEXT(46000.75,\"dd-mm-\u00E5\u00E5\u00E5\u00E5 tt:mm\")", "09-12-2025 18:00")]
     [TestCase("nn-NO", "TEXT(46000.75,\"dd.mm.\u00E5\u00E5\u00E5\u00E5 tt:mm\")", "09.12.2025 18:00")]
@@ -741,6 +755,8 @@ public class TextRuleTests
     [TestCase("sv-SE", "TEXT(42522,\"\u00C5\u00C5\u00C5\u00C5-MM\")", "2016-06")]
     [TestCase("nl-NL", "TEXT(46000.75,\"dd-mm-jjjj uu:mm\")", "09-12-2025 18:00")]
     [TestCase("fi-FI", "TEXT(46000.75,\"p.k.vvvv\")", "9.12.2025")]
+    [TestCase("fi-FI", "TEXT(46000.7548,\"t:mm:ss\")", "18:06:55")]
+    [TestCase("fi-FI", "TEXT(46000.7548,\"hh:mm k/vv\")", "18:06 12/25")]
     [TestCase("hu-HU", "TEXT(46000.75,\"\u00E9\u00E9\u00E9\u00E9.hh.nn \u00F3\u00F3:pp\")", "2025.12.09 18:00")]
     [TestCase("ru-RU", "TEXT(46000.75,\"\u0414\u0414.\u041C\u041C.\u0413\u0413\u0413\u0413 \u0447\u0447:\u043C\u043C\")", "09.12.2025 18:00")]
     [TestCase("da-DK", "TEXT(9.807,\"0,00\")", "9,81")]

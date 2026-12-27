@@ -822,15 +822,17 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return firstError is not null ? firstError.Value : GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
             }
 
+            // A large range needs no memory for the items if one number has an error.
+            if (FindIndexError(ctx, array, count) is { } error)
+                return error;
+
             var items = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
             for (var row = 0; row < array.Height; ++row)
             {
                 for (var column = 0; column < array.Width; ++column)
                 {
                     ctx.ThrowIfCancelled();
-                    if (!GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out var error))
-                        return error;
-
+                    GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out _);
                     items[row, column] = GetItem(index);
                 }
             }

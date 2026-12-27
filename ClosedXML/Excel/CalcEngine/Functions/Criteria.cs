@@ -232,10 +232,10 @@ internal class Criteria
 
     private bool CompareText(ScalarValue value, string actual)
     {
-        // A text criterion can be the name of a logical or an error value in another language. The order of two
-        // texts depends on the language. EqualsText records the equality of two texts.
+        // A text criterion can be the name of a logical or an error value in another language, but the pattern * is not. The order
+        // of two texts depends on the language. EqualsText records the equality of two texts.
         if (CalculationRecorder.Current is { } recorder &&
-            (value.IsLogical || value.IsError || (value.IsText && _comparison is not (Comparison.Equal or Comparison.None or Comparison.NotEqual))))
+            (((value.IsLogical || value.IsError) && actual != "*") || (value.IsText && _comparison is not (Comparison.Equal or Comparison.None or Comparison.NotEqual))))
             recorder.Locale();
 
         if (!value.IsText)

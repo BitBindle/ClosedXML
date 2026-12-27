@@ -103,6 +103,7 @@ internal sealed class LocalFormatCode
         if (letters == EnglishLetters && names == TextFormatNames.English && GetSeparators(culture) is ('.', ','))
             return (text, []);
 
+        text = ReplaceFullWidth(text);
         var code = new LocalFormatCode(text, culture, names, letters);
         for (var start = 0; start < text.Length;)
         {
@@ -120,6 +121,25 @@ internal sealed class LocalFormatCode
         }
 
         return (code._result.ToString(), code._parts);
+    }
+
+    /// <summary>
+    /// Replace the full-width characters that have a meaning, e.g. <c>０</c>, with the ASCII characters.
+    /// </summary>
+    private static string ReplaceFullWidth(string text)
+    {
+        if (text.AsSpan().IndexOfAnyInRange('\uFF01', '\uFF5E') < 0)
+            return text;
+
+        var result = new StringBuilder(text.Length);
+        for (int i = 0, length; i < text.Length; i += length)
+        {
+            var rest = text.AsSpan(i);
+            length = TextFormat.GetTokenLength(rest);
+            result.Append(TextFormat.ToAscii(rest[..length]));
+        }
+
+        return result.ToString();
     }
 
     private static (string Local, string English) GetLetters(CultureInfo culture)
@@ -150,6 +170,7 @@ internal sealed class LocalFormatCode
         var isStart = true;
         var isAfterDigit = false;
         var hasPart = false;
+        var previousLetter = default(char?);
         var hasLetter = false;
         var hasTime = false;
         var fractionDigits = 0;
@@ -163,12 +184,11 @@ internal sealed class LocalFormatCode
             hasPart |= isPart;
             if (isStart && token is "b" or "B" && section[i..].Length > length && section[i + length] is '1' or '2')
             {
-                // The code of a calendar, e.g. B2, is also for the parts that have a separate format.
+                // The code of a calendar, e.g. B2, is also for the parts that have a separate format. Another code can be after a
+                // bracket.
                 calendarStart = calendar.Length == 0 ? _result.Length : calendarStart;
                 length++;
-                token = section.Slice(i, length);
-                calendar += token.ToString();
-                _result.Append(token);
+                calendar += section.Slice(i, length).ToString();
                 continue;
             }
 
@@ -196,6 +216,8 @@ internal sealed class LocalFormatCode
                 hasTime |= letter is 'h' or 's' or Minute;
                 if (letter is Month or Minute)
                     AddPart(letter, length);
+                else if (letter == 'm' && previousLetter != 'h' && IsMinuteNext(section[(i + length)..]))
+                    AddPart(Month, length);
                 else
                     _result.Append(letter, length);
             }
@@ -213,6 +235,10 @@ internal sealed class LocalFormatCode
                 var rest = section[(i + length)..];
                 if (!isDate)
                 {
+                    // A section has the parts of a number or the text of the value.
+                    if (hasText && token[0] == _decimalSeparator)
+                        return false;
+
                     if (hasText)
                         AddText(token);
                     else if (!TryAddNumberSeparator(token, isAfterDigit && hasPlaceholder, rest, hasSlash))
@@ -240,14 +266,17 @@ internal sealed class LocalFormatCode
             }
 
             isAfterDigit = IsDigit(token[0]);
+            if (isPart)
+                previousLetter = GetElapsedLetter(token) ?? GetLetter(token[0]);
         }
 
-        if (firstPart == _parts.Count)
-            return true;
-
         // The library refuses the code of a calendar if it knows no part of the date.
-        if (!hasLetter)
-            _result.Remove(calendarStart, calendar.Length);
+        var hasParts = firstPart < _parts.Count;
+        if (hasLetter || !hasParts)
+            _result.Insert(calendarStart, calendar);
+
+        if (!hasParts)
+            return true;
 
         // The library rounds a time to the digits of the second, so each part needs the same digits. A time that rounds to midnight
         // is on the next day. The month does not need the symbol of a currency before the language.
@@ -259,6 +288,23 @@ internal sealed class LocalFormatCode
             _parts[i] = _parts[i] with { Format = _parts[i].IsMinute ? time : monthStart + calendar + _parts[i].Format + monthEnd };
 
         return true;
+    }
+
+    /// <summary>
+    /// Is the minute the first part of a date in the rest of a section? For the library, an <c>m</c> before a second is the minute.
+    /// It does not see the minute between them.
+    /// </summary>
+    private bool IsMinuteNext(ReadOnlySpan<char> rest)
+    {
+        for (int i = 0, length; i < rest.Length; i += length)
+        {
+            length = GetTokenLength(rest[i..]);
+            var token = rest.Slice(i, length);
+            if (IsDatePart(token))
+                return token[0] != '[' && GetLetter(token[0]) == Minute;
+        }
+
+        return false;
     }
 
     /// <summary>

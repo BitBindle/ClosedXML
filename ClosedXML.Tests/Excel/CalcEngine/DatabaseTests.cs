@@ -242,6 +242,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)15));
             ws.Cell("D2").Value = string.Empty;
             Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)0));
+
+            // The formula can have a different result for another record.
+            ws.Cell("D2").FormulaA1 = "\"\"";
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)XLError.IncompatibleValue));
+            ws.Cell("D1").Value = string.Empty;
+            Assert.That(ws.Evaluate("DSUM(A1:B5,2,D1:D2)"), Is.EqualTo((XLCellValue)XLError.IncompatibleValue));
         }
 
         [TestCase("TRUE", true)]
