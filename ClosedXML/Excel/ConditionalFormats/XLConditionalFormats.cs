@@ -14,7 +14,7 @@ namespace ClosedXML.Excel
     /// </summary>
     internal class XLConditionalFormats : IXLConditionalFormats, IEnumerable<XLConditionalFormat>, ISheetListener, IWorkbookListener
     {
-        private readonly XLWorksheet _worksheet;
+        private protected readonly XLWorksheet _worksheet;
         private readonly List<XLConditionalFormat> _conditionalFormats = new();
 
         private static readonly List<XLConditionalFormatType> CFTypesExcludedFromConsolidation = new()
@@ -110,7 +110,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Create the conditional formats for a copy of an area. The copies do not belong to the sheet yet, so the
-        /// caller can change the target first.
+        /// caller can change the target first. The priorities give the order of the copies.
         /// </summary>
         /// <param name="source">The conditional formats of the sheet with the copied area.</param>
         /// <param name="sourceArea">The copied area.</param>
@@ -118,42 +118,51 @@ namespace ClosedXML.Excel
         internal List<XLConditionalFormat> CreateCopies(XLConditionalFormats source, Area sourceArea, Point targetPoint)
         {
             var copies = new List<XLConditionalFormat>();
+            var priority = 0;
             foreach (var original in source._conditionalFormats)
             {
+                // A new format has the priority 0, but it is after the previous formats.
+                priority = Math.Max(priority, original.Priority);
                 if (original.Areas.TryCopyAreaTo(targetPoint, sourceArea, out var targetAreas))
-                    copies.Add(new XLConditionalFormat(_worksheet, original, targetAreas));
+                    copies.Add(new XLConditionalFormat(_worksheet, original, targetAreas) { Priority = priority });
             }
 
             return copies;
         }
 
-        internal void CopyFrom(XLConditionalFormats source, Area sourceArea, Point targetPoint, bool mergeUncoveredInSameSheet = false)
+        /// <summary>
+        /// Raise a priority that is lower than the priority of the previous format, so that the priorities have the order of the
+        /// formats.
+        /// </summary>
+        /// <returns>The last priority.</returns>
+        internal int RaisePriorities()
         {
-            // If source and target sheets are same, do not go over the end
-            var sourceCfCount = source._conditionalFormats.Count;
-            for (var i = 0; i < sourceCfCount; ++i)
+            var lastPriority = 0;
+            foreach (var conditionalFormat in _conditionalFormats)
             {
-                var sourceCf = source._conditionalFormats[i];
-                if (!sourceCf.Areas.TryCopyAreaTo(targetPoint, sourceArea, out var targetAreas))
+                if (conditionalFormat.Priority < lastPriority)
+                    conditionalFormat.Priority = lastPriority;
+
+                lastPriority = conditionalFormat.Priority;
+            }
+
+            return lastPriority;
+        }
+
+        /// <summary>
+        /// Copy the formats of a cell to a different cell of this sheet. The formats also get the area of the target cell.
+        /// </summary>
+        internal void CopyCell(Point sourcePoint, Point targetPoint)
+        {
+            foreach (var format in _conditionalFormats)
+            {
+                if (!format.Areas.TryCopyAreaTo(targetPoint, sourcePoint, out var targetAreas))
                     continue;
 
-                // Legacy behavior where a copied single point was merged into CF when not covered.
-                // But only for cell copy API, nor range copy API (even if range is only 1x1).
-                if (mergeUncoveredInSameSheet && this == source)
+                foreach (var targetArea in targetAreas)
                 {
-                    foreach (var targetArea in targetAreas)
-                    {
-                        var isCovered = sourceCf.Areas.Any(sourceCfArea => sourceCfArea.Covers(targetArea));
-                        if (!isCovered)
-                        {
-                            sourceCf.Areas = sourceCf.Areas.With(targetArea);
-                        }
-                    }
-                }
-                else
-                {
-                    var targetCfCopy = new XLConditionalFormat(_worksheet, sourceCf, targetAreas);
-                    Add(targetCfCopy);
+                    if (!format.Areas.Any(area => area.Covers(targetArea)))
+                        format.Areas = format.Areas.With(targetArea);
                 }
             }
         }

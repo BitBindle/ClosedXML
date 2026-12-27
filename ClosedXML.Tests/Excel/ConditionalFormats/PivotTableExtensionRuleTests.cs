@@ -23,6 +23,7 @@ public class PivotTableExtensionRuleTests
     private const string SecondId = "{BBBBBBBB-2222-3333-4444-555555555555}";
 
     [TestCaseSource(nameof(GetChanges))]
+    [Issue("444")]
     public void Rule_moves_with_its_pivot_table(Action<IXLWorksheet, IXLWorksheet> change, string firstRule, string secondRule)
     {
         using var file = CreateFile();
@@ -49,6 +50,37 @@ public class PivotTableExtensionRuleTests
         yield return new((pivots, _) => pivots.Range("I1:M2").InsertRowsAbove(2), first, "K7:K8 K7>Source!$H$1+$A$1");
         yield return new((pivots, _) => pivots.Column(8).InsertColumnsBefore(3), first, "N5:N6 N5>Source!$H$1+$A$1");
 
+        // A change of the target cell is not a change of the other cells. A relative reference keeps its distance.
+        yield return new((pivots, _) => SetTargetCell(pivots, "B9"), "C10:C11 E14:E15 C10>Source!$H$1+$A$1", second);
+        yield return new((pivots, _) => SetTargetCell(pivots, "D2"), "E3:E4 G7:G8 E3>Source!$H$1+$A$1", second);
+        yield return new((pivots, _) => SetTargetCell(pivots, "B4"), first, second);
+
+        // A filter moves the pivot table two rows down.
+        yield return new((pivots, _) => AddFilter(pivots), "C7:C8 E11:E12 C7>Source!$H$1+$A$1", second);
+        yield return new((pivots, _) =>
+        {
+            AddFilter(pivots);
+            SetTargetCell(pivots, "C6");
+        }, "D9:D10 F13:F14 D9>Source!$H$1+$A$1", second);
+        yield return new((pivots, _) =>
+        {
+            AddFilter(pivots);
+            GetFirstPivotTable(pivots).ReportFilters.Clear();
+        }, first, second);
+
+        // The new source has no column for the filter, so the pivot table moves two rows up.
+        yield return new((pivots, source) =>
+        {
+            AddFilter(pivots);
+            source.Cell("A1").Value = "New name";
+            GetFirstPivotTable(pivots).PivotCache.Refresh();
+        }, first, second);
+        yield return new((pivots, source) =>
+        {
+            AddFilter(pivots);
+            GetFirstPivotTable(pivots).PivotCache.Refresh();
+        }, "C7:C8 E11:E12 C7>Source!$H$1+$A$1", second);
+
         // The areas stay, because the pivot tables stay.
         yield return new((pivots, _) => pivots.Row(30).InsertRowsAbove(1), first, second);
         yield return new((pivots, _) => pivots.Row(5).Clear(), first, second);
@@ -57,6 +89,17 @@ public class PivotTableExtensionRuleTests
         // A deleted pivot table has no conditional format.
         yield return new((pivots, _) => pivots.PivotTables.Delete("First"), "", second);
         yield return new((pivots, _) => pivots.PivotTables.DeleteAll(), "", "");
+    }
+
+    private static IXLPivotTable GetFirstPivotTable(IXLWorksheet pivots) => pivots.PivotTables.PivotTable("First");
+
+    private static void SetTargetCell(IXLWorksheet pivots, string cell) => GetFirstPivotTable(pivots).TargetCell = pivots.Cell(cell);
+
+    private static void AddFilter(IXLWorksheet pivots)
+    {
+        var pivotTable = GetFirstPivotTable(pivots);
+        pivotTable.RowLabels.Clear();
+        pivotTable.ReportFilters.Add("Name");
     }
 
     [Test]
@@ -73,6 +116,7 @@ public class PivotTableExtensionRuleTests
     }
 
     [TestCaseSource(nameof(GetDataBarChanges))]
+    [Issue("444")]
     public void Both_parts_of_a_data_bar_move_with_the_pivot_table(Action<IXLWorksheet> change, string[] expected)
     {
         using var file = CreateFile(withItems: false);
@@ -94,6 +138,7 @@ public class PivotTableExtensionRuleTests
         yield return new(ws => ws.Row(1).InsertRowsAbove(1), ["C6:C7 $A$2", "C6:C7 $A$2 80"]);
         yield return new(ws => ws.Row(2).Delete(), ["C4:C5 $A$1", "C4:C5 $A$1 80"]);
         yield return new(ws => ws.Column(1).InsertColumnsBefore(1), ["D5:D6 $B$1", "D5:D6 $B$1 80"]);
+        yield return new(ws => SetTargetCell(ws, "B9"), ["C10:C11 $A$1", "C10:C11 $A$1 80"]);
         yield return new(ws => ws.PivotTables.Delete("Second"), ["C5:C6 $A$1", "C5:C6 $A$1 80"]);
         yield return new(ws => ws.PivotTables.Delete("First"), []);
     }
