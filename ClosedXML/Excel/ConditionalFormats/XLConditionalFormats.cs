@@ -28,6 +28,14 @@ namespace ClosedXML.Excel
             XLConditionalFormatType.IsUnique
         };
 
+        /// <summary>
+        /// Can two rules with the same formulas and formats be one rule? A color scale, for example, uses the values of all its cells.
+        /// </summary>
+        private protected static bool CanJoin(XLConditionalFormat format)
+        {
+            return !CFTypesExcludedFromConsolidation.Contains(format.ConditionalFormatType) && format.HasOnlyValidFormulas();
+        }
+
         public XLConditionalFormats(XLWorksheet worksheet)
         {
             _worksheet = worksheet;
@@ -187,7 +195,7 @@ namespace ClosedXML.Excel
             var remainingCounts = new List<int>();
             foreach (var format in formats)
             {
-                if (CFTypesExcludedFromConsolidation.Contains(format.ConditionalFormatType) || !format.HasOnlyValidFormulas())
+                if (!CanJoin(format))
                 {
                     ids.Add(null);
                     continue;

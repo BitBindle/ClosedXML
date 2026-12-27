@@ -22,11 +22,11 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     internal HashSet<string> LoadedIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Add a copy of a rule of this sheet. If the rule still has the same formulas, it also gets the areas of the copy.
+    /// Add a copy of a rule of this sheet. If both rules can be one rule, the rule also gets the areas of the copy.
     /// </summary>
     internal void AddCopy(XLConditionalFormat copy)
     {
-        if (copy.HasOnlyValidFormulas())
+        if (CanJoin(copy))
         {
             foreach (var rule in this.Where<XLConditionalFormat>(rule => rule.ExtensionRuleId == copy.ExtensionRuleId))
             {

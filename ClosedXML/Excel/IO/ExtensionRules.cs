@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Extensions;
+using ClosedXML.IO;
 using ClosedXML.Utils;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -34,8 +35,12 @@ internal static class ExtensionRules
                 continue;
 
             var extensionRule = new XLConditionalFormat(worksheet, areas) { ExtensionRuleId = id };
+            if (rule.Type is not null)
+                extensionRule.ConditionalFormatType = rule.Type.Value.ToClosedXml();
+
+            // The text of a formula is an ST_Xstring.
             foreach (var formula in GetFormulas(rule))
-                extensionRule.Values.Add(new XLFormula { _value = formula.Text, IsFormula = true });
+                extensionRule.Values.Add(new XLFormula { _value = XStringConvert.Decode(formula.Text), IsFormula = true });
 
             worksheet.ExtensionRules.Add(extensionRule);
             worksheet.ExtensionRules.LoadedIds.Add(id);
@@ -94,8 +99,8 @@ internal static class ExtensionRules
         {
             foreach (var (formula, value) in GetFormulas(ruleElement).Zip(rule.Values.OrderBy(value => value.Key).Select(value => value.Value!.Value)))
             {
-                if (formula.Text != value)
-                    formula.Text = value;
+                if (XStringConvert.Decode(formula.Text) != value)
+                    formula.Text = XmlEncoder.EncodeString(value);
             }
 
             if (GetAreas(ruleElement) is { } oldAreas && oldAreas.SequenceEqual(rule.Areas))

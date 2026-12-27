@@ -22,6 +22,10 @@ public class ExtensionRuleChangeTests
     private const string FirstId = "{AAAAAAAA-2222-3333-4444-555555555555}";
     private const string SecondId = "{BBBBBBBB-2222-3333-4444-555555555555}";
 
+    private const string ColorScale = "<x14:cfRule type=\"colorScale\" priority=\"1\" id=\"" + FirstId + "\"><x14:colorScale>" +
+                                      "<x14:cfvo type=\"num\"><xm:f>Source!$A$1</xm:f></x14:cfvo><x14:cfvo type=\"max\"/>" +
+                                      "<x14:color rgb=\"FFFF0000\"/><x14:color rgb=\"FF00FF00\"/></x14:colorScale></x14:cfRule>";
+
     [TestCaseSource(nameof(GetChanges))]
     public void Rule_follows_a_change_of_the_workbook(string areas, string formula, Action<IXLWorksheet, IXLWorksheet> change, string expected)
     {
@@ -92,12 +96,32 @@ public class ExtensionRuleChangeTests
     }
 
     [Test]
+    public void Copy_of_a_color_scale_uses_only_the_values_of_the_copied_cells()
+    {
+        using var file = CreateFile(CreateFormatting(ColorScale, "A1:A9"));
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Rules").Range("A1:A9").CopyTo(wb.Worksheet("Rules").Cell("C1"));
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved, validate: true);
+        Assert.AreEqual("A1:A9 Source!$A$1 | C1:C9 Source!$A$1", GetRules(saved));
+    }
+
+    [Test]
+    public void Escaped_character_of_a_formula_is_a_part_of_the_name()
+    {
+        // The text "_x0041_" of the name has the underscore as an escaped character in the file.
+        using var file = CreateFile(CreateFormatting(CreateExpression("_x005F_x0041_!$A$1=1"), "A1:A9"), "_x0041_");
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("_x0041_").Name = "_x0042_";
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved, validate: true);
+        Assert.AreEqual("A1:A9 _x005F_x0042_!$A$1=1", GetRules(saved));
+    }
+
+    [Test]
     public void Thresholds_of_a_color_scale_follow_a_change()
     {
-        const string colorScale = "<x14:cfRule type=\"colorScale\" priority=\"1\" id=\"" + FirstId + "\"><x14:colorScale>" +
-                                  "<x14:cfvo type=\"num\"><xm:f>Source!$A$1</xm:f></x14:cfvo><x14:cfvo type=\"max\"/>" +
-                                  "<x14:color rgb=\"FFFF0000\"/><x14:color rgb=\"FF00FF00\"/></x14:colorScale></x14:cfRule>";
-        using var file = CreateFile(CreateFormatting(colorScale, "A1:A9"));
+        using var file = CreateFile(CreateFormatting(ColorScale, "A1:A9"));
         using var wb = new XLWorkbook(file);
         wb.Worksheet("Source").Name = "New";
         using var saved = new MemoryStream();
@@ -160,13 +184,13 @@ public class ExtensionRuleChangeTests
     /// Create a file with the sheet <c>Rules</c> and the sheet <c>Source</c>. The first sheet has the rules in its extension list.
     /// The second one has the table <c>T</c> with the column <c>a</c>.
     /// </summary>
-    private static MemoryStream CreateFile(string formattings)
+    private static MemoryStream CreateFile(string formattings, string sourceName = "Source")
     {
         var ms = new MemoryStream();
         using (var wb = new XLWorkbook())
         {
             wb.AddWorksheet("Rules");
-            wb.AddWorksheet("Source").Cell("E10").InsertTable(new[] { new { a = 1 } }, "T");
+            wb.AddWorksheet(sourceName).Cell("E10").InsertTable(new[] { new { a = 1 } }, "T");
             wb.SaveAs(ms);
         }
 
