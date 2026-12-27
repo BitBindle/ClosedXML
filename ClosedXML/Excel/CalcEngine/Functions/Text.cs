@@ -834,7 +834,7 @@ namespace ClosedXML.Excel.CalcEngine
                 {
                     // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
                     // For example, a space in a fraction is not valid in French.
-                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ',' or ' '))
+                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ',' or ' ' or '\'' or '\u2019' or '\u202F'))
                         CalculationRecorder.Current?.Locale();
 
                     var textFormat = TextFormat.TryCreate(format, ctx.Culture);

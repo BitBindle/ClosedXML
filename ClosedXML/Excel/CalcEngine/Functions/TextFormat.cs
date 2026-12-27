@@ -714,7 +714,7 @@ internal sealed class TextFormat
     /// <summary>
     /// A full-width digit, letter, separator or percent sign has the meaning of the ASCII character.
     /// </summary>
-    private static ReadOnlySpan<char> ToAscii(ReadOnlySpan<char> token)
+    internal static ReadOnlySpan<char> ToAscii(ReadOnlySpan<char> token)
     {
         const int distance = '\uFF01' - '!';
         var isFullWidth = token[0] is '\uFF10' or '\uFF03' or '\uFF1F' or '\uFF0C' or '\uFF0E' or '\uFF05' or (>= '\uFF21' and <= '\uFF3A') or (>= '\uFF41' and <= '\uFF5A');
