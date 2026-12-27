@@ -461,8 +461,9 @@ The functions read their arguments as Excel does:
 * A criterion reads the euro only if the culture writes it on this side. So ``COUNTIF(A1:A9,"€5")`` does not count the number
   5 in the cultures ``en-US`` and ``de-DE``. Excel has this result for ``"€5"``. Its results for other criteria are not
   recorded.
-* If a date of the culture can have points, a time can't have a point after its minutes or seconds. For example,
-  ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. Beside a date, the point and the digits after the seconds have no effect.
+* In some cultures, the separator of a date is a point. There, and in Korean, a time can't have a point after its minutes or
+  seconds. For example, ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. Beside a date, the point and the digits
+  after the seconds have no effect.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.

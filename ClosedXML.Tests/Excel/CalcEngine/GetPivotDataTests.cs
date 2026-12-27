@@ -290,6 +290,25 @@ public class GetPivotDataTests
         Assert.AreEqual(2074.5, wb.Evaluate($"GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",{item})"));
     }
 
+    // The text of a number or of a date depends on the culture.
+    [TestCase("<n v=\"1.5\"/>", "1.5")]
+    [TestCase("<d v=\"2026-01-02T00:00:00\"/>", "1/2/2026")]
+    [Issue("453")]
+    public void Text_of_an_item_has_a_record_of_the_culture(string item, string text)
+    {
+        using var file = GetFile(RecordedResults);
+        PackageEditor.Edit(file, "xl/pivotCache/pivotCacheDefinition1.xml", xml => xml.Replace("<s v=\"East\"/>", item));
+        using var wb = new XLWorkbook(file);
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = $"GETPIVOTDATA(\"Amount\",PvOne!A3,\"Region\",\"{text}\")";
+        var records = new List<XLCalculationRecord>();
+
+        wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+
+        Assert.AreEqual(2074.5, cell.CachedValue);
+        CollectionAssert.AreEqual(new[] { XLCalculationRecordKind.LocaleOperation }, records.Where(r => Equals(r.Cell, cell)).Select(r => r.Kind));
+    }
+
     private static MemoryStream GetFile(string path)
     {
         using var resource = TestHelper.GetStreamFromResource(TestHelper.GetResourcePath(path));

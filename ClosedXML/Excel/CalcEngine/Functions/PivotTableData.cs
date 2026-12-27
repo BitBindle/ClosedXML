@@ -239,6 +239,7 @@ internal static class PivotTableData
     /// </summary>
     private static string GetDateText(CalcContext ctx, XLCellValue value, XLNumberFormat? format)
     {
+        CalculationRecorder.Current?.Locale();
         return format is { } numberFormat && !numberFormat.IsGeneralFormat()
             ? value.GetUnifiedNumber(ctx.Use1904DateSystem).ToExcelFormat(numberFormat.Format, ctx.Culture, ctx.Use1904DateSystem)
             : value.GetDateTime().ToString("d", ctx.Culture);
