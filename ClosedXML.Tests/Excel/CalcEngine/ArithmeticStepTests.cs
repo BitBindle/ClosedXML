@@ -95,6 +95,35 @@ public class ArithmeticStepTests
         Assert.AreEqual(expected, ws.Evaluate("SERIESSUM(A1,A2,A3,B1:B3)"));
     }
 
+    /// <summary>
+    /// The quotient is a little less than 3, and the two roundings give 3. The result of Excel is not recorded.
+    /// </summary>
+    [Test]
+    public void Quotient_uses_the_steps_of_a_division()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 13510798882111484, 4503599627370495 });
+        Assert.AreEqual(3, ws.Evaluate("A1/A2"));
+        Assert.AreEqual(3, ws.Evaluate("QUOTIENT(A1,A2)"));
+    }
+
+    [TestCase(0)]
+    [TestCase(5)]
+    public void Quotient_has_no_result_for_a_divisor_below_the_smallest_normal_number(double dividend)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { dividend, 1E-310 });
+        Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate("QUOTIENT(A1,A2)"));
+    }
+
+    [Test]
+    public void SeriesSum_has_no_result_for_a_sum_that_is_too_large()
+    {
+        Assert.AreEqual(XLError.NumberInvalid, XLWorkbook.EvaluateExpr("SERIESSUM(1,0,1,{9E+307,9E+307})"));
+    }
+
     [TestCase("SERIESSUM(-8,1/3,1,{1,2})", 0)]
     [TestCase("SERIESSUM(-2,0.5,0.5,{1,3})", -6)]
     [TestCase("SERIESSUM(0,1,1,{1,2})", 0)]
