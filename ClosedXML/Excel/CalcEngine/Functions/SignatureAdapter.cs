@@ -1430,9 +1430,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg2Converted.TryPickT0(out var arg2, out var err2))
                     return err2;
 
-                // An empty argument is an omitted one, but a blank cell is 0.
                 var arg3Optional = defaultValue0;
-                if (args.Length >= 4 && !args[3].IsBlank)
+                if (args.Length >= 4)
                 {
                     var arg3Converted = ToNumber(args[3], ctx);
                     if (!arg3Converted.TryPickT0(out var arg3, out var err3))
@@ -1442,7 +1441,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 }
 
                 var arg4Optional = defaultValue1;
-                if (args.Length >= 5 && !args[4].IsBlank)
+                if (args.Length >= 5)
                 {
                     var arg4Converted = ToNumber(args[4], ctx);
                     if (!arg4Converted.TryPickT0(out var arg4, out var err4))
@@ -1637,8 +1636,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (!arg4Converted.TryPickT0(out var arg4, out var err4))
                     return err4;
 
-                // An empty argument is an omitted one, but a blank cell is 0.
-                var arg5Converted = args.Length > 5 && !args[5].IsBlank ? ToNumber(args[5], ctx) : 1;
+                var arg5Converted = args.Length > 5 ? ToNumber(args[5], ctx) : 1;
                 if (!arg5Converted.TryPickT0(out var arg5, out var err5))
                     return err5;
 
