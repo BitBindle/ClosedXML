@@ -153,6 +153,11 @@ internal sealed class XLPivotTableElement
     }
 
     /// <summary>
+    /// Get the value of an attribute that is not an index, also if one of the objects of the element is gone.
+    /// </summary>
+    internal string? GetAttribute(string name) => _xml.Attribute(name)?.Value;
+
+    /// <summary>
     /// Create the element for a copy of the pivot table. The copy has the same fields and data fields, but the items of a field
     /// can have a different order.
     /// </summary>

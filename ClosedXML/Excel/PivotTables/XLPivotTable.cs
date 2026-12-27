@@ -1695,7 +1695,7 @@ namespace ClosedXML.Excel
 
             // The conditional formats of a pivot table are not in the conditional formats of the sheet.
             // A formula is relative to the first cell of the areas, so adjust it before the areas.
-            var formats = _conditionalFormats.Select(cf => cf.Format).Where(movedFormats.Add).ToList();
+            var formats = _conditionalFormats.Select(cf => cf.Format).Concat(GetExtensionRules()).Where(movedFormats.Add).ToList();
             foreach (var format in formats)
             {
                 var origin = format.Areas[0].FirstPoint;
@@ -1704,6 +1704,28 @@ namespace ClosedXML.Excel
                 format.ModifyFormulas(_worksheet.Name, origin, refMod);
                 format.Areas = new XLAreaList(areas);
             }
+        }
+
+        /// <summary>
+        /// Get the conditional formats of the pivot table in the extension list of the sheet. The ids connect them to the pivot table.
+        /// </summary>
+        private List<XLConditionalFormat> GetExtensionRules()
+        {
+            var rules = _worksheet.ExtensionRules.PivotTableFormats;
+            if (rules.Count == 0 || OtherContent.ConditionalFormats2010.Count == 0)
+                return [];
+
+            var ids = OtherContent.ConditionalFormats2010.Select(format => format.GetAttribute("id")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return rules.Where(rule => ids.Contains(rule.ExtensionRuleId)).ToList();
+        }
+
+        /// <summary>
+        /// Remove the conditional formats of the pivot table from the extension list of the sheet.
+        /// </summary>
+        internal void RemoveExtensionRules()
+        {
+            foreach (var rule in GetExtensionRules())
+                _worksheet.ExtensionRules.PivotTableFormats.Remove(rule);
         }
 
         /// <summary>
