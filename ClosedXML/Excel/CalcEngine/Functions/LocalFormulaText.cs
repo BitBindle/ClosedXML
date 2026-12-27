@@ -98,7 +98,7 @@ internal static class LocalFormulaText
         if (first == '[')
             return GetBracketLength(formula);
 
-        if (!char.IsLetter(first) && !char.IsSurrogate(first) && first is not ('_' or '\\' or '$'))
+        if (!char.IsLetter(first) && !char.IsSurrogate(first) && first != '$' && !SheetNameText.IsNameCharacter(first, isFirst: true))
             return 0;
 
         var length = 1;
