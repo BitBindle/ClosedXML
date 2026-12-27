@@ -16,7 +16,7 @@ internal readonly ref struct MatrixFactorization
     // The multipliers are below the diagonal. The upper factor is on the diagonal and above it.
     private readonly double[,] _factors;
 
-    // The index of the row of the original matrix for each row of the factors.
+    // The index of the row of the original matrix for each row of the factors. It is empty for a determinant.
     private readonly int[] _rows;
 
     private MatrixFactorization(double[,] factors, int[] rows, CalcContext ctx)
@@ -34,7 +34,7 @@ internal readonly ref struct MatrixFactorization
     internal static double GetDeterminant(double[,] matrix, CalcContext ctx)
     {
         var size = matrix.GetLength(0);
-        var factorization = new MatrixFactorization(matrix, ctx.AllocateArray<int>(size), ctx);
+        var factorization = new MatrixFactorization(matrix, [], ctx);
 
         var determinant = 1d;
         for (var step = 0; step < size; ++step)
@@ -53,7 +53,8 @@ internal readonly ref struct MatrixFactorization
                 return double.NaN;
         }
 
-        return determinant;
+        // The sum changes a negative zero to zero.
+        return determinant + 0.0;
     }
 
     /// <summary>
@@ -100,7 +101,7 @@ internal readonly ref struct MatrixFactorization
     /// <returns><c>true</c> if the method exchanged two rows.</returns>
     private bool MovePivot(int step)
     {
-        var size = _rows.Length;
+        var size = _factors.GetLength(0);
         var pivotRow = step;
         var pivot = Math.Abs(_factors[step, step]);
         for (var row = step + 1; row < size; ++row)
@@ -120,7 +121,9 @@ internal readonly ref struct MatrixFactorization
         for (var column = 0; column < size; ++column)
             (_factors[step, column], _factors[pivotRow, column]) = (_factors[pivotRow, column], _factors[step, column]);
 
-        (_rows[step], _rows[pivotRow]) = (_rows[pivotRow], _rows[step]);
+        if (_rows.Length > 0)
+            (_rows[step], _rows[pivotRow]) = (_rows[pivotRow], _rows[step]);
+
         return true;
     }
 
@@ -129,7 +132,7 @@ internal readonly ref struct MatrixFactorization
     /// </summary>
     private bool TryEliminate(int step)
     {
-        var size = _rows.Length;
+        var size = _factors.GetLength(0);
         var pivot = _factors[step, step];
         for (var row = step + 1; row < size; ++row)
         {
