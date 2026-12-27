@@ -90,9 +90,16 @@ public class TextAndLookupArgumentTests
     // The function adds the probabilities and compares the sum with 1 at 15 digits.
     [TestCase("PROB({1,2,3},{0.1,0.2,0.7},2)", "0.2")]
     [TestCase("PROB({1,2},{0.5,0.4999999999},2)", "#NUM!")]
+    // A probability can be negative or more than 1.
+    [TestCase("PROB({0,1},{-0.25,1.25},0,0)", "-0.25")]
+    [TestCase("PROB({0,1},{-0.25,1.25},1,1)", "1.25")]
+    [TestCase("PROB({0,1},{-0.25,1.25},0,1)", "1")]
+    [TestCase("PROB({0,1},{-0.25,1.25},1,0)", "0")]
+    [TestCase("PROB({0,1,2},{1E16,-1E16,1},0,2)", "1")]
+    [TestCase("PROB({0,1,2},{1E16,1,-1E16},0,2)", "#NUM!")]
     // WORKDAY.INTL reads a blank cell in the holidays as the first day of the calendar. The other functions ignore it.
     [TestCase("WORKDAY.INTL(1,-1,11,D1)", "#NUM!")]
-    [TestCase("NETWORKDAYS.INTL(1,3,11,D1)", "2")]
+    [TestCase("NETWORKDAYS.INTL(0,2,11,D1:D2)", "2")]
     // The results of the next formulas are not recorded. They follow the same rules.
     [TestCase("XMATCH(2,(A1:A2,A3),5)", "#VALUE!")]
     [TestCase("XMATCH(2,(A1:A2,A3),1/0)", "#DIV/0!")]
@@ -102,7 +109,6 @@ public class TextAndLookupArgumentTests
     [TestCase("XLOOKUP(1,#DIV/0!,(B1:B2,B3))", "#DIV/0!")]
     [TestCase("LOOKUP(1,,#DIV/0!)", "#VALUE!")]
     [TestCase("PROB({1,2},{0,1},1)", "0")]
-    [TestCase("PROB({1,2},{2,-1},1)", "2")]
     public void Function_has_the_result_of_Excel(string formula, string expected)
     {
         using var wb = new XLWorkbook();
@@ -116,6 +122,7 @@ public class TextAndLookupArgumentTests
         Assert.AreEqual(expected, ws.Evaluate(formula, "F9").ToString());
     }
 
+    // The result of ROW is an array also for one row, so the operator needs the first item of it.
     [TestCase("SUM(@ROW(B3:B5))", 3)]
     [TestCase("SUM(@COLUMN(B3:D3))", 2)]
     public void Intersection_uses_the_first_item_of_an_array(string formula, double expected)
