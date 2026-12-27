@@ -473,7 +473,7 @@ namespace ClosedXML.Excel.CalcEngine
             // The separators of a number depend on the locale.
             CalculationRecorder.Current?.Locale();
 
-            var culture = ctx.Culture;
+            var culture = ctx.NumberTextCulture;
             if (suppressComma)
             {
                 culture = (CultureInfo)culture.Clone();
@@ -834,7 +834,7 @@ namespace ClosedXML.Excel.CalcEngine
                 {
                     // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
                     // For example, a space in a fraction is not valid in French.
-                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ',' or ' ' or '\'' or '\u2019' or '\u202F'))
+                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ',' or ' ' or '\'' or '\u2019' or '\u202F' or '\uFF0C' or '\uFF0E'))
                         CalculationRecorder.Current?.Locale();
 
                     var textFormat = TextFormat.TryCreate(format, ctx.Culture);
@@ -872,7 +872,7 @@ namespace ClosedXML.Excel.CalcEngine
 
                 try
                 {
-                    return numberFormat.Format(formattedValue, ctx.Culture, ctx.Use1904DateSystem);
+                    return numberFormat.Format(formattedValue, ctx.NumberTextCulture, ctx.Use1904DateSystem);
                 }
                 catch
                 {
@@ -1284,7 +1284,7 @@ namespace ClosedXML.Excel.CalcEngine
                 rounded = -0d;
 
             // The format of .NET for the language en-US has a minus sign, but Excel has parentheses.
-            var format = ctx.Culture.NumberFormat;
+            var format = ctx.NumberTextCulture.NumberFormat;
             if (ctx.Culture.Name == "en-US" && format.CurrencyNegativePattern == 1)
             {
                 format = (NumberFormatInfo)format.Clone();

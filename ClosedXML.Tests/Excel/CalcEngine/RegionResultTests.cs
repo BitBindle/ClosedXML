@@ -201,6 +201,13 @@ public class RegionResultTests
     [TestCase("he-IL", "VALUETOTEXT(-1.5,1)", "-1.5")]
     [TestCase("he-IL", "-1.5&\"\"", "-1.5")]
     [TestCase("he-IL", "A1&\"\"", "-0")]
+    [TestCase("sv-SE", "FIXED(-1.5)", "-1,50")]
+    [TestCase("he-IL", "FIXED(-1234.5,1,TRUE)", "-1234.5")]
+    [TestCase("sv-SE", "DOLLAR(-1.5)", "-1,50 kr")]
+    [TestCase("sv-SE", "TEXT(-1.5,\"0,0\")", "-1,5")]
+    [TestCase("he-IL", "TEXT(-1.5,\"0.0\")", "-1.5")]
+    [TestCase("he-IL", "TEXT(0.00015,\"0.0E+00\")", "1.5E-04")]
+    [TestCase("en-US", "TEXT(-1.5,\"[$-40D]0.0\")", "-1.5")]
     [TestCase("he-IL", "(-1.5&\"\")*1", "-1.5")]
     [TestCase("sv-SE", "(-1.5&\"\")*1", "-1.5")]
     [Issue("453")]
@@ -225,7 +232,7 @@ public class RegionResultTests
     [Issue("453")]
     public void Text_of_a_time_has_the_decimal_separator_of_a_number()
     {
-        // In this culture, .NET has a different separator for a currency.
+        // Some cultures of .NET have a different separator for a currency, e.g. fr-CH. The test sets it.
         var culture = (CultureInfo)CultureInfo.GetCultureInfo("fr-FR").Clone();
         culture.NumberFormat.CurrencyDecimalSeparator = ".";
         XLCellValue time = new TimeSpan(0, 12, 14, 50, 453);
