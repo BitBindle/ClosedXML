@@ -192,6 +192,35 @@ public class ExtensionRuleCopyTests
     }
 
     [Test]
+    public void Many_copies_of_a_row_keep_the_order_of_all_rules()
+    {
+        // No copy can join a rule, because the rule of the sheet for the same cell is always between two extension rules. The test
+        // needs minutes if each copy compares all pairs of rules.
+        const int rowCount = 2000;
+        using var file = CreateFile(("Rules", GetRule("Source!$A$1=1", "J1:J9", 2, FirstId)), ("Target", string.Empty));
+        using var wb = new XLWorkbook(file);
+        var target = wb.Worksheet("Target");
+        target.ConditionalFormats.RemoveAll();
+        for (var row = 1; row <= rowCount; ++row)
+            wb.Worksheet("Rules").Row(1).CopyTo(target.Row(row));
+
+        using var saved = Save(wb);
+        Assert.AreEqual("1, Source!$A$1=1, 2", GetRulesOfCell(saved, "Target", "J1"));
+        Assert.AreEqual("1, Source!$A$1=1, 2", GetRulesOfCell(saved, "Target", $"J{rowCount}"));
+    }
+
+    [Test]
+    public void Copied_rule_of_the_sheet_is_after_a_rule_of_a_pivot_table()
+    {
+        var otherRule = GetRule("Source!$A$1=2", "J1:J9", 4, SecondId).Replace("<x14:conditionalFormatting ", "<x14:conditionalFormatting pivot=\"1\" ");
+        using var file = CreateFile(("Rules", string.Empty), ("Target", otherRule));
+        using var wb = new XLWorkbook(file);
+        wb.Worksheet("Rules").Cell("J1").CopyTo(wb.Worksheet("Target").Cell("J1"));
+        using var saved = Save(wb);
+        Assert.AreEqual("1, 2, Source!$A$1=2, 1, 2", GetRulesOfCell(saved, "Target", "J1"));
+    }
+
+    [Test]
     public void Copied_rules_are_after_the_other_rules_of_the_file([Values] bool isOfPivotTable)
     {
         // The collection of the sheet does not have a rule of a pivot table or a rule without an id.

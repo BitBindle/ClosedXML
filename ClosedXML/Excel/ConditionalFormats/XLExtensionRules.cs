@@ -36,11 +36,14 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     /// <summary>
     /// Add the copies of the rules of an area to the sheet. The copies are after the rules of the sheet, and they keep their order.
     /// </summary>
+    /// <remarks>
+    /// The areas of a rule without an id are not known. If a copy joins a rule of the sheet, it can be before a rule without an id.
+    /// </remarks>
     /// <param name="conditionalFormats">The copies of the other conditional formats.</param>
     /// <param name="extensionRules">The copies of the rules in the extension list.</param>
     internal void AddCopies(List<XLConditionalFormat> conditionalFormats, List<XLConditionalFormat> extensionRules)
     {
-        if (extensionRules.Count == 0 && !this.Any<XLConditionalFormat>())
+        if (extensionRules.Count == 0 && HighestPriorityInFile == 0 && !GetOtherRules().Any())
         {
             // Without extension rules, the position in the collection is sufficient for the order. The save sets the priorities.
             foreach (var copy in conditionalFormats)
@@ -76,9 +79,12 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     {
         if (CanJoin(copy))
         {
+            // If a different rule for the cells is after a rule, a join changes the order of the two rules.
+            var lastRule = GetLastRule(copy.Areas, except: null);
             foreach (var rule in this.Where<XLConditionalFormat>(rule => rule.ExtensionElement == copy.ExtensionElement))
             {
-                if (XLConditionalFormat.NoRangeComparer.Equals(rule, copy) && !HasRuleAfter(rule, copy.Areas))
+                var otherRule = rule == lastRule ? GetLastRule(copy.Areas, except: rule) : lastRule;
+                if (!(otherRule?.Priority >= rule.Priority) && XLConditionalFormat.NoRangeComparer.Equals(rule, copy))
                 {
                     rule.SetAreas(rule.GetConsolidatedAreas(new XLAreaList([.. rule.Areas, .. copy.Areas])));
                     return;
@@ -92,13 +98,13 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     }
 
     /// <summary>
-    /// Has the sheet a different rule for the areas after the <paramref name="rule"/>? Then the rule can't get the areas, because
-    /// this changes the order of the two rules.
+    /// Get the rule with the highest priority number that has a cell in the areas.
     /// </summary>
-    private bool HasRuleAfter(XLConditionalFormat rule, XLAreaList areas)
+    private XLConditionalFormat? GetLastRule(XLAreaList areas, XLConditionalFormat? except)
     {
         return _worksheet.ConditionalFormats.Concat<XLConditionalFormat>(GetOtherRules())
-            .Any(other => other != rule && other.Priority >= rule.Priority && areas.Any(other.Areas.IntersectsWith));
+            .Where(rule => rule != except && areas.Any(rule.Areas.IntersectsWith))
+            .MaxBy(rule => rule.Priority);
     }
 
     /// <summary>

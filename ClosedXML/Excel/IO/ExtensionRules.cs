@@ -75,7 +75,7 @@ internal static class ExtensionRules
         if (extensionRules.LoadedIds.Count > 0)
             SaveLoadedRules(element, worksheet, context);
 
-        // A copy of a rule of a different sheet has no element in this file.
+        // A new copy of a rule has no element in this file.
         var newRules = extensionRules.Where<XLConditionalFormat>(rule => rule.ExtensionRuleId is null).ToList();
         if (newRules.Count > 0)
             AddNewRules(WorksheetPartWriter.GetOrAddConditionalFormattings(element, cm), newRules, worksheet, context);

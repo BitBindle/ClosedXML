@@ -216,7 +216,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// The element of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. It has the properties of the rule
-        /// for a copy in a different sheet. The areas, the formulas, the priority and the id of the element can be old.
+        /// for a copy. The areas, the formulas, the priority and the id of the element can be old.
         /// </summary>
         internal X14.ConditionalFormattingRule? ExtensionElement { get; init; }
 
