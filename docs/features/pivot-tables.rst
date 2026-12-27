@@ -314,8 +314,17 @@ are a part of the area. If two pivot tables would move on top of each other, bot
 order of the pivot tables has no effect. ClosedXML knows only the sizes that a file has. A new pivot table
 has the size of one cell until Excel refreshes it.
 
-The formulas of these conditional formats follow the move only for references to cells of the pivot
-table. References to other cells stay the same.
+The conditional formats also move with the pivot table after these changes:
+
+* a new value of ``IXLPivotTable.TargetCell``
+* an add or a removal of a filter, or a change of the layout of the filters
+* a refresh or a new pivot cache that removes the field of a filter
+
+The formulas of these conditional formats follow the move:
+
+* A reference to cells of the pivot table moves with it.
+* A relative reference to other cells keeps its distance to the cell of the formula.
+* An absolute reference to other cells changes only if an insert or a delete moves these cells.
 
 Field names
 -----------

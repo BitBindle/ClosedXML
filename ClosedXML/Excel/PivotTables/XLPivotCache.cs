@@ -144,12 +144,14 @@ namespace ClosedXML.Excel
 
             void UpdatePivotTables()
             {
+                // Two pivot tables can have the same conditional format, thus the format must move only one time.
+                var movedFormats = new HashSet<XLConditionalFormat>();
                 foreach (var worksheet in _workbook.WorksheetsInternal)
                 {
                     foreach (var pivotTable in worksheet.PivotTables)
                     {
                         if (pivotTable.PivotCache == this)
-                            pivotTable.UpdateCacheFields(oldCacheFields);
+                            pivotTable.UpdateCacheFields(oldCacheFields, movedFormats);
                     }
                 }
             }

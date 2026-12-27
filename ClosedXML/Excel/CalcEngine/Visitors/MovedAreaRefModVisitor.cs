@@ -5,8 +5,8 @@ using System;
 namespace ClosedXML.Excel.CalcEngine.Visitors;
 
 /// <summary>
-/// A visitor for an insert or a delete that moves an area by its own offset, e.g. a pivot table. It changes the formulas of
-/// rules in this area.
+/// A visitor for a change that moves an area by its own offset, e.g. a pivot table. The change is an insert or a delete, or it
+/// moves only the area. The visitor changes the formulas of rules in this area.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -14,7 +14,8 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 /// <item>A different reference changes as in the formula of a cell.</item>
 /// <item>
 /// The insert or the delete can move the first cell of the rule by a different offset, or remove it. This occurs because a
-/// pivot table keeps its size. A relative reference to other cells then keeps its distance to the cell of the formula.
+/// pivot table keeps its size. A relative reference to other cells then keeps its distance to the cell of the formula. The
+/// same is true if only the area moves.
 /// </item>
 /// </list>
 /// </remarks>
@@ -23,7 +24,7 @@ internal class MovedAreaRefModVisitor : ColumnKeepingVisitor
     private readonly SheetArea _movedArea;
     private readonly int _rows;
     private readonly int _columns;
-    private readonly XLAreaShift _shift;
+    private readonly XLAreaShift? _shift;
     private readonly bool _keepsDistance;
     private readonly int _ruleRows;
     private readonly int _ruleColumns;
@@ -31,16 +32,16 @@ internal class MovedAreaRefModVisitor : ColumnKeepingVisitor
     /// <param name="movedArea">The area before the move.</param>
     /// <param name="rows">The number of rows of the move.</param>
     /// <param name="columns">The number of columns of the move.</param>
-    /// <param name="shift">The insert or the delete.</param>
+    /// <param name="shift">The insert or the delete, or null if only the area moves.</param>
     /// <param name="origin">The first cell of the rule before the move.</param>
     /// <param name="destination">The first cell of the rule after the move. It can differ from the move of the area.</param>
-    internal MovedAreaRefModVisitor(SheetArea movedArea, int rows, int columns, XLAreaShift shift, Point origin, Point destination)
+    internal MovedAreaRefModVisitor(SheetArea movedArea, int rows, int columns, XLAreaShift? shift, Point origin, Point destination)
     {
         _movedArea = movedArea;
         _rows = rows;
         _columns = columns;
         _shift = shift;
-        _keepsDistance = shift.ShiftPoint(origin) != destination;
+        _keepsDistance = shift is null || shift.ShiftPoint(origin) != destination;
         _ruleRows = destination.Row - origin.Row;
         _ruleColumns = destination.Column - origin.Column;
     }
@@ -85,7 +86,7 @@ internal class MovedAreaRefModVisitor : ColumnKeepingVisitor
         if (IsInMovedArea(reference))
             return reference.Shift(_rows, _columns);
 
-        var shifted = _shift.ShiftReference(reference);
+        var shifted = _shift is null ? reference : _shift.ShiftReference(reference);
         if (!_keepsDistance)
             return shifted;
 
@@ -120,7 +121,7 @@ internal class MovedAreaRefModVisitor : ColumnKeepingVisitor
     /// </summary>
     private bool IsRelative(RowCol cell)
     {
-        return (_shift.MovesRows ? cell.RowType : cell.ColumnType) == ReferenceAxisType.Relative;
+        return (_shift!.MovesRows ? cell.RowType : cell.ColumnType) == ReferenceAxisType.Relative;
     }
 
     private bool IsInMovedArea(ReferenceArea reference)
