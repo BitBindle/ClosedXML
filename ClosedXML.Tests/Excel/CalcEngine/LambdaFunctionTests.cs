@@ -279,6 +279,11 @@ public class LambdaFunctionTests
     [TestCase("SCAN(0,A1:A2,SUM)", "_xlfn.SCAN(0,A1:A2,_xleta.SUM)")]
     [TestCase("MAKEARRAY(1,2,SUM)", "_xlfn.MAKEARRAY(1,2,_xleta.SUM)")]
     [TestCase("LAMBDA(x,[y],ISOMITTED(y))(1)", "_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlfn.ISOMITTED(_xlpm.y))(1)")]
+    [TestCase("LET(f,ABS,f(-2))", "_xlfn.LET(_xlpm.f,_xleta.ABS,_xlpm.f(-2))")]
+    [TestCase("LET(f,SUM,g,f,BYROW(A1:A2,g))", "_xlfn.LET(_xlpm.f,_xleta.SUM,_xlpm.g,_xlpm.f,_xlfn.BYROW(A1:A2,_xlpm.g))")]
+    [TestCase("LET(f,IF(A1=1,SUM,MAX),f(4,5))", "_xlfn.LET(_xlpm.f,IF(A1=1,_xleta.SUM,_xleta.MAX),_xlpm.f(4,5))")]
+    [TestCase("CHOOSE(2,SUM,ABS)(-5)", "CHOOSE(2,_xleta.SUM,_xleta.ABS)(-5)")]
+    [TestCase("LET(f,LET(g,MAX,g),f(1,2))", "_xlfn.LET(_xlpm.f,_xlfn.LET(_xlpm.g,_xleta.MAX,_xlpm.g),_xlpm.f(1,2))")]
     public void Set_of_formula_adds_prefixes_that_load(string formula, string expected)
     {
         using var stream = new MemoryStream();
