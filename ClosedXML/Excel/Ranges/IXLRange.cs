@@ -270,8 +270,8 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeColumns InsertColumnsAfter(int numberOfColumns);
 
@@ -285,8 +285,8 @@ namespace ClosedXML.Excel
         /// for example a merged range or a print area, do not get larger.
         /// </param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeColumns InsertColumnsAfter(int numberOfColumns, Boolean expandRange);
 
@@ -301,8 +301,8 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="numberOfColumns">Number of columns to insert.</param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeColumns InsertColumnsBefore(int numberOfColumns);
 
@@ -316,8 +316,8 @@ namespace ClosedXML.Excel
         /// for example a merged range or a print area, do not get larger.
         /// </param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeColumns InsertColumnsBefore(int numberOfColumns, Boolean expandRange);
 
@@ -332,8 +332,8 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="numberOfRows">Number of rows to insert.</param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeRows InsertRowsAbove(int numberOfRows);
 
@@ -347,8 +347,8 @@ namespace ClosedXML.Excel
         /// for example a merged range or a print area, do not get larger.
         /// </param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeRows InsertRowsAbove(int numberOfRows, Boolean expandRange);
 
@@ -363,8 +363,8 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="numberOfRows">Number of rows to insert.</param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeRows InsertRowsBelow(int numberOfRows);
 
@@ -378,8 +378,8 @@ namespace ClosedXML.Excel
         /// for example a merged range or a print area, do not get larger.
         /// </param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         IXLRangeRows InsertRowsBelow(int numberOfRows, Boolean expandRange);
 
@@ -388,8 +388,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of an array formula or a data table. Or it would put a table on cells of a different
-        /// table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
+        /// different table or of the autofilter of the sheet. The method does not change the sheet.
         /// </exception>
         void Delete(XLShiftDeletedCells shiftDeleteCells);
 

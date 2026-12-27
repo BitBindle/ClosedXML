@@ -975,8 +975,6 @@ public class DeleteOfUsedRangeTests
         ("totals row of the table", ws => ws.Table("T").TotalsRow().Delete(), "B2:C4", "B3:C4", false),
         ("cells of the row and other cells", ws => ws.Range("A5:D6").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:C4", "B3:C4", false),
         ("totals row and a data row", ws => ws.Rows(4, 5).Delete(), "B2:C3", "B3:C3", false),
-        ("some cells of the row", ws => ws.Range("B5").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:C5", "B3:C4", true),
-        ("cells move to the left", ws => ws.Range("B5:C5").Delete(XLShiftDeletedCells.ShiftCellsLeft), "B2:C5", "B3:C4", true),
         ("data row", ws => ws.Row(4).Delete(), "B2:C4", "B3:C3", true),
         ("row below the table", ws => ws.Row(6).Delete(), "B2:C5", "B3:C4", true)
     }.Select(x => new TestCaseData(x.Delete, x.Table, x.Data, x.ShowTotalsRow).SetArgDisplayNames(x.Name)).ToArray();

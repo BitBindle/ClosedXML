@@ -371,11 +371,14 @@ Table can display a totals row. Totals row usually contains formulas that
 summarize the field values. Whether the totals row is displayed or not is
 determined by the `IXLTable.ShowTotalsRow` property.
 
-Two tables cannot have the same cells. The totals row moves the cells below the
-table down. A table below moves only if the first table has all its columns.
-Otherwise the property throws an ``InvalidOperationException`` if the totals row
-would be in the other table. An insert, a delete and ``AppendData`` have the same
-rule. The autofilter of the sheet has the same rule as a table.
+The totals row moves the cells below the table down. If this moves only some
+columns of a different table, the property throws an ``InvalidOperationException``
+and does not change the sheet. Excel also refuses such a change. An insert, a delete
+and ``AppendData`` have the same rule. For a shift to the right or to the left, the
+rule applies to the rows of a table.
+
+Two tables cannot have the same cells. A change that puts a table on cells of
+a different table or of the autofilter of the sheet throws the same exception.
 
 Methods that modify totals row will throw an exception if the table doesn't
 show totals row.

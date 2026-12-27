@@ -30,7 +30,7 @@ internal sealed class TableTransposeCheck
     /// <exception cref="InvalidOperationException">
     /// A table would overlap a different table or the autofilter of the sheet.
     /// </exception>
-    internal void ThrowIfTablesOverlap()
+    internal void ThrowIfShiftBreaksTables()
     {
         foreach (var (table, oldArea, newArea) in _tables.Where(table => table.OldArea != table.NewArea))
         {

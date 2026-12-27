@@ -1039,7 +1039,7 @@ namespace ClosedXML.Excel
                 ? new Area(firstLine, area.LeftColumn, lastLine, area.RightColumn)
                 : new Area(area.TopRow, firstLine, area.BottomRow, lastLine);
             var insert = new XLCellShift(Worksheet, inserted, IsInsert: true, rows);
-            TableOverlapCheck.ThrowIfTablesOverlap(Worksheet, [insert], table, Area.FromRangeAddress(expandedAddress));
+            TableOverlapCheck.ThrowIfShiftBreaksTables(Worksheet, [insert], table, Area.FromRangeAddress(expandedAddress));
         }
 
         /// <summary>

@@ -1978,8 +1978,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Write the name of the table in the totals that leave the table. An insert or a delete of cells in only some columns or
-        /// rows moves them.
+        /// Write the name of the table in the totals that leave the table. An insert or a delete of cells can move only some cells
+        /// of a removed table, because the sheet does not check this table.
         /// </summary>
         internal void WriteTableNameInTotals(XLCellShift shift)
         {
@@ -3197,7 +3197,7 @@ namespace ClosedXML.Excel
         {
             var newArea = new Area(firstRow, firstColumn, firstRow + rows - 1, lastColumn);
             var insert = new XLCellShift(Worksheet, newArea, IsInsert: true, IsRowShift: true);
-            TableOverlapCheck.ThrowIfTablesOverlap(Worksheet, [insert], this, Area.ExtendBelow(rows));
+            TableOverlapCheck.ThrowIfShiftBreaksTables(Worksheet, [insert], this, Area.ExtendBelow(rows));
         }
 
         /// <summary>

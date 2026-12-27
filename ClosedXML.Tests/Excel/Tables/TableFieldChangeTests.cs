@@ -1163,7 +1163,7 @@ public class TableFieldChangeTests
 
     [Test]
     [Issue("230")]
-    public void Column_of_a_field_stays_in_the_table_after_a_delete_of_a_part_of_its_cells()
+    public void Column_of_a_field_stays_in_the_table_after_an_error_of_a_delete_of_a_part_of_its_cells()
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb).SetShowTotalsRow();
@@ -1171,9 +1171,9 @@ public class TableFieldChangeTests
         table.Field("B").TotalsRowLabel = "label";
         Assert.AreEqual("B1:B5", table.Field(1).Column.RangeAddress.ToString());
 
-        ws.Range("B2:B2").Delete(XLShiftDeletedCells.ShiftCellsUp);
+        Assert.Throws<InvalidOperationException>(() => ws.Range("B2:B2").Delete(XLShiftDeletedCells.ShiftCellsUp));
         Assert.AreEqual("B1:B5", table.Field(1).Column.RangeAddress.ToString());
-        ws.Range("B1:B4").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+        Assert.Throws<InvalidOperationException>(() => ws.Range("B1:B4").Delete(XLShiftDeletedCells.ShiftCellsLeft));
         Assert.AreEqual("B1:B5", table.Field(1).Column.RangeAddress.ToString());
         Assert.DoesNotThrow(() => wb.SaveAs(new MemoryStream()));
     }

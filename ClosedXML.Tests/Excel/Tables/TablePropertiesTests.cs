@@ -44,7 +44,6 @@ public class TablePropertiesTests
         ("delete of the first data row", "A2*$E$6", ws => ws.Row(2).Delete(), "A2*$E$5"),
         ("delete of the other data rows", "A2*$E$6", ws => ws.Rows(3, 4).Delete(), "A2*$E$4"),
         ("insert of a column", "A2*$E$6", ws => ws.Column(2).InsertColumnsBefore(1), "A2*$F$6"),
-        ("insert of cells in the first data row", "A2*$E$6", ws => ws.Range("B2:B2").InsertColumnsBefore(1), "A2*$E$6"),
         ("change of another sheet", "A2*Other!$G$2", ws => ws.Workbook.Worksheet("Other").Row(1).InsertRowsAbove(1), "A2*Other!$G$3"),
         ("new name of a sheet", "A2*Other!$G$2", ws => ws.Workbook.Worksheet("Other").Name = "New name", "A2*'New name'!$G$2"),
         ("new name of a column", "T[[#This Row],[a]]*2", ws => ws.Table("T").Field("a").Name = "x[1]", "T[[#This Row],[x'[1']]]*2"),
@@ -240,10 +239,6 @@ public class TablePropertiesTests
     {
         ("resize", ws => ws.Table("T").Resize("A1:C3")),
         ("resize with a totals row", ws => { ws.Table("T").ShowTotalsRow = true; ws.Table("T").Resize("A1:C4"); }),
-        ("delete with a shift to the left", ws => ws.Range("C4").Delete(XLShiftDeletedCells.ShiftCellsLeft)),
-        ("delete with a shift up", ws => ws.Range("C4").Delete(XLShiftDeletedCells.ShiftCellsUp)),
-        ("insert with a shift to the right", ws => ws.Range("C4").InsertColumnsBefore(1)),
-        ("insert with a shift down", ws => ws.Range("C3").InsertRowsAbove(1)),
     }.SelectMany(change => new[] { null, "A2*2" }, (change, formula) =>
         new TestCaseData(formula, change.Change).SetArgDisplayNames(change.Name, formula ?? "no formula")).ToArray();
 
@@ -290,23 +285,6 @@ public class TablePropertiesTests
             ws.Range("A3:C3").Delete(XLShiftDeletedCells.ShiftCellsUp);
 
         Assert.AreEqual("T[[#This Row],[a]]*E2", GetColumnFormula(wb));
-    }
-
-    [TestCase("insert", "A2*$F$6")]
-    [TestCase("delete", "A2*$E$6")]
-    [Issue("243")]
-    public void Formula_stays_in_its_column_after_a_shift_of_all_data_cells(string change, string expected)
-    {
-        using var file = CreateFile(change == "insert" ? "A2*$E$6" : "A2*$F$6");
-        using var wb = new XLWorkbook(file);
-        var ws = wb.Worksheet("S");
-
-        if (change == "insert")
-            ws.Range("C2:C6").InsertColumnsBefore(1);
-        else
-            ws.Range("C2:C6").Delete(XLShiftDeletedCells.ShiftCellsLeft);
-
-        Assert.AreEqual(expected, GetColumnFormula(wb));
     }
 
     [TestCase("insert", "$A2*3")]

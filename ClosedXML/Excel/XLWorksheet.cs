@@ -2561,7 +2561,7 @@ namespace ClosedXML.Excel
             var newArea = new Area(headerRow.FirstPoint, new Point(headerRow.BottomRow + 1, headerRow.RightColumn));
             ArrayFormulaShiftCheck.ThrowIfInsertSplits(this, rows: true, newArea.BottomRow, 1, newArea.LeftColumn, newArea.RightColumn);
             var insert = new XLCellShift(this, newArea.SliceFromBottom(1), IsInsert: true, IsRowShift: true);
-            TableOverlapCheck.ThrowIfTablesOverlap(this, [insert], newArea: newArea);
+            TableOverlapCheck.ThrowIfShiftBreaksTables(this, [insert], newArea: newArea);
         }
 
         internal static (IEnumerable<IEnumerable<XLCellValue>> Rows, Int32 PropCount) GetInsertedRows(IInsertDataReader reader, Boolean addHeadings, Boolean transpose)

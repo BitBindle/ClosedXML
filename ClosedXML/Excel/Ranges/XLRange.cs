@@ -210,7 +210,7 @@ namespace ClosedXML.Excel
             var check = CheckTranspose(transposeOption, rowCount, columnCount, squareSide);
             var transposition = new Transposition(Worksheet, SheetRange, transposeOption);
             var tableCheck = new TableTransposeCheck(this, transposition);
-            tableCheck.ThrowIfTablesOverlap();
+            tableCheck.ThrowIfShiftBreaksTables();
             using var resumer = check.Tables(tableCheck).Begin();
             ThrowIfTransposeRepeatsFieldName(transposition);
 
