@@ -138,6 +138,29 @@ namespace ClosedXML.Excel.IO
             }
         }
 
+        /// <summary>
+        /// Get the element with the conditional formats of the extension list. The sheet can have no such element yet.
+        /// </summary>
+        internal static X14.ConditionalFormattings GetOrAddConditionalFormattings(Worksheet worksheet, XLWorksheetContentManager cm)
+        {
+            var extensionList = worksheet.Elements<WorksheetExtensionList>().FirstOrDefault();
+            if (extensionList is null)
+            {
+                extensionList = new WorksheetExtensionList();
+                worksheet.InsertAfter(extensionList, cm.GetPreviousElementFor(XLWorksheetContents.WorksheetExtensionList));
+                cm.SetElement(XLWorksheetContents.WorksheetExtensionList, extensionList);
+            }
+
+            if (extensionList.Descendants<X14.ConditionalFormattings>().FirstOrDefault() is { } conditionalFormattings)
+                return conditionalFormattings;
+
+            conditionalFormattings = new X14.ConditionalFormattings();
+            var extension = new WorksheetExtension(conditionalFormattings) { Uri = "{78C0D931-6437-407d-A8EE-F0AAD7539E65}" };
+            extension.AddNamespaceDeclaration("x14", X14Main2009SsNs);
+            extensionList.Append(extension);
+            return conditionalFormattings;
+        }
+
         private static Worksheet GetWorksheetDom(
             bool partIsEmpty,
             WorksheetPart worksheetPart,
@@ -765,16 +788,8 @@ namespace ClosedXML.Excel.IO
             // sheet has its old priority. The order of the collection is the correct order, so an
             // element goes after the element before it. The sort is stable, so the same priority
             // keeps the order.
-            var lastPriority = 0;
-            foreach (XLConditionalFormat sheetCf in xlWorksheet.ConditionalFormats)
-            {
-                if (sheetCf.Priority < lastPriority)
-                    sheetCf.Priority = lastPriority;
-
-                lastPriority = sheetCf.Priority;
-            }
-
-            ExtensionRules.Save(worksheet, xlWorksheet, context);
+            xlWorksheet.ConditionalFormats.RaisePriorities();
+            ExtensionRules.Save(worksheet, xlWorksheet, cm, context);
             var extensionRules = GetExtensionRules(worksheet, xlWorksheet.ConditionalFormats.Concat<XLConditionalFormat>(xlSheetPivotCfs));
             var sheetFormats = xlWorksheet.ConditionalFormats;
             if (options.ConsolidateConditionalFormatRanges)
@@ -800,6 +815,17 @@ namespace ClosedXML.Excel.IO
                 if (extensionRule.Id?.Value is { } ruleId)
                     context.ExtensionRulePriorities[(xlWorksheet, ruleId.ToUpperInvariant())] = extensionRule.Priority!.Value;
             }
+
+            var highestPriority = extensionRules.Select(rule => rule.Priority!.Value).DefaultIfEmpty().Max();
+            context.SourceActions.Add(() =>
+            {
+                xlWorksheet.ExtensionRules.LargestPriorityInFile = highestPriority;
+                foreach (var rule in xlWorksheet.ExtensionRules.Concat<XLConditionalFormat>(xlWorksheet.ExtensionRules.PivotTableFormats))
+                {
+                    if (rule.ExtensionRuleId is { } ruleId && context.ExtensionRulePriorities.TryGetValue((xlWorksheet, ruleId.ToUpperInvariant()), out var priority))
+                        rule.Priority = priority;
+                }
+            });
 
             RemoveExtensionsOfDeletedDataBars(worksheet, xlConditionalFormats, cm);
 
@@ -854,26 +880,7 @@ namespace ClosedXML.Excel.IO
             var exlst = sheetFormats.Where<XLConditionalFormat>(c => c.ConditionalFormatType == XLConditionalFormatType.DataBar).ToArray();
             if (exlst.Any())
             {
-                if (!worksheet.Elements<WorksheetExtensionList>().Any())
-                {
-                    var previousElement = cm.GetPreviousElementFor(XLWorksheetContents.WorksheetExtensionList);
-                    worksheet.InsertAfter<WorksheetExtensionList>(new WorksheetExtensionList(), previousElement);
-                }
-
-                WorksheetExtensionList worksheetExtensionList = worksheet.Elements<WorksheetExtensionList>().First();
-                cm.SetElement(XLWorksheetContents.WorksheetExtensionList, worksheetExtensionList);
-
-                var conditionalFormattings = worksheetExtensionList.Descendants<DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormattings>().SingleOrDefault();
-                if (conditionalFormattings == null || !conditionalFormattings.Any())
-                {
-                    WorksheetExtension worksheetExtension1 = new WorksheetExtension { Uri = "{78C0D931-6437-407d-A8EE-F0AAD7539E65}" };
-                    worksheetExtension1.AddNamespaceDeclaration("x14", X14Main2009SsNs);
-                    worksheetExtensionList.Append(worksheetExtension1);
-
-                    conditionalFormattings = new DocumentFormat.OpenXml.Office2010.Excel.ConditionalFormattings();
-                    worksheetExtension1.Append(conditionalFormattings);
-                }
-
+                var conditionalFormattings = GetOrAddConditionalFormattings(worksheet, cm);
                 foreach (var cfGroup in exlst
                     .GroupBy(
                         c => GetSequenceOfReferences(xlWorksheet, c.Areas, relative: true),
