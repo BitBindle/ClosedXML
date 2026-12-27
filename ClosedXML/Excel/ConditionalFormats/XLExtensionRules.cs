@@ -28,13 +28,14 @@ internal sealed class XLExtensionRules : XLConditionalFormats
     internal List<XLConditionalFormat> PivotTableFormats { get; } = [];
 
     /// <summary>
-    /// Add a copy of a rule of this sheet. If both rules can be one rule, the rule also gets the areas of the copy.
+    /// Add a copy of a rule. If this collection has a rule that can be one rule with the copy, the rule also gets the areas of the
+    /// copy.
     /// </summary>
     internal void AddCopy(XLConditionalFormat copy)
     {
         if (CanJoin(copy))
         {
-            foreach (var rule in this.Where<XLConditionalFormat>(rule => rule.ExtensionRuleId == copy.ExtensionRuleId))
+            foreach (var rule in this.Where<XLConditionalFormat>(rule => rule.ExtensionElement == copy.ExtensionElement))
             {
                 if (XLConditionalFormat.NoRangeComparer.Equals(rule, copy))
                 {
@@ -45,6 +46,21 @@ internal sealed class XLExtensionRules : XLConditionalFormats
         }
 
         Add(copy);
+    }
+
+    /// <summary>
+    /// Copy the rules of a cell. A rule of this sheet gets the new cell. A copy of a rule of a different sheet joins the other copies.
+    /// </summary>
+    internal void CopyCellFrom(XLExtensionRules source, Point sourcePoint, Point targetPoint)
+    {
+        if (source == this)
+        {
+            CopyFrom(source, sourcePoint, targetPoint, true);
+            return;
+        }
+
+        foreach (var copy in CreateCopies(source, sourcePoint, targetPoint))
+            AddCopy(copy);
     }
 
     private protected override IEnumerable<XLConditionalFormat> GetPivotTableFormats() => PivotTableFormats;

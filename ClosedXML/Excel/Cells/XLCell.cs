@@ -1489,9 +1489,7 @@ namespace ClosedXML.Excel
                 .ToList();
             var dataValidations = Worksheet.DataValidations.CreateCopies(source.Worksheet, source.SheetRange, Point);
             var conditionalFormats = Worksheet.ConditionalFormats.CreateCopies(source.Worksheet.ConditionalFormats, source.SheetRange, Point);
-
-            // The file of a different sheet does not have the element of the rule.
-            var extensionRules = source.Worksheet == Worksheet ? Worksheet.ExtensionRules.CreateCopies(Worksheet.ExtensionRules, source.SheetRange, Point) : [];
+            var extensionRules = Worksheet.ExtensionRules.CreateCopies(source.Worksheet.ExtensionRules, source.SheetRange, Point);
             return new PreparedRangeCopy(arrayFormulas, spillValues, cells, mergedAreas, dataValidations, conditionalFormats, extensionRules);
         }
 
@@ -1527,7 +1525,7 @@ namespace ClosedXML.Excel
         /// <param name="MergedAreas">The merged ranges of the target.</param>
         /// <param name="DataValidations">The data validations of the target. They do not belong to the sheet yet.</param>
         /// <param name="ConditionalFormats">The conditional formats of the target. They do not belong to the sheet yet.</param>
-        /// <param name="ExtensionRules">The copies of the rules in the extension list, if the source is in the same sheet.</param>
+        /// <param name="ExtensionRules">The copies of the rules in the extension list. They do not belong to the sheet yet.</param>
         internal readonly record struct PreparedRangeCopy(
             List<XLCellFormula> ArrayFormulas,
             List<KeyValuePair<Point, XLCellValue>> SpillValues,
@@ -1785,8 +1783,7 @@ namespace ClosedXML.Excel
             if (options.HasFlag(XLCellCopyOptions.ConditionalFormats))
             {
                 Worksheet.ConditionalFormats.CopyFrom(otherCell.Worksheet.ConditionalFormats, otherCell.Point, Point, true);
-                if (otherCell.Worksheet == Worksheet)
-                    Worksheet.ExtensionRules.CopyFrom(Worksheet.ExtensionRules, otherCell.Point, Point, true);
+                Worksheet.ExtensionRules.CopyCellFrom(otherCell.Worksheet.ExtensionRules, otherCell.Point, Point);
             }
 
             if (options.HasFlag(XLCellCopyOptions.DataValidations))

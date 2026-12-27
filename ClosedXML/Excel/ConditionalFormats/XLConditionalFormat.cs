@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
 using ClosedXML.Parser;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
 
 namespace ClosedXML.Excel
 {
@@ -182,7 +183,12 @@ namespace ClosedXML.Excel
             DataBarOptions = other.DataBarOptions;
             AverageOptions = other.AverageOptions;
             StopIfTrue = other.StopIfTrue;
-            ExtensionRuleId = other.ExtensionRuleId;
+            ExtensionElement = other.ExtensionElement;
+            if (ExtensionElement is not null && worksheet == other._worksheet)
+            {
+                ExtensionRuleId = other.ExtensionRuleId;
+                Priority = other.Priority;
+            }
 
             var sourceAnchor = other.Areas[0].FirstPoint;
             var targetAnchor = Areas[0].FirstPoint;
@@ -203,9 +209,16 @@ namespace ClosedXML.Excel
         public Guid Id { get; internal set; }
 
         /// <summary>
-        /// The id of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. A copy has the same id until the save.
+        /// The id of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. A copy in the same sheet has the same id
+        /// until the save. A copy in a different sheet has no id until the save.
         /// </summary>
         internal string? ExtensionRuleId { get; set; }
+
+        /// <summary>
+        /// The element of the rule in the file, for a rule of <see cref="XLExtensionRules"/>. It has the properties of the rule
+        /// for a copy in a different sheet. The areas, the formulas, the priority and the id of the element can be old.
+        /// </summary>
+        internal X14.ConditionalFormattingRule? ExtensionElement { get; init; }
 
         /// <summary>
         /// Priority of formatting rule. Lower values have higher priority than higher values.
