@@ -6,8 +6,8 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// Recorded results of <c>ACCRINT</c> in Excel for Windows from the repository DnaCalc/dnacalc. They show how Excel gets the
-/// coupon dates for a first interest date near the end of a month and for the first dates of 1900.
+/// Recorded results of <c>ACCRINT</c> in Excel for Windows from the repository DnaCalc/dnacalc. They show the coupon dates of
+/// Excel for a first interest date near the end of a month and for the first dates of 1900.
 /// </summary>
 [TestFixture]
 [Issue("339")]
