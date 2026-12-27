@@ -92,6 +92,7 @@ public class UnitConversionTests
     [TestCase(100, "kK", "Reau", -138.52)]
     [TestCase(100, "Reau", "kK", 398.15)]
     [TestCase(1, "kkel", "MK", 0.001)]
+    [Issue("336")]
     public void Convert_ignores_the_prefix_of_a_kelvin_with_some_scales(double number, string fromUnit, string toUnit, double expected)
     {
         Assert.AreEqual(expected, Convert(number, fromUnit, toUnit).GetNumber(), 1E-12);
