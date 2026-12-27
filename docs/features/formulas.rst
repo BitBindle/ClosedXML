@@ -309,7 +309,8 @@ Some functions calculate with the steps of Excel, also where a result of Excel i
 * The beta, F and Student's t-distributions, ``F.TEST``, ``T.TEST``, ``CONFIDENCE``, ``CONFIDENCE.NORM`` and ``CONFIDENCE.T``.
   The right tail of the F distribution has fewer digits for 2 degrees of freedom of the numerator, so
   ``F.DIST.RT(100,2,200002)`` is ``0``. The inverse functions can stop too early for a very small probability. For
-  example, ``F.INV.RT(1E-100,5,200002)`` is about ``39916``, and the exact result is about ``95``.
+  example, ``F.INV.RT(1E-100,5,200002)`` is about ``39916``, and the exact result is about ``95``. These two
+  values come from the steps, and they are not recorded results.
 * ``GAMMA`` and the exponential, lognormal and Weibull distributions. The density of the
   Weibull distribution for the number 0 is ``0`` for all shapes, so ``WEIBULL.DIST(0,0.5,1,FALSE)`` is ``0``.
 
