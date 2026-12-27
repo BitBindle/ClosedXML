@@ -9,6 +9,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// <param name="Low">The other bits.</param>
 internal readonly record struct NumberPair(double High, double Low)
 {
+    /// <summary>
+    /// The natural logarithm of 2.
+    /// </summary>
+    internal static NumberPair LogOfTwo => new(0.6931471805599453, 2.3190468138462996E-17);
+
     public static implicit operator NumberPair(double value) => new(value, 0);
 
     /// <summary>
