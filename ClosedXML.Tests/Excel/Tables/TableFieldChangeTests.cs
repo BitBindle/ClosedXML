@@ -1308,7 +1308,7 @@ public class TableFieldChangeTests
 
         (other == "object" ? otherTable : table).Field(0).Name = "New";
 
-        Assert.AreEqual(($"SUM({otherTable.Name}[A])", "[@A]"), (ws.Cell("K1").FormulaA1, cellInOtherTable.FormulaA1));
+        Assert.AreEqual(($"SUM({otherTable.Name}[A])", "[[#This Row],[A]]"), (ws.Cell("K1").FormulaA1, cellInOtherTable.FormulaA1));
     }
 
     [TestCase(false)]
