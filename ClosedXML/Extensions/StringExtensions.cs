@@ -18,7 +18,8 @@ namespace ClosedXML.Excel
                              sheetName.Any(c => (Char.IsPunctuation(c) && c != '.' && c != '_') ||
                                                 Char.IsSeparator(c) ||
                                                 Char.IsControl(c) ||
-                                                Char.IsSymbol(c));
+                                                Char.IsSymbol(c)) ||
+                             NameUtils.ShouldQuote(sheetName.AsSpan());
             if (needEscape)
                 return AlwaysEscapeSheetName(sheetName);
             else
