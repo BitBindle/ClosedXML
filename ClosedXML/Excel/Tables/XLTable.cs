@@ -3001,7 +3001,7 @@ namespace ClosedXML.Excel
             using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
-            var formulaFields = propagateExtraColumns ? [] : ReadFormulasForNewRows(propCount);
+            using var newRowFormulas = propagateExtraColumns ? null : new NewRowFormulas(this, propCount);
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
 
@@ -3010,7 +3010,7 @@ namespace ClosedXML.Excel
             if (propagateExtraColumns)
                 PropagateExtraColumns(insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
             else
-                WriteFormulasToNewRows(formulaFields, insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
+                newRowFormulas?.WriteBelow(lastRowOfOldRange.RowNumber(), insertedRange.ColumnCount());
 
             return insertedRange;
         }
@@ -3031,7 +3031,7 @@ namespace ClosedXML.Excel
             using var filterChange = Worksheet.BeginFilterChange();
             AddMissingDataRow(numberOfNewRows);
             var lastRowOfOldRange = DataRangeOrThrow().LastRow();
-            var formulaFields = propagateExtraColumns ? [] : ReadFormulasForNewRows(propCount);
+            using var newRowFormulas = propagateExtraColumns ? null : new NewRowFormulas(this, propCount);
             lastRowOfOldRange.InsertRowsBelow(numberOfNewRows);
             this.Fields.ForEach(f => f.InvalidateColumn());
 
@@ -3040,7 +3040,7 @@ namespace ClosedXML.Excel
             if (propagateExtraColumns)
                 PropagateExtraColumns(insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
             else
-                WriteFormulasToNewRows(formulaFields, insertedRange.ColumnCount(), lastRowOfOldRange.RowNumber());
+                newRowFormulas?.WriteBelow(lastRowOfOldRange.RowNumber(), insertedRange.ColumnCount());
 
             return insertedRange;
         }
@@ -3065,7 +3065,7 @@ namespace ClosedXML.Excel
 
             // Resize table
             var sizeDifference = numberOfNewRows - DataRangeOrThrow().RowCount();
-            var formulaFields = propagateExtraColumns || (sizeDifference <= 0 && !missesDataRow) ? [] : ReadFormulasForNewRows(propCount);
+            using var newRowFormulas = propagateExtraColumns || (sizeDifference <= 0 && !missesDataRow) ? null : new NewRowFormulas(this, propCount);
             if (sizeDifference > 0)
                 DataRangeOrThrow().LastRow().InsertRowsBelow(sizeDifference);
             else if (sizeDifference < 0)
@@ -3092,7 +3092,7 @@ namespace ClosedXML.Excel
             if (propagateExtraColumns)
                 PropagateExtraColumns(replacedRange.ColumnCount(), lastDataRowNumber);
             else
-                WriteFormulasToNewRows(formulaFields, replacedRange.ColumnCount(), missesDataRow ? firstDataRowNumber - 1 : lastDataRowNumber);
+                newRowFormulas?.WriteBelow(missesDataRow ? firstDataRowNumber - 1 : lastDataRowNumber, replacedRange.ColumnCount());
 
             return replacedRange;
         }
@@ -3118,7 +3118,7 @@ namespace ClosedXML.Excel
 
             // Resize table
             var sizeDifference = numberOfNewRows - DataRangeOrThrow().RowCount();
-            var formulaFields = propagateExtraColumns || (sizeDifference <= 0 && !missesDataRow) ? [] : ReadFormulasForNewRows(propCount);
+            using var newRowFormulas = propagateExtraColumns || (sizeDifference <= 0 && !missesDataRow) ? null : new NewRowFormulas(this, propCount);
             if (sizeDifference > 0)
                 DataRangeOrThrow().LastRow().InsertRowsBelow(sizeDifference);
             else if (sizeDifference < 0)
@@ -3145,7 +3145,7 @@ namespace ClosedXML.Excel
             if (propagateExtraColumns)
                 PropagateExtraColumns(replacedRange.ColumnCount(), lastDataRowNumber);
             else
-                WriteFormulasToNewRows(formulaFields, replacedRange.ColumnCount(), missesDataRow ? firstDataRowNumber - 1 : lastDataRowNumber);
+                newRowFormulas?.WriteBelow(missesDataRow ? firstDataRowNumber - 1 : lastDataRowNumber, replacedRange.ColumnCount());
 
             return replacedRange;
         }
@@ -3245,7 +3245,7 @@ namespace ClosedXML.Excel
 
             records.ThrowIfHeaderOfOtherTableRepeatsName(this, isAppend);
 
-            // The new rows get the formulas of the last data row.
+            // With this parameter, the new rows get the formulas of the last data row.
             var firstExtraColumn = Area.LeftColumn + Math.Max(records.ColumnCount, 1);
             if (propagateExtraColumns && records.Rows.Count > replacedRows && firstExtraColumn <= Area.RightColumn && DataRange is { } dataRange)
             {
@@ -3272,46 +3272,61 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Read the calculated column formulas of the columns without new data. Call the method before the insert of the new
-        /// rows, because these rows have no formula. The insert also changes the references of the formulas.
+        /// The calculated column formulas of the columns without new data, for the new data rows. Create the object before the
+        /// insert of the rows, because these rows have no formula. The insert also changes the references of the formulas.
         /// </summary>
-        /// <param name="columnsWithData">The number of columns that get new data.</param>
-        /// <returns>The fields with a formula, and whether the formula is only from the cells of the column.</returns>
-        private List<(XLTableField Field, bool IsFromCells)> ReadFormulasForNewRows(int columnsWithData)
+        /// <remarks>
+        /// The insert changes only a formula that the field has. So a field without a formula gets the formula of its cells until
+        /// the dispose. The dispose also comes after an exception, because a later save would write the formula.
+        /// </remarks>
+        private sealed class NewRowFormulas : IDisposable
         {
-            var fields = new List<(XLTableField Field, bool IsFromCells)>();
-            foreach (var field in _fieldNames.Values)
-            {
-                if (field.Index < columnsWithData)
-                    continue;
+            private readonly XLTable _table;
+            private readonly List<XLTableField> _fields = [];
+            private readonly List<XLTableField> _fieldsWithFormulaOfCells = [];
 
-                // The insert changes only a formula that the field has. So the field gets the formula of its cells until the
-                // new rows have it.
-                field.ReadCalculatedColumnFormula(isBeforeRemoval: false);
-                var isFromCells = field.CalculatedColumnFormula is null;
-                field.CalculatedColumnFormula ??= XLCalculatedColumnFormula.CreateFromCells(field);
-                if (field.CalculatedColumnFormula is not null)
-                    fields.Add((field, isFromCells));
+            /// <param name="table">The table before the change.</param>
+            /// <param name="columnsWithData">The number of columns that get new data.</param>
+            internal NewRowFormulas(XLTable table, int columnsWithData)
+            {
+                _table = table;
+                foreach (var field in table._fieldNames.Values)
+                {
+                    if (field.Index < columnsWithData)
+                        continue;
+
+                    field.ReadCalculatedColumnFormula(isBeforeRemoval: false);
+                    if (field.CalculatedColumnFormula is null)
+                    {
+                        field.CalculatedColumnFormula = XLCalculatedColumnFormula.CreateFromCells(field);
+                        if (field.CalculatedColumnFormula is null)
+                            continue;
+
+                        _fieldsWithFormulaOfCells.Add(field);
+                    }
+
+                    _fields.Add(field);
+                }
             }
 
-            return fields;
-        }
-
-        /// <summary>
-        /// Write the calculated column formulas to the new data rows, as Excel does when a table gets new rows.
-        /// </summary>
-        /// <param name="fields">The result of <see cref="ReadFormulasForNewRows"/>.</param>
-        /// <param name="columnsWithData">The number of columns that have new data. One record can have more values than the others.</param>
-        /// <param name="previousLastDataRow">The new rows are below this row.</param>
-        private void WriteFormulasToNewRows(List<(XLTableField Field, bool IsFromCells)> fields, int columnsWithData, int previousLastDataRow)
-        {
-            var lastRow = ShowTotalsRow ? Area.BottomRow - 1 : Area.BottomRow;
-            foreach (var (field, isFromCells) in fields)
+            /// <summary>
+            /// Write the formulas to the new data rows, as Excel does when a table gets new rows.
+            /// </summary>
+            /// <param name="previousLastDataRow">The new rows are below this row.</param>
+            /// <param name="columnsWithData">The number of columns that have new data. One record can have more values than the others.</param>
+            internal void WriteBelow(int previousLastDataRow, int columnsWithData)
             {
-                if (field.Index >= columnsWithData)
-                    field.CalculatedColumnFormula?.WriteTo(previousLastDataRow + 1, lastRow);
+                var lastRow = _table.ShowTotalsRow ? _table.Area.BottomRow - 1 : _table.Area.BottomRow;
+                foreach (var field in _fields)
+                {
+                    if (field.Index >= columnsWithData)
+                        field.CalculatedColumnFormula?.WriteTo(previousLastDataRow + 1, lastRow);
+                }
+            }
 
-                if (isFromCells)
+            public void Dispose()
+            {
+                foreach (var field in _fieldsWithFormulaOfCells)
                     field.CalculatedColumnFormula = null;
             }
         }

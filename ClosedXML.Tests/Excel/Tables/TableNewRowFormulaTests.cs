@@ -186,6 +186,41 @@ public class TableNewRowFormulaTests
     }
 
     [Test]
+    public void Formula_of_the_cells_does_not_stay_in_the_table_after_a_change_that_throws([Values] bool append)
+    {
+        using var wb = CreateTable(out var table);
+        var ws = table.Worksheet;
+        ws.Range("A10:F10").FormulaArrayA1 = "1";
+
+        // The insert would move only some cells of the array formula.
+        Assert.Throws<InvalidOperationException>(() => WriteData(table, "generic", append, propagateExtraColumns: false));
+
+        Assert.IsTrue(((XLTable)table).Fields.Cast<XLTableField>().All(field => field.CalculatedColumnFormula is null));
+        ws.Range("A10:F10").Clear();
+        ws.Cell("C3").Value = 0;
+        table.AppendData(new[] { 7 });
+        Assert.IsTrue(ws.Cell("C4").IsEmpty(XLCellsUsedOptions.Contents));
+    }
+
+    [Test]
+    public void New_row_has_no_formula_that_the_parser_can_not_read([Values] bool append)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { new object[] { "A", "B" }, [1] });
+        ws.Cell("B2").FormulaA1 = "SUM(A2";
+        var table = ws.Range("A1:B2").CreateTable("T");
+
+        if (append)
+            table.AppendData(new[] { 2 });
+        else
+            table.ReplaceData(new[] { 1, 2 });
+
+        Assert.AreEqual("SUM(A2", ws.Cell("B2").FormulaA1);
+        Assert.IsTrue(ws.Cell("B3").IsEmpty(XLCellsUsedOptions.Contents));
+    }
+
+    [Test]
     public void Loaded_table_without_data_rows_gets_the_formula_of_the_file([Values] bool append)
     {
         using var source = CreateTable(out _);

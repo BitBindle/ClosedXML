@@ -71,10 +71,14 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Write the formula to data cells of the column.
+        /// Write the formula to data cells of the column. A formula that the parser can't read keeps the references of its cell,
+        /// so the method does not write it to a different cell.
         /// </summary>
         internal void WriteTo(int firstRow, int lastRow)
         {
+            if (!IsParsable(_text, _origin))
+                return;
+
             var sheet = Table.Worksheet;
             var converter = new TextConverter();
             var formulaR1C1 = converter.ToR1C1(_text, _origin);
@@ -342,6 +346,19 @@ namespace ClosedXML.Excel
 
             var converter = new TextConverter();
             return converter.ToA1(converter.ToR1C1(text, origin), newOrigin);
+        }
+
+        private static bool IsParsable(string text, Point origin)
+        {
+            try
+            {
+                XLCellFormula.GetFormula(text, FormulaConversionType.A1ToR1C1, origin);
+                return true;
+            }
+            catch (ParsingException)
+            {
+                return false;
+            }
         }
 
         private static string Modify(string text, XLTableField field, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)
