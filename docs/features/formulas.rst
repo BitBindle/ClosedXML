@@ -406,7 +406,7 @@ With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference f
   cells.
 * ``SORT`` puts the references in the order of their first rows. ``UNIQUE`` keeps one of the references with the same first row.
   It keeps each reference with the name of a sheet, e.g. ``ROWS(UNIQUE(INDIRECT({"A1";"Sheet1!A1"})))`` is 2 in ``Sheet1``.
-  A reference from a spill range, e.g. ``D1#``, or from a table has the same rule.
+  A reference from a spill range, e.g. ``D1#``, from a table, from a defined name or from an intersection has the same rule.
 
 ``N`` gives the values of the cells, e.g. ``SUM(N(OFFSET(A1,{0;2;4},0)))``.
 
