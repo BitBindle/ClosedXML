@@ -57,6 +57,44 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Create the formula that all data cells of the column have.
+        /// </summary>
+        /// <returns>The formula, or <c>null</c> if a data cell has no formula or a different formula.</returns>
+        internal static XLCalculatedColumnFormula? CreateFromCells(XLTableField field)
+        {
+            var origin = field.FirstDataPoint;
+            var firstCell = field.OwnerTable.Worksheet.Cell(origin.Row, origin.Column);
+            if (!firstCell.HasFormula || GetCellText(field.OwnerTable, GetDataRows(field), origin) is not { Length: > 0 } text)
+                return null;
+
+            return new XLCalculatedColumnFormula(field, origin, text, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, text);
+        }
+
+        /// <summary>
+        /// Write the formula to data cells of the column.
+        /// </summary>
+        internal void WriteTo(int firstRow, int lastRow)
+        {
+            var sheet = Table.Worksheet;
+            var converter = new TextConverter();
+            var formulaR1C1 = converter.ToR1C1(_text, _origin);
+
+            // A file has the same mark for an array formula and a dynamic array formula. The cells have the type.
+            var isLegacyArray = _isArray && sheet.Cell(_field.FirstDataPoint.Row, _field.FirstDataPoint.Column).HasArrayFormula;
+            for (var row = firstRow; row <= lastRow; ++row)
+            {
+                var cell = sheet.Cell(row, _origin.Column);
+                var text = converter.ToA1(formulaR1C1, cell.Point);
+                if (isLegacyArray)
+                    cell.WriteArrayFormulaA1(text);
+                else if (_isArray)
+                    cell.WriteDynamicFormulaA1(text);
+                else
+                    cell.WriteFormulaA1(text);
+            }
+        }
+
+        /// <summary>
         /// Get the formula for the field of a copy of the table. The copy has the same cells in a different sheet.
         /// </summary>
         /// <param name="copy">The field of the copy.</param>

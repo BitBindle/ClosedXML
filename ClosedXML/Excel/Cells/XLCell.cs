@@ -1041,6 +1041,21 @@ namespace ClosedXML.Excel
                 ReplaceWithDynamicFormulaA1(formulaA1, isUserText: false);
         }
 
+        /// <summary>
+        /// Set an array formula for only this cell. The method does not check other array formulas.
+        /// </summary>
+        /// <param name="formulaA1">The text that a file has for the formula.</param>
+        internal void WriteArrayFormulaA1(string formulaA1)
+        {
+            if (SkipWriteToMergedCell())
+                return;
+
+            var area = new Area(Point);
+            Worksheet.ReadTableFieldsBeforeChange(area);
+            Worksheet.RemoveFormulaOfRange(Point);
+            Worksheet.SetArrayFormula(XLCellFormula.Array(formulaA1, area, false));
+        }
+
         /// <inheritdoc cref="ReplaceWithFormulaA1"/>
         private void ReplaceWithDynamicFormulaA1(string formulaA1, bool isUserText)
         {

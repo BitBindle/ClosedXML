@@ -1,0 +1,236 @@
+#nullable enable
+
+using System;
+using System.Collections;
+using System.Data;
+using System.IO;
+using System.Linq;
+using ClosedXML.Excel;
+using ClosedXML.Tests.Utils;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.Tables;
+
+/// <summary>
+/// The new rows of <c>AppendData</c> and <c>ReplaceData</c> in the columns without data.
+/// </summary>
+[TestFixture]
+[Issue("291")]
+public class TableNewRowFormulaTests
+{
+    private const string Formula = "T[[#This Row],[A]]*2";
+
+    [Test]
+    public void New_row_gets_the_formula_of_the_column_but_no_constant(
+        [Values("generic", "untyped", "transposed", "data table")] string source, [Values] bool append, [Values] bool hasTotalsRow)
+    {
+        using var wb = CreateTable(out var table);
+        table.ShowTotalsRow = hasTotalsRow;
+        var ws = table.Worksheet;
+
+        // Both changes give the new data rows 4 and 5.
+        WriteData(table, source, append, propagateExtraColumns: false);
+
+        Assert.AreEqual(hasTotalsRow ? "A1:D6" : "A1:D5", table.RangeAddress.ToString());
+        AssertRow(ws, 2, "x", Formula, "ROW()");
+        AssertRow(ws, 3, "y", Formula, "ROW()+1");
+        AssertRow(ws, 4, "", Formula, "");
+        AssertRow(ws, 5, "", Formula, "");
+        Assert.AreEqual(ws.Cell("A5").GetDouble() * 2, ws.Cell("C5").Value);
+    }
+
+    [Test]
+    public void New_row_gets_the_values_and_the_formulas_of_the_last_row_if_the_parameter_is_true(
+        [Values("generic", "untyped", "transposed", "data table")] string source, [Values] bool append)
+    {
+        using var wb = CreateTable(out var table);
+
+        WriteData(table, source, append, propagateExtraColumns: true);
+
+        Assert.AreEqual("A1:D5", table.RangeAddress.ToString());
+        AssertRow(table.Worksheet, 4, "y", Formula, "ROW()+1");
+        AssertRow(table.Worksheet, 5, "y", Formula, "ROW()+1");
+    }
+
+    [Test]
+    public void Replace_without_new_rows_changes_no_other_column([Values(1, 2)] int count)
+    {
+        using var wb = CreateTable(out var table);
+
+        table.ReplaceData(Enumerable.Range(7, count));
+
+        Assert.AreEqual(count, table.DataRange!.RowCount());
+        AssertRow(table.Worksheet, 2, "x", Formula, "ROW()");
+        if (count == 2)
+            AssertRow(table.Worksheet, 3, "y", Formula, "ROW()+1");
+    }
+
+    [Test]
+    public void Reference_of_the_formula_moves_with_the_row_and_with_the_cells_below_the_table()
+    {
+        using var wb = CreateTable(out var table);
+        var ws = table.Worksheet;
+        ws.Cell("C10").Value = 100;
+        ws.Cell("C2").FormulaA1 = "A2+$C$10";
+        ws.Cell("C3").FormulaA1 = "A3+$C$10";
+
+        table.AppendData(new[] { 7, 8 });
+
+        Assert.AreEqual("A2+$C$12", ws.Cell("C2").FormulaA1);
+        Assert.AreEqual("A5+$C$12", ws.Cell("C5").FormulaA1);
+        Assert.AreEqual(108, ws.Cell("C5").Value);
+    }
+
+    [Test]
+    public void Record_with_more_values_than_the_others_keeps_its_values()
+    {
+        using var wb = CreateTable(out var table);
+
+        table.AppendData(new[] { new object[] { 7 }, new object[] { 8, "b", "c" } });
+
+        AssertRow(table.Worksheet, 4, "", "", "");
+        AssertRow(table.Worksheet, 5, "b", "", "");
+        Assert.AreEqual("c", table.Worksheet.Cell("C5").Value);
+    }
+
+    [Test]
+    public void New_row_gets_the_type_of_an_array_formula([Values] bool isDynamic, [Values] bool isLoaded)
+    {
+        using var wb = CreateTable(out var table);
+        var ws = table.Worksheet;
+        for (var row = 2; row <= 3; ++row)
+        {
+            var formula = $"SUM(A$2:A{row}*1)";
+            if (isDynamic)
+                ws.Cell(row, 3).SetDynamicFormulaA1(formula);
+            else
+                ws.Range(row, 3, row, 3).FormulaArrayA1 = formula;
+        }
+
+        using var file = new MemoryStream();
+        wb.SaveAs(file, validate: true);
+        using var loaded = new XLWorkbook(file);
+        table = isLoaded ? loaded.Table("T") : table;
+        table.AppendData(new[] { 7, 8 });
+
+        var cell = table.Worksheet.Cell("C5");
+        Assert.AreEqual(isDynamic, cell.HasDynamicFormula);
+        Assert.AreEqual(!isDynamic, cell.HasArrayFormula);
+        Assert.AreEqual("SUM(A$2:A5*1)", cell.FormulaA1);
+        Assert.AreEqual(18, cell.Value);
+    }
+
+    [Test]
+    public void Formula_of_the_file_applies_if_a_cell_of_the_column_has_a_constant([Values] bool append)
+    {
+        using var file = SaveWithConstant();
+        using var wb = new XLWorkbook(file);
+        var table = wb.Table("T");
+
+        WriteData(table, "generic", append, propagateExtraColumns: false);
+
+        Assert.AreEqual(0, table.Worksheet.Cell("C3").Value);
+        AssertRow(table.Worksheet, 4, "", Formula, "");
+        AssertRow(table.Worksheet, 5, "", Formula, "");
+    }
+
+    [Test]
+    public void Formula_of_the_cells_does_not_stay_in_the_table_after_the_change()
+    {
+        using var wb = CreateTable(out var table);
+        table.AppendData(new[] { 7 });
+
+        // Without a formula of the file, a column with a constant in a cell has no calculated column formula.
+        table.Worksheet.Cell("C3").Value = 0;
+        table.AppendData(new[] { 8 });
+
+        AssertRow(table.Worksheet, 4, "", Formula, "");
+        AssertRow(table.Worksheet, 5, "", "", "");
+    }
+
+    [Test]
+    public void Loaded_table_without_data_rows_gets_the_formula_of_the_file([Values] bool append)
+    {
+        using var source = CreateTable(out _);
+        using var file = PackageEditor.Save(source);
+        using var fileWithoutData = PackageEditor.Edit(file, "xl/tables/table1.xml", text => text.Replace("A1:D3", "A1:D1"));
+        using var wb = new XLWorkbook(fileWithoutData);
+        wb.Worksheet(1).Range("A2:D3").Clear();
+        var table = wb.Table("T");
+        Assert.IsNull(table.DataRange);
+
+        WriteData(table, "generic", append, propagateExtraColumns: false);
+
+        // The append first adds a blank data row.
+        Assert.AreEqual(append ? "A1:D4" : "A1:D5", table.RangeAddress.ToString());
+        AssertRow(table.Worksheet, 2, "", append ? "" : Formula, "");
+        for (var row = 3; row <= table.RangeAddress.LastAddress.RowNumber; ++row)
+            AssertRow(table.Worksheet, row, "", Formula, "");
+    }
+
+    private static XLWorkbook CreateTable(out IXLTable table)
+    {
+        var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { new object[] { "A", "B", "C", "D" }, [1, "x"], [2, "y"] });
+        table = ws.Range("A1:D3").CreateTable("T");
+        ws.Range("C2:C3").FormulaA1 = Formula;
+        ws.Cell("D2").FormulaA1 = "ROW()";
+        ws.Cell("D3").FormulaA1 = "ROW()+1";
+        return wb;
+    }
+
+    private static MemoryStream SaveWithConstant()
+    {
+        using var wb = CreateTable(out _);
+        using var file = PackageEditor.Save(wb);
+        using var loaded = new XLWorkbook(file);
+        loaded.Worksheet(1).Cell("C3").Value = 0;
+        return PackageEditor.Save(loaded);
+    }
+
+    private static void WriteData(IXLTable table, string source, bool append, bool propagateExtraColumns)
+    {
+        var numbers = append ? new[] { 7, 8 } : [5, 6, 7, 8];
+        switch (source)
+        {
+            case "generic":
+                _ = append ? table.AppendData(numbers, propagateExtraColumns) : table.ReplaceData(numbers, propagateExtraColumns);
+                break;
+            case "untyped":
+                IEnumerable untyped = numbers;
+                _ = append ? table.AppendData(untyped, propagateExtraColumns) : table.ReplaceData(untyped, propagateExtraColumns);
+                break;
+            case "transposed":
+                var column = new[] { numbers };
+                _ = append ? table.AppendData(column, transpose: true, propagateExtraColumns) : table.ReplaceData(column, transpose: true, propagateExtraColumns);
+                break;
+            case "data table":
+                using (var data = new DataTable())
+                {
+                    data.Columns.Add("A", typeof(int));
+                    foreach (var number in numbers)
+                        data.Rows.Add(number);
+
+                    _ = append ? table.AppendData(data, propagateExtraColumns) : table.ReplaceData(data, propagateExtraColumns);
+                }
+
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(source));
+        }
+    }
+
+    /// <param name="ws">The sheet.</param>
+    /// <param name="row">The row.</param>
+    /// <param name="b">The value of column B.</param>
+    /// <param name="c">The formula of column C.</param>
+    /// <param name="d">The formula of column D. Without a formula, the cell must be empty.</param>
+    private static void AssertRow(IXLWorksheet ws, int row, string b, string c, string d)
+    {
+        Assert.AreEqual(b, ws.Cell(row, 2).GetString(), $"B{row}");
+        Assert.AreEqual(c, ws.Cell(row, 3).FormulaA1, $"C{row}");
+        Assert.AreEqual(d, ws.Cell(row, 4).FormulaA1, $"D{row}");
+        Assert.AreEqual(d.Length == 0, ws.Cell(row, 4).IsEmpty(), $"D{row}");
+    }
+}

@@ -85,7 +85,7 @@ public class TableFailedChangeTests
 
         AssertKeepsState(table, change switch
         {
-            "append" => t => t.AppendData(new[] { new object[] { 1 } }),
+            "append" => t => t.AppendData(new[] { new object[] { 1 } }, propagateExtraColumns: true),
             "replace" => t => t.ReplaceData(new[] { new object[] { 1 }, [2], [3], [4] }, propagateExtraColumns: true),
             _ => t => t.CopyTo(otherSheet),
         });
