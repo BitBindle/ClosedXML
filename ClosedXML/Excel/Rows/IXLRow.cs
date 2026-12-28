@@ -21,6 +21,10 @@ namespace ClosedXML.Excel
         /// Deletes this row and shifts the rows below this one accordingly.
         /// </summary>
         /// <remarks>Don't use in a loop due to poor performance. Use <see cref="IXLRange.Delete(XLShiftDeletedCells)"/> instead.</remarks>
+        /// <exception cref="InvalidOperationException">
+        /// The change would delete only a part of an array formula or a data table. Or it would delete the header row of a table,
+        /// but not the full table. The method does not change the sheet.
+        /// </exception>
         void Delete();
 
         /// <summary>

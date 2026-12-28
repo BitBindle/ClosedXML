@@ -20,23 +20,17 @@ public class FilterRowShiftTests
     {
         ("delete of a cell", ws => ws.Range("B3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [3]),
         ("delete of two cells", ws => ws.Range("B4:B5").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B3", [3]),
-        ("delete of the header cell", ws => ws.Range("B2").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [3]),
         ("delete of a cell above", ws => ws.Range("B1").Delete(XLShiftDeletedCells.ShiftCellsUp), "B1:B4", [3]),
         ("delete of two cells above", ws => { ws.Row(1).InsertRowsAbove(2); ws.Range("B1:B2").Delete(XLShiftDeletedCells.ShiftCellsUp); }, "B2:B5", [5]),
         ("delete of the cells one by one", ws => ws.Range("B2:B5").Rows().Delete(), null, []),
-        ("delete of cells of full rows", ws => ws.Range("A2:XFD3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B3", [3]),
-        ("delete of the full header row", ws => ws.Range("A2:XFD2").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [4]),
-        ("delete of the full header row one by one", ws => ws.Range("A2:XFD2").Rows().Delete(), "B2:B4", [4]),
         ("delete of full rows one by one", ws => ws.Range("A3:XFD4").Rows().Delete(), "B2:B3", [3]),
         ("delete of cells in another column", ws => ws.Range("C1:C3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B5", [3, 5]),
         ("insert of a cell above", ws => ws.Range("B1").InsertRowsAbove(1), "B3:B6", [5]),
         ("insert of many cells above", ws => ws.Range("B2").InsertRowsAbove(5), "B7:B10", []),
         ("insert of a cell in the filter", ws => ws.Range("B4").InsertRowsAbove(1), "B2:B6", [3, 5]),
         ("insert of cells of full rows", ws => ws.Range("A1:XFD1").InsertRowsAbove(1), "B3:B6", [4, 6]),
-        ("delete of the header row", ws => ws.Row(2).Delete(), "B2:B4", [4]),
         ("delete of a row above", ws => ws.Row(1).Delete(), "B1:B4", [2, 4]),
         ("delete of a hidden row", ws => ws.Row(3).Delete(), "B2:B4", [4]),
-        ("delete of many rows", ws => ws.Rows(1, 3).Delete(), "B1:B2", [2]),
         ("insert of rows above", ws => ws.Row(1).InsertRowsAbove(4), "B6:B9", [7, 9]),
         ("insert of rows in the filter", ws => ws.Row(4).InsertRowsBelow(2), "B2:B7", [3, 7]),
         ("insert of a row below a hidden row", ws => ws.Row(3).InsertRowsBelow(1), "B2:B6", [3, 4, 6]),
@@ -45,7 +39,19 @@ public class FilterRowShiftTests
     }.SelectMany(x => new[] { false, true }.Select(isTable =>
         new TestCaseData(isTable, x.Shift, x.Filter, x.HiddenRows).SetArgDisplayNames(isTable ? "table" : "sheet", x.Name))).ToArray();
 
+    // A delete can't remove the header row of a table without the rest of the table.
+    private static readonly TestCaseData[] DeletesOfHeaderRow = new (string Name, Action<IXLWorksheet> Shift, string Filter, int[] HiddenRows)[]
+    {
+        ("delete of the header cell", ws => ws.Range("B2").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [3]),
+        ("delete of cells of full rows", ws => ws.Range("A2:XFD3").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B3", [3]),
+        ("delete of the full header row", ws => ws.Range("A2:XFD2").Delete(XLShiftDeletedCells.ShiftCellsUp), "B2:B4", [4]),
+        ("delete of the full header row one by one", ws => ws.Range("A2:XFD2").Rows().Delete(), "B2:B4", [4]),
+        ("delete of the header row", ws => ws.Row(2).Delete(), "B2:B4", [4]),
+        ("delete of many rows", ws => ws.Rows(1, 3).Delete(), "B1:B2", [2])
+    }.Select(x => new TestCaseData(false, x.Shift, x.Filter, x.HiddenRows).SetArgDisplayNames("sheet", x.Name)).ToArray();
+
     [TestCaseSource(nameof(Shifts))]
+    [TestCaseSource(nameof(DeletesOfHeaderRow))]
     public void Row_outside_of_the_filter_is_visible(bool isTable, Action<IXLWorksheet> shift, string expectedFilter, int[] expectedHiddenRows)
     {
         using var wb = new XLWorkbook();
