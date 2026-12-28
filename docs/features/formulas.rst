@@ -578,6 +578,8 @@ The number format of ``TEXT`` has these rules:
 * A section has only one kind of parts: the parts of a number, the parts of a date or ``@``. For example, ``0 mmm`` is
   ``#VALUE!``. A number can also have ``AM/PM``, e.g. ``0 AM/PM``. The fraction of a second is valid with at most three
   digits, e.g. ``ss.000``.
+* In the cultures ``en-ZA`` and ``en-CH``, ``A/P`` is a text after a part of a date, e.g. ``TEXT(0.75,"h A/P")`` is
+  ``18 A/P``. Before the first part, it is ``#VALUE!``. In the other cultures, ``A/P`` is a part of a time.
 * A format has at most four sections. Only the last section can have ``@``. The fourth section has no number and no date.
 * The exponent has a capital ``E``, e.g. ``0.00E+00``.
 * The languages ``[$-F800]`` and ``[$-x-sysdate]`` select the long date of the culture. The languages ``[$-F400]`` and

@@ -74,6 +74,12 @@ internal sealed class LocalFormatCode
     /// The meaning of <c>M</c> and <c>m</c> in the English format.
     /// </summary>
     private readonly MonthAndMinuteLetters _monthAndMinute;
+
+    /// <summary>
+    /// Is <c>A/P</c> a part of a time? Excel shows it as a text with the regions English (South Africa) and English (Switzerland). The
+    /// results of the other regions are not recorded.
+    /// </summary>
+    private readonly bool _hasShortHalfOfDay;
     private readonly StringBuilder _result;
 
     private LocalFormatCode(string text, CultureInfo culture, TextFormatNames names, (string Local, string English) letters)
@@ -86,6 +92,7 @@ internal sealed class LocalFormatCode
         _monthAndMinute = letters.English.Contains(Month) ? MonthAndMinuteLetters.Separate
             : letters.English.Contains(Minute) ? MonthAndMinuteLetters.LowerCaseIsMinute
             : MonthAndMinuteLetters.Same;
+        _hasShortHalfOfDay = culture.Name is not ("en-ZA" or "en-CH");
         _result = new StringBuilder(text.Length + 8);
     }
 
@@ -190,6 +197,14 @@ internal sealed class LocalFormatCode
 
                 hasFill = true;
                 EndPart();
+            }
+            else if (!_hasShortHalfOfDay && IsShortHalfOfDay(token))
+            {
+                // A slash before the first part is not valid.
+                if (!hasPart)
+                    return false;
+
+                AddText(token);
             }
             else if (IsSign(token))
             {
@@ -333,9 +348,11 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Is the token <c>AM/PM</c> or <c>A/P</c>? These parts are the same in each language.
+    /// Is the token <c>AM/PM</c> or <c>A/P</c>?
     /// </summary>
-    private static bool IsHalfOfDay(ReadOnlySpan<char> token) => token is TextFormat.ChineseHalfOfDay || (token.Length > 1 && token[0] is 'a' or 'A' && token[^1] is 'm' or 'M' or 'p' or 'P');
+    private bool IsHalfOfDay(ReadOnlySpan<char> token) => token is TextFormat.ChineseHalfOfDay || token.Equals("AM/PM", StringComparison.OrdinalIgnoreCase) || (_hasShortHalfOfDay && IsShortHalfOfDay(token));
+
+    private static bool IsShortHalfOfDay(ReadOnlySpan<char> token) => token.Equals("A/P", StringComparison.OrdinalIgnoreCase);
 
     private char? GetLetter(char local)
     {

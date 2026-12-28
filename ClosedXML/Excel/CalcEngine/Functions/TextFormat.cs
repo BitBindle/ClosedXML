@@ -25,11 +25,6 @@ internal sealed class TextFormat
     }
 
     /// <summary>
-    /// Does the format show a part of a date or of a time? Then the number must be a valid date.
-    /// </summary>
-    internal bool IsDate => _format.IsDateTimeFormat || _format.IsTimeSpanFormat;
-
-    /// <summary>
     /// Get the text of a value.
     /// </summary>
     /// <returns>The text, or null if the format can't show the value.</returns>
