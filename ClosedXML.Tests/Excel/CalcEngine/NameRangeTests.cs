@@ -1,0 +1,91 @@
+using System.IO;
+using ClosedXML.Excel;
+using NUnit.Framework;
+
+namespace ClosedXML.Tests.Excel.CalcEngine;
+
+/// <summary>
+/// Formulas with a name that has the text of a column or of a reference in the R1C1 style, e.g. the parameter <c>a</c> of <c>LET</c>.
+/// The expected values are results of Excel for Windows, except where a comment gives a different source.
+/// </summary>
+[TestFixture]
+public class NameRangeTests
+{
+    [TestCase("LET(a,G8,SUM(a:G10))", 60)]
+    [TestCase("SUM(tax:G10)", 60)]
+    [TestCase("SUM(tax:INDEX(G8:G10,2))", 30)]
+    [TestCase("LET(c,1,c+1)", 2)]
+    [TestCase("LET(r,1,r+1)", 2)]
+    // Excel for Mac gives this result.
+    [TestCase("LAMBDA(r,SUM(r:G10))(G9)", 50)]
+    // These results are not recorded.
+    [TestCase("LET(c,G8,SUM(c:G10))", 60)]
+    [TestCase("SUM(tax:tbl[Amount])", 66)]
+    [Issue("338")]
+    public void Range_starts_with_a_name_that_has_the_text_of_a_column(string formula, double expected)
+    {
+        using var wb = CreateWorkbook(out var ws);
+
+        ws.Cell("C8").FormulaA1 = formula;
+
+        Assert.AreEqual(expected, ws.Cell("C8").Value);
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Column_without_a_second_column_is_an_unknown_name()
+    {
+        using var wb = CreateWorkbook(out var ws);
+
+        ws.Cell("C8").FormulaA1 = "SUM(A:A1)";
+
+        Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C8").Value);
+    }
+
+    [TestCase("LET(a,G8,SUM(a:G10))", "_xlfn.LET(_xlpm.a,RC[4],SUM(_xlpm.a:R[2]C[4]))", "_xlfn.LET(_xlpm.a,G9,SUM(_xlpm.a:G11))")]
+    [TestCase("LET(c,G8,SUM(c:G10))", "_xlfn.LET(_xlpm.c,RC[4],SUM(_xlpm.c:R[2]C[4]))", "_xlfn.LET(_xlpm.c,G9,SUM(_xlpm.c:G11))")]
+    [TestCase("SUM(tax:G10)", "SUM(tax:R[2]C[4])", "SUM(tax:G11)")]
+    [Issue("338")]
+    public void Copy_keeps_the_name_and_moves_the_other_cells(string formula, string formulaR1C1, string copy)
+    {
+        using var wb = CreateWorkbook(out var ws);
+        ws.Cell("C8").FormulaA1 = formula;
+
+        ws.Cell("C8").CopyTo("C9");
+
+        Assert.AreEqual(formulaR1C1, ws.Cell("C8").FormulaR1C1);
+        Assert.AreEqual(copy, ws.Cell("C9").FormulaA1);
+    }
+
+    [TestCase("LET(a,G8,SUM(a:G10))", "_xlfn.LET(_xlpm.a,G8,SUM(_xlpm.a:G10))")]
+    [TestCase("SUM(tax:G10)", "SUM(tax:G10)")]
+    [Issue("338")]
+    public void Saved_file_keeps_the_formula(string formula, string expected)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = CreateWorkbook(out var ws))
+        {
+            ws.Cell("C8").FormulaA1 = formula;
+            wb.SaveAs(stream);
+        }
+
+        using var loaded = new XLWorkbook(stream);
+        var cell = loaded.Worksheet("Sheet1").Cell("C8");
+        loaded.RecalculateAllFormulas();
+
+        Assert.AreEqual(expected, cell.FormulaA1);
+        Assert.AreEqual(60, cell.Value);
+    }
+
+    private static XLWorkbook CreateWorkbook(out IXLWorksheet ws)
+    {
+        var wb = new XLWorkbook();
+        ws = wb.AddWorksheet("Sheet1");
+        ws.Cell("G8").InsertData(new[] { 10, 20, 30 });
+        ws.Cell("I7").Value = "Amount";
+        ws.Cell("I8").InsertData(new[] { 1, 2, 3 });
+        ws.Range("I7:I10").CreateTable("tbl");
+        wb.DefinedNames.Add("tax", "Sheet1!$G$8");
+        return wb;
+    }
+}
