@@ -1310,14 +1310,25 @@ namespace ClosedXML.Excel.CalcEngine
             var references = args[2..];
             if (GetReferenceError(references) is { } referenceError)
             {
+                if (!ctx.IsArrayFormula)
+                    return referenceError;
+
                 // Only the first reference is not calculated for each item, e.g. AGGREGATE(9,4,A1,{1,2}) has two results.
+                Array? firstArray = null;
+                var (height, width) = (1, 1);
                 foreach (var argument in args[3..])
                 {
-                    if (ctx.IsArrayFormula && argument.TryPickArray(out var items) && items is not LambdaArray)
-                        return items.Apply(item => item.IsError ? item : referenceError, ctx);
+                    if (!argument.TryPickArray(out var items) || items is LambdaArray)
+                        continue;
+
+                    firstArray ??= items;
+                    height = Math.Max(height, items.Height);
+                    width = Math.Max(width, items.Width);
                 }
 
-                return referenceError;
+                return firstArray is null
+                    ? referenceError
+                    : firstArray.Broadcast(height, width).Apply(item => item.IsError ? item : referenceError, ctx);
             }
 
             switch (function)

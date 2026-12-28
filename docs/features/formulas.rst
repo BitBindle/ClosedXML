@@ -395,8 +395,8 @@ With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference f
   ``SUMIF``, ``SUMIFS`` and ``T`` have one result for each reference. For example,
   ``SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A9)-ROW(A2),0))*(B2:B9="x"))`` counts the visible rows with ``x``.
 * In a normal formula, all other functions and the operators use only the first reference.
-* In an array formula or a dynamic array formula, a few more functions have one result for each reference, e.g. ``ROW``,
-  ``RANK``.
+* In an array formula or a dynamic array formula, a few more functions have one result for each reference, e.g. ``ROW``
+  and ``RANK``.
 * In these formulas, functions such as ``SUM``, ``MAX`` and ``AVERAGE`` read the first cell of each reference. The
   operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``.
 * In these formulas, functions that move items keep the references in their results, e.g. ``VSTACK``, ``SORT``, ``FILTER`` and
