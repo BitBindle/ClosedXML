@@ -87,7 +87,7 @@ namespace ClosedXML.Excel.CalcEngine
         public static bool MayHaveDateWithSeconds(string s, CultureInfo culture)
         {
             var text = s.AsSpan().Trim();
-            if (text.IndexOfAny(' ', '\t') < 0)
+            if (!text.Contains(' '))
                 return false;
 
             // A ':' in a pattern matches a ':' or the time separator of the culture.

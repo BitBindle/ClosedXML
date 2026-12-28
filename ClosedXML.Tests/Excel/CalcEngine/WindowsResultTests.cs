@@ -29,6 +29,16 @@ public class WindowsResultTests
             Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("J1").Value);
     }
 
+    [TestCase("VALUE(\"5\"&CHAR(10))")]
+    [TestCase("(\"1/2/2020\"&CHAR(10))*1")]
+    [TestCase("(CHAR(9)&\"5\")*1")]
+    [TestCase("(\"1:30\"&CHAR(13))*1")] // Not recorded
+    [TestCase("(\"1/2/2020\"&CHAR(9)&\"1:30:00\")*1")] // Not recorded
+    public void Text_with_a_tab_or_an_end_of_a_line_is_not_a_number_or_a_date(string formula)
+    {
+        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(formula));
+    }
+
     [Test]
     public void Blank_cell_of_a_range_stays_blank_in_an_array_formula()
     {
