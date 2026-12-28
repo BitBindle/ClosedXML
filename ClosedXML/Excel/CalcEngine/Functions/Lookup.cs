@@ -797,7 +797,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         /// <summary>
         /// Get the items of the table for the row number of <c>HLOOKUP</c> or for the column number of <c>VLOOKUP</c>. An array
-        /// of numbers has an array of items. If one number has an error, the error is the complete result of an array formula.
+        /// of numbers has an array of items. If one number has an error, the error is the complete result.
         /// </summary>
         /// <param name="ctx">The context of the calculation.</param>
         /// <param name="numbers">The 1-based numbers.</param>
@@ -809,6 +809,11 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var count = isRowNumber ? table.Height : table.Width;
             if (numbers.TryPickSingleOrMultiValue(out var number, out var array, ctx))
                 return GetIndex(ctx, number, count).TryPickT0(out var singleIndex, out var singleError) ? GetItem(singleIndex).ToAnyValue() : singleError;
+
+            // A normal formula uses only the first number, also in the argument of a function such as SUM. The body of a LAMBDA is an
+            // array formula.
+            if (ctx is { UseImplicitIntersection: true, IsArrayCalculation: false, LambdaDepth: 0 })
+                return GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
 
             if (array is CheckedArray checkedArray)
             {
@@ -822,10 +827,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return firstError is not null ? firstError.Value : GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
             }
 
-            // A normal formula gives the error only for its number. So a cell can show the first item.
             // A large range needs no memory for the items if one number has an error.
-            var isNormalFormula = ctx.UseImplicitIntersection && !ctx.IsArrayCalculation;
-            if (!isNormalFormula && FindIndexError(ctx, array, count) is { } error)
+            if (FindIndexError(ctx, array, count) is { } error)
                 return error;
 
             var items = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
@@ -834,7 +837,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 for (var column = 0; column < array.Width; ++column)
                 {
                     ctx.ThrowIfCancelled();
-                    items[row, column] = GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out var indexError) ? GetItem(index) : indexError;
+                    GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out _);
+                    items[row, column] = GetItem(index);
                 }
             }
 

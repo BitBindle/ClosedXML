@@ -115,6 +115,11 @@ namespace ClosedXML.Tests.Graphics
         public void CanReadWmfWithOriginalHeader()
         {
             AssertVectorImage("SampleImageOriginalWmf.wmf", XLPictureFormat.Wmf, new Size(124963, 62468));
+
+            // Excel 16 for Windows inserts this file with 44986575 x 22488525 EMU.
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.SampleImageOriginalWmf.wmf");
+            var info = DefaultGraphicEngine.Instance.Value.GetPictureInfo(stream, XLPictureFormat.Unknown);
+            Assert.AreEqual(new Size(44986575 / 9525, 22488525 / 9525), info.GetSizePx(96, 96));
         }
 
         // The headers are correct, but the checksum is 0. The second file has no units per inch, so its size is in a record.

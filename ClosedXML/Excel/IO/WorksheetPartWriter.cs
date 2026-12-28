@@ -1084,7 +1084,7 @@ namespace ClosedXML.Excel.IO
 
             static string GetDataValidationText(string value)
             {
-                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(value));
+                return XmlEncoder.EncodeString(FormulaTransformation.GetFileText(value));
             }
 
             // Save validations that don't use another sheet. It must have at least 1 child, XML doesn't allow 0.
@@ -1189,8 +1189,8 @@ namespace ClosedXML.Excel.IO
                     var dataValidation = new X14.DataValidation
                     {
                         AllowBlank = dv.IgnoreBlanks,
-                        DataValidationForumla1 = !string.IsNullOrWhiteSpace(minValue) ? new X14.DataValidationForumla1(new OfficeExcel.Formula(FormulaTransformation.ReplaceDynamicArrayOperators(minValue))) : null,
-                        DataValidationForumla2 = !string.IsNullOrWhiteSpace(maxValue) ? new X14.DataValidationForumla2(new OfficeExcel.Formula(FormulaTransformation.ReplaceDynamicArrayOperators(maxValue))) : null,
+                        DataValidationForumla1 = !string.IsNullOrWhiteSpace(minValue) ? new X14.DataValidationForumla1(new OfficeExcel.Formula(FormulaTransformation.GetFileText(minValue))) : null,
+                        DataValidationForumla2 = !string.IsNullOrWhiteSpace(maxValue) ? new X14.DataValidationForumla2(new OfficeExcel.Formula(FormulaTransformation.GetFileText(maxValue))) : null,
                         Type = dv.AllowedValues.ToOpenXml(),
                         ShowErrorMessage = dv.ShowErrorMessage,
                         Prompt = XmlEncoder.EncodeString(dv.InputMessage),
@@ -2684,7 +2684,7 @@ namespace ClosedXML.Excel.IO
             static string? GetFormulaText(XLCell xlCell)
             {
                 var formula = TableNameVisitor.AddTableName(xlCell.FormulaA1, xlCell.Worksheet, xlCell.Point);
-                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(formula));
+                return XmlEncoder.EncodeString(FormulaTransformation.GetFileText(formula));
             }
 
             static void WriteStartCell(XmlWriter w, XLCell xlCell, Char[] reference, int referenceLength, String? dataType, UInt32 styleId, SaveContext context, bool writeMetadata = true)

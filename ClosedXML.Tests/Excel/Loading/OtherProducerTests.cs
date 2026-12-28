@@ -73,6 +73,14 @@ internal class OtherProducerTests
         Assert.AreEqual(2, ws.Evaluate("SHEET(A1)"));
         Assert.AreEqual(1, ws.Evaluate("SHEET(\"chart1\")"));
         Assert.AreEqual(2, ws.Evaluate("SHEETS()"));
+
+        // The result with a chart sheet in the range is recorded in Excel 16 for Windows. The other results are not recorded.
+        wb.AddWorksheet("S0", 1).Cell("A1").Value = 4;
+        ws.Cell("A1").Value = 2;
+        Assert.AreEqual(3, ws.Evaluate("SHEETS(S0:S1!A1)"));
+        Assert.AreEqual(6, ws.Evaluate("SUM(S0:S1!A1)"));
+        Assert.AreEqual(1, ws.Evaluate("SHEETS(S1:S1!A1)"));
+        Assert.AreEqual(1, ws.Evaluate("SHEETS(A1)"));
     }
 
     [Test]

@@ -69,7 +69,7 @@ public class FileReferenceTests
 
         AssertTotals(wb);
         using var file = PackageEditor.Save(wb);
-        CollectionAssert.IsSubsetOf(new[] { "SUBTOTAL(109,T[[@x]])", "SUBTOTAL(109,T[a@b])" }, ReadTexts(file, "xl/worksheets/sheet1.xml", "f"));
+        CollectionAssert.IsSubsetOf(new[] { "SUBTOTAL(109,T[@x])", "SUBTOTAL(109,T[a@b])" }, ReadTexts(file, "xl/worksheets/sheet1.xml", "f"));
         using var loaded = new XLWorkbook(file);
         AssertTotals(loaded);
 
@@ -158,15 +158,18 @@ public class FileReferenceTests
 
     [TestCase("INDIRECT(\"T[@x]\")", 1)]
     [TestCase("SUM(INDIRECT(\"T['@x]\"))", 30)]
-    [TestCase("SUM(INDIRECT(\"T[[@x]]\"))", 30)]
+    [TestCase("SUM(INDIRECT(\"T[['@x]]\"))", 30)]
+    [TestCase("SUM(INDIRECT(\"T[[@x]]\"))", XLError.CellReference)]
+    [TestCase("SUM(INDIRECT(\"T[[x]:[@x]]\"))", XLError.CellReference)] // Not recorded
+    [TestCase("SUM(INDIRECT(\"T[x]\"))", 3)] // Not recorded
     [Issue("481")]
-    public void Text_of_a_reference_has_the_operator(string formula, double expected)
+    public void Text_of_a_reference_has_the_operator(string formula, object expected)
     {
         using var wb = CreateTableWithOperatorInNames();
 
         wb.Worksheet(1).Cell("E2").FormulaA1 = formula;
 
-        Assert.AreEqual((XLCellValue)expected, wb.Worksheet(1).Cell("E2").Value);
+        Assert.AreEqual(XLCellValue.FromObject(expected), wb.Worksheet(1).Cell("E2").Value);
     }
 
     // FORMULATEXT gives the text that a user writes. The results of Excel are not recorded.
@@ -193,12 +196,12 @@ public class FileReferenceTests
     [Issue("481")]
     public void Column_in_a_file_can_start_with_the_operator([Values("T[@x]", "T['@x]", "T[[@x]]")] string reference)
     {
-        // The specification reads the first text as the column @x. The text that Excel writes is not recorded.
+        // Excel writes the first text. The other texts are not recorded.
         using var wb = CreateTableWithOperatorInNames();
         wb.Worksheet(1).Cell("E2").FormulaA1 = "SUM(T[['@x]],F2#)";
         wb.Worksheet(1).Cell("F2").SetDynamicFormulaA1("{1;2}");
         using var file = PackageEditor.Save(wb);
-        using var changed = PackageEditor.Edit(file, "xl/worksheets/sheet1.xml", xml => xml.Replace("T[[@x]]", reference));
+        using var changed = PackageEditor.Edit(file, "xl/worksheets/sheet1.xml", xml => xml.Replace("T[@x]", reference));
 
         using var loaded = new XLWorkbook(changed);
         loaded.RecalculateAllFormulas();
@@ -232,6 +235,8 @@ public class FileReferenceTests
     [TestCase("SUM([Number],T[Number],[@Number])", "SUM(T[Number],T[Number],T[[#This Row],[Number]])")]
     [TestCase("SUM(D1#)+[@Number]", "SUM(_xlfn.ANCHORARRAY(D1))+T[[#This Row],[Number]]")]
     [TestCase("T[[#This Row],[Number]]&\"[Number]\"", "T[[#This Row],[Number]]&\"[Number]\"")]
+    [TestCase("COUNTA(T['@a],[Number],\"T[[@a]]\")", "COUNTA(T[@a],T[Number],\"T[[@a]]\")")] // Excel writes T[@a] for the column @a
+    [TestCase("SUM(T[['@a]:[Number]],T[@['@a]])", "SUM(T[[@a]:[Number]],T[[#This Row],[@a]])")] // Not recorded
     [TestCase("[1]Sheet1!A1", "[1]Sheet1!A1")]
     [TestCase("[1]!Name", "[1]!Name")]
     [Issue("481")]

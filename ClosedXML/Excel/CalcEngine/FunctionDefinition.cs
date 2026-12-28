@@ -107,8 +107,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// The index of a parameter of a single value that keeps an array, e.g. the column number of <c>VLOOKUP</c>. The array
-        /// does not cause a calculation for each item. The function reads all items of the array. In a normal formula, a
-        /// reference still has implicit intersection.
+        /// does not cause a calculation for each item. The function reads all items of the array. In a normal formula, it
+        /// reads only the first item, and a reference still has implicit intersection.
         /// </summary>
         public int? WholeArrayParameter { get; set; }
 

@@ -32,28 +32,34 @@ public class WindowsResultTests
     [TestCase("VALUE(\"5\"&CHAR(10))")]
     [TestCase("(\"1/2/2020\"&CHAR(10))*1")]
     [TestCase("(CHAR(9)&\"5\")*1")]
-    [TestCase("(\"1:30\"&CHAR(13))*1")] // Not recorded
+    [TestCase("(\"1:30\"&CHAR(13))*1")]
     [TestCase("(\"1/2/2020\"&CHAR(9)&\"1:30:00\")*1")] // Not recorded
-    [TestCase("VALUE(\"1/2/2020\"&CHAR(10))")] // Not recorded
-    [TestCase("VALUE(\"January 2020\"&CHAR(10))")] // Not recorded
-    [TestCase("DATEVALUE(CHAR(9)&\"1/2/2020\")")] // Not recorded
-    [TestCase("TIMEVALUE(\"1:30\"&CHAR(10))")] // Not recorded
+    [TestCase("VALUE(\"1/2/2020\"&CHAR(10))")]
+    [TestCase("VALUE(\"1:30\"&CHAR(10))")]
+    [TestCase("VALUE(\"January 2020\"&CHAR(10))")]
+    [TestCase("DATEVALUE(CHAR(9)&\"1/2/2020\")")]
+    [TestCase("TIMEVALUE(\"1:30\"&CHAR(10))")]
     public void Text_with_a_tab_or_an_end_of_a_line_is_not_a_number_or_a_date(string formula)
     {
         Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(formula));
     }
 
     [Test]
-    public void Blank_cell_of_a_range_stays_blank_in_an_array_formula()
+    public void Blank_item_of_an_array_is_zero_in_ifs()
     {
-        // These results are not recorded. The recorded result with one blank cell is also an empty text.
         using var wb = new XLWorkbook();
         var ws = CreateSheet(wb);
+        ws.Cell("H1").FormulaA1 = "CONCAT(IFS({TRUE;TRUE},Z1:Z2)&\"|\")";
+        ws.Cell("H2").FormulaA1 = "COUNT(IFS({TRUE;TRUE},Z1:Z2))";
+        ws.Cell("H3").FormulaA1 = "CONCAT(IFS({TRUE;TRUE},IFERROR(Z1,1))&\"|\")";
+        Assert.AreEqual("0|0|", ws.Cell("H1").Value);
+        Assert.AreEqual(2, ws.Cell("H2").Value);
+        Assert.AreEqual("0|0|", ws.Cell("H3").Value);
+
+        // These results are not recorded.
         ws.Range("J1:J2").FormulaArrayA1 = "IFS({TRUE;TRUE},Z1:Z2)&\"|\"";
-        Assert.AreEqual("|", ws.Cell("J1").Value);
-        Assert.AreEqual("|", ws.Cell("J2").Value);
-        Assert.AreEqual("|", ws.Evaluate("IFS({TRUE;TRUE},IFERROR(Z1,1))&\"|\""));
-        Assert.AreEqual(0, ws.Evaluate("COUNT(IFS({TRUE;TRUE},Z1:Z2))"));
+        Assert.AreEqual("0|", ws.Cell("J1").Value);
+        Assert.AreEqual("0|", ws.Cell("J2").Value);
         Assert.AreEqual("0|", ws.Evaluate("IFS(TRUE,)&\"|\""));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(Z1,1)"));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(IFERROR(Z1,1),1)"));
@@ -71,11 +77,26 @@ public class WindowsResultTests
         Assert.AreEqual(XLError.CellReference, ws.Cell("J2").Value);
         Assert.AreEqual(XLError.CellReference, ws.Cell("K2").Value);
 
-        // These results are not recorded.
         ws.Cell("J3").FormulaA1 = "HLOOKUP(1,A1:C3,{2;9})";
-        ws.Cell("J4").FormulaA1 = "SUM(VLOOKUP(2,A1:C3,{1,9}))";
+        ws.Cell("J4").FormulaA1 = "SUM(VLOOKUP(2,A1:C3,{2,9}))";
         Assert.AreEqual(2, ws.Cell("J3").Value);
-        Assert.AreEqual(XLError.CellReference, ws.Cell("J4").Value);
+        Assert.AreEqual(20, ws.Cell("J4").Value);
+
+        // These results are not recorded.
+        ws.Cell("J5").FormulaA1 = "SUM(VLOOKUP(2,A1:C3,{1,2}))";
+        ws.Cell("J6").FormulaA1 = "SUMPRODUCT(VLOOKUP(2,A1:C3,{1,2}))";
+        ws.Cell("J7").SetDynamicFormulaA1("SUM(VLOOKUP(2,A1:C3,{1,2}))");
+        ws.Cell("J8").FormulaA1 = "SUM(VLOOKUP({1;2},A1:C3,{2,9}))";
+        ws.Cell("J9").FormulaA1 = "SUM(HLOOKUP({1;10},A1:C3,{2;9}))";
+        ws.Cell("J10").FormulaA1 = "LAMBDA(x,SUM(VLOOKUP(x,A1:C3,{1,2})))(2)";
+        ws.Cell("J11").FormulaA1 = "COLUMNS(VLOOKUP(2,A1:C3,{1,2}))";
+        Assert.AreEqual(2, ws.Cell("J5").Value);
+        Assert.AreEqual(22, ws.Cell("J6").Value);
+        Assert.AreEqual(22, ws.Cell("J7").Value);
+        Assert.AreEqual(30, ws.Cell("J8").Value);
+        Assert.AreEqual(22, ws.Cell("J9").Value);
+        Assert.AreEqual(22, ws.Cell("J10").Value);
+        Assert.AreEqual(2, ws.Cell("J11").Value);
     }
 
     [Test]
@@ -91,11 +112,24 @@ public class WindowsResultTests
         ws.Cell("E1").FormulaA1 = "=1+1";
         Assert.AreEqual(2, ws.Cell("J1").Value);
 
-        // The results for a constant and for an array formula are not recorded.
         ws.Cell("E1").Value = 5;
         Assert.AreEqual(XLError.CellReference, ws.Cell("J1").Value);
+    }
+
+    [Test]
+    public void Spill_range_of_an_array_formula_is_its_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("J1").FormulaA1 = "SUM(E1#)";
         ws.Range("E1:E2").FormulaArrayA1 = "A1:A2";
-        Assert.AreEqual(XLError.CellReference, ws.Cell("J1").Value);
+        ws.Cell("J2").FormulaA1 = "SUM(E2#)";
+        Assert.AreEqual(3, ws.Cell("J1").Value);
+        Assert.AreEqual(XLError.CellReference, ws.Cell("J2").Value);
+
+        // The result after a change of the array is not recorded.
+        ws.Cell("A2").Value = 5;
+        Assert.AreEqual(6, ws.Cell("J1").Value);
     }
 
     [TestCase("COUNT((Jan:Mar!A1:B2))", 0)]
