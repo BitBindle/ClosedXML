@@ -226,7 +226,8 @@ column *Sales* in the row of the formula. `PastrySales[@Sales]` is the same refe
 `FormulaA1` is `[[#This Row],[Sales]]*2`. The saved file also has the name of the table.
 
 For a column whose name starts with `@`, write an apostrophe before the character, for example `PastrySales['@Sales]`.
-`FormulaA1` then has two pairs of brackets: `PastrySales[[@Sales]]`.
+`FormulaA1` then has two pairs of brackets: `PastrySales[[@Sales]]`. The saved file has `PastrySales[@Sales]`, as Excel
+writes it. In the text of `INDIRECT`, the apostrophe is also necessary.
 
 The formula with the structured reference calculates again after a change of the
 table or of its cells.

@@ -414,9 +414,14 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (args[0].TryPickError(out var error))
                 return error;
 
-            return args[0].TryPickReference(out var reference, out _)
-                ? reference.Areas.Select(x => x.Worksheet ?? ctx.Worksheet).Distinct().Count()
-                : XLError.NoValueAvailable;
+            if (!args[0].TryPickReference(out var reference, out _))
+                return XLError.NoValueAvailable;
+
+            // A range of sheets also has the chart sheets between its first and its last sheet.
+            if (reference.IsThreeDimensional)
+                return reference.Areas.Max(x => x.Worksheet!.Position) - reference.Areas.Min(x => x.Worksheet!.Position) + 1;
+
+            return reference.Areas.Select(x => x.Worksheet ?? ctx.Worksheet).Distinct().Count();
         }
 
         private static AnyValue Type(CalcContext ctx, AnyValue value)

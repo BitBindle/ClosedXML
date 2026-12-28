@@ -419,7 +419,7 @@ namespace ClosedXML.Excel.IO
             {
                 Name = xlDefinedName.Name,
                 LocalSheetId = localSheetId,
-                Text = FormulaTransformation.ReplaceDynamicArrayOperators(xlDefinedName.RefersTo)
+                Text = FormulaTransformation.GetFileText(xlDefinedName.RefersTo)
             };
 
             if (!xlDefinedName.Visible)

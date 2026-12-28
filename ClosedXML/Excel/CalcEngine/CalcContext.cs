@@ -386,7 +386,8 @@ internal sealed class CalcContext
     }
 
     /// <summary>
-    /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>. For a normal formula, it is only the cell of the formula.
+    /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>. For a normal formula, it is only the cell of the formula. For an
+    /// array formula, it is the range of the formula, but only from its first cell.
     /// </summary>
     /// <param name="value">A reference to the cell of the formula.</param>
     internal AnyValue GetSpillRange(AnyValue value)
@@ -404,6 +405,9 @@ internal sealed class CalcContext
         // The range of a normal formula is its cell.
         if (formula is { Type: FormulaType.Normal, IsDynamic: false })
             return reference;
+
+        if (formula is { Type: FormulaType.Array, IsDynamic: false } && formula.Range.FirstPoint == point)
+            return new Reference(XLRangeAddress.FromSheetRange(sheet, formula.Range));
 
         if (formula is not { IsDynamic: true })
             return XLError.CellReference;

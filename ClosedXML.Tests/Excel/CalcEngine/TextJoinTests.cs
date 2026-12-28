@@ -102,7 +102,7 @@ public class TextJoinTests
     }
 
     [TestCase(32768, 32767)]
-    [TestCase(32769, XLError.IncompatibleValue)]
+    [TestCase(32769, XLError.Calculation)]
     [Issue("460")]
     public void Delimiters_can_fill_the_result(int textCount, object expected)
     {
@@ -161,19 +161,19 @@ public class TextJoinTests
     [TestCase("CONCAT(A8,1/0)", XLError.DivisionByZero)]
     [TestCase("CONCAT(F1,\"b\",NA())", XLError.NoValueAvailable)]
     [TestCase("CONCAT(F1,\"b\",A8)", XLError.Calculation)]
-    // Excel for Windows and the documentation of Microsoft have this error for a long text. The sources of DnaCalc have #CALC!.
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2)", XLError.IncompatibleValue)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2:A3)", XLError.IncompatibleValue)]
-    // The results are not recorded.
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.IncompatibleValue)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.IncompatibleValue)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,VSTACK(A2:A3))", XLError.IncompatibleValue)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A1:A1048576)", XLError.IncompatibleValue)]
+    // Excel shows #CALC!. The file has #VALUE! and the type of the error in a different part.
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2:A3)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,VSTACK(A2:A3))", XLError.Calculation)]
     [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2:A3,F1))", 32767)]
+    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.Calculation)]
+    // The results are not recorded.
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A1:A1048576)", XLError.Calculation)]
     [TestCase("LEN(TEXTJOIN(\"\",TRUE,F1,A2:A3))", 32767)]
     [TestCase("LEN(TEXTJOIN(\",\",TRUE,E1:F1))", 32767)]
-    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.IncompatibleValue)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.IncompatibleValue)]
     [TestCase("TEXTJOIN(\",\",TRUE,A8,1/0)", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(A5,TRUE,\"a\")", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(A5:A8,TRUE,\"a\",A8)", XLError.DivisionByZero)]
