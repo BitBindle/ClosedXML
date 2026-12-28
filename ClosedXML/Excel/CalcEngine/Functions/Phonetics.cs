@@ -97,7 +97,7 @@ internal static class Phonetics
         var katakana = ToFullWidthKatakana(ctx, text);
         return type switch
         {
-            XLPhoneticType.HalfWidthKatakana => Text.Asc(ctx, katakana),
+            XLPhoneticType.HalfWidthKatakana => Text.ToHalfWidth(ctx, katakana),
             XLPhoneticType.Hiragana => string.Create(katakana.Length, katakana, static (chars, source) =>
             {
                 for (var i = 0; i < chars.Length; ++i)
@@ -120,7 +120,7 @@ internal static class Phonetics
             if (i > start)
             {
                 // A half-width katakana and its sound mark are one full-width character.
-                result.Append(Text.Dbcs(ctx, text[start..i]).GetText());
+                result.Append(Text.ToFullWidth(ctx, text[start..i]));
                 continue;
             }
 

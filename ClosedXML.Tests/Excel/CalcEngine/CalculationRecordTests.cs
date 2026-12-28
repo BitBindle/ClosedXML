@@ -129,6 +129,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("MATCH(\"plum\",A1:A3,0)")]
         // The case of a text with the letter i.
         [TestCase("UPPER(\"i\")", Locale)]
+        // The display language decides if the function changes the text.
+        [TestCase("ASC(\"\uFF21\")", Locale)]
+        [TestCase("DBCS(\"A\")", Locale)]
         [TestCase("LOWER(\"I\")", Locale)]
         [TestCase("PROPER(\"\u0131\")", Locale)]
         [TestCase("UPPER(\"a\")&LOWER(\"B\")&PROPER(\"c\")")]
@@ -237,6 +240,19 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             Assert.AreEqual(3, ws.Cell("E3").CachedValue);
             CollectionAssert.AreEqual(new[] { Locale }, Texts(records));
+        }
+
+        [TestCase(14, true)]
+        [TestCase(15, false)]
+        public void Code_of_the_short_date_of_the_region_has_a_record(int numberFormat, bool expected)
+        {
+            using var wb = Workbook("CELL(\"format\",B1)");
+            wb.Worksheet(1).Cell("B1").Style.NumberFormat.NumberFormatId = numberFormat;
+            var records = new List<XLCalculationRecord>();
+
+            wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+
+            CollectionAssert.AreEqual(expected ? new[] { Locale } : [], Texts(records));
         }
 
         [Test]

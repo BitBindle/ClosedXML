@@ -300,7 +300,7 @@ public class FunctionsTests
     [TestCase("VARPA({1,5})", "Statistical.VarPA")]
     [TestCase("VAR.S({1,5})", "Statistical.Var")]
     [TestCase("VAR.P({1,5})", "Statistical.VarP")]
-    [TestCase("ASC(\"A\")", "Text.Asc")]
+    [TestCase("ASC(\"A\")", "Text.ToHalfWidth")]
     [TestCase("CLEAN(\"A\")", "Text.Clean")]
     [TestCase("CONCAT(\"A\",\"B\")", "Text.Concat")]
     [TestCase("CONCATENATE(\"A\",\"B\")", "Text.Concatenate")]
@@ -313,6 +313,7 @@ public class FunctionsTests
     [TestCase("T({100})", "Text.T")]
     [TestCase("TEXTJOIN(\"-\",TRUE,\"A\",\"B\")", "Text.TextJoin")]
     [TestCase("TRIM(\"ABC\")", "Text.Trim")]
+    [SetUICulture("ja-JP")] // ASC converts the text only for some display languages.
     public void Can_cancel_function_execution(string formula, string expectedStackTrace)
     {
         var cts = new CancellationTokenSource();
