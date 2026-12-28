@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine;
@@ -209,22 +210,75 @@ internal sealed class FunctionLambda : LambdaArray
 /// The functions of an argument such as <c>HSTACK(SUM,COUNT)</c>. An array of values can't contain a lambda, so only the
 /// parameter <see cref="FunctionDefinition.LambdaParameter"/> gets this value.
 /// </summary>
-internal sealed class LambdaVector : ScalarArray
+internal sealed class FunctionTable : ScalarArray
 {
-    internal LambdaVector(LambdaArray[] functions, Array? labels)
+    private readonly Array _items;
+
+    internal FunctionTable(Array items)
         : base(XLError.IncompatibleValue, 1, 1)
     {
-        Functions = functions;
-        Labels = labels;
+        _items = items;
     }
 
     /// <summary>
-    /// The functions next to each other. The array is empty if they have a different layout, e.g. in <c>VSTACK(SUM,COUNT)</c>.
+    /// Get the functions of the first row or of the first column, if all of its items are functions. The first row has priority,
+    /// if it has more than one item.
     /// </summary>
-    internal LambdaArray[] Functions { get; }
+    /// <param name="ctx">The context of the formula.</param>
+    /// <param name="functions">The functions. The array is empty if the first row and the first column also have values.</param>
+    /// <param name="labels">
+    /// The items of the second row or column, e.g. the texts of <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c>. Excel does not
+    /// read more rows or columns.
+    /// </param>
+    /// <param name="isVertical">Are the functions below each other, e.g. in <c>VSTACK(SUM,COUNT)</c>?</param>
+    internal void Read(CalcContext ctx, out LambdaArray[] functions, out ScalarValue[]? labels, out bool isVertical)
+    {
+        functions = GetFunctions(ctx, isColumn: false);
+        isVertical = false;
+        if ((functions.Length == 0 || (functions.Length == 1 && _items.Height > 1)) && GetFunctions(ctx, isColumn: true) is { Length: > 0 } column)
+        {
+            functions = column;
+            isVertical = true;
+        }
 
-    /// <summary>
-    /// The texts of the second argument of <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c>.
-    /// </summary>
-    internal Array? Labels { get; }
+        labels = null;
+        if (functions.Length == 0 || (isVertical ? _items.Width : _items.Height) == 1)
+            return;
+
+        labels = ctx.AllocateArray<ScalarValue>(functions.Length);
+        for (var i = 0; i < labels.Length; ++i)
+            labels[i] = isVertical ? _items[i, 1] : _items[1, i];
+    }
+
+    private LambdaArray[] GetFunctions(CalcContext ctx, bool isColumn)
+    {
+        var functions = new List<LambdaArray>();
+        for (var i = 0; i < (isColumn ? _items.Height : _items.Width); ++i)
+        {
+            ctx.ThrowIfCancelled();
+            var item = isColumn ? _items.GetItem(i, 0) : _items.GetItem(0, i);
+            if (!item.TryPickArray(out var array) || array is not LambdaArray function)
+                return [];
+
+            functions.Add(function);
+        }
+
+        return functions.ToArray();
+    }
+}
+
+/// <summary>
+/// A function as the item of a <see cref="FunctionTable"/>. As a value, it is <c>#CALC!</c>, as in other arrays.
+/// </summary>
+internal sealed class FunctionItem : ScalarArray
+{
+    private readonly LambdaArray _function;
+
+    internal FunctionItem(LambdaArray function)
+        : base(XLError.Calculation, 1, 1)
+    {
+        _function = function;
+    }
+
+    public override AnyValue GetItem(int y, int x) => _function;
 }

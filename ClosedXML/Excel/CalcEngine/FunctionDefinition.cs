@@ -863,7 +863,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray and not LambdaVector) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
+                var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray and not FunctionTable) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
                 if (isMultiValue && (HasResultForEachItem(i, args.Length) || HasResultForEachReference(i, args)))
                     return true;
             }
