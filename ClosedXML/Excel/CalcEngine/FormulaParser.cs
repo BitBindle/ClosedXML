@@ -12,6 +12,7 @@ namespace ClosedXML.Excel.CalcEngine
     {
         private readonly AstFactory _nodeFactoryA1;
         private readonly AstFactory _nodeFactoryR1C1;
+        private readonly AstFactory _nodeFactoryName;
         private readonly AstFactory? _uncheckedFactoryA1;
         private readonly AstFactory? _uncheckedFactoryR1C1;
 
@@ -25,6 +26,7 @@ namespace ClosedXML.Excel.CalcEngine
             var argumentCount = wrongArgumentCountAsErrorValue ? ArgumentCount.Signal : ArgumentCount.Throw;
             _nodeFactoryA1 = new AstFactory(functionRegistry, true, argumentCount);
             _nodeFactoryR1C1 = new AstFactory(functionRegistry, false, argumentCount);
+            _nodeFactoryName = new AstFactory(functionRegistry, true, argumentCount) { IsNameFormula = true };
             if (wrongArgumentCountAsErrorValue)
             {
                 _uncheckedFactoryA1 = new AstFactory(functionRegistry, true, ArgumentCount.Ignore);
@@ -40,7 +42,11 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="isValid">
         /// Did the parser already accept the formula? Then a new parse fails only if the stack of the thread has no space.
         /// </param>
-        public Formula GetAst(string formula, bool isA1, bool isValid = false)
+        /// <param name="isNameFormula">
+        /// Is it the formula of a defined name? Then the relative references belong to the cell <c>A1</c>. In the tree, they are
+        /// relative to the cell that uses the name.
+        /// </param>
+        public Formula GetAst(string formula, bool isA1, bool isValid = false, bool isNameFormula = false)
         {
             // Equality sign at the beginning of formula is only visualization in the GUI, real formulas don't have it.
             if (formula.Length > 0 && formula[0] == '=')
@@ -48,7 +54,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             try
             {
-                return new Formula(formula, Parse(formula, isA1, isA1 ? _nodeFactoryA1 : _nodeFactoryR1C1));
+                return new Formula(formula, Parse(formula, isA1, isNameFormula ? _nodeFactoryName : isA1 ? _nodeFactoryA1 : _nodeFactoryR1C1));
             }
             catch (ParsingException ex)
             {
@@ -145,6 +151,11 @@ namespace ClosedXML.Excel.CalcEngine
                 _argumentCount = argumentCount;
             }
 
+            /// <summary>
+            /// Does the factory create the nodes for the formula of a defined name?
+            /// </summary>
+            internal bool IsNameFormula { get; init; }
+
             public ScalarValue LogicalValue(string context, SymbolRange range, bool logical) => logical;
 
             public ScalarValue NumberValue(string context, SymbolRange range, double number) => LimitDigits(context.AsSpan(range.Start, range.End - range.Start), number);
@@ -191,13 +202,19 @@ namespace ClosedXML.Excel.CalcEngine
 
             public ValueNode Reference(string context, SymbolRange range, ReferenceArea area)
             {
-                return new ReferenceNode(null, area, _isA1);
+                return CreateReference(null, area);
+            }
+
+            private ReferenceNode CreateReference(PrefixNode? prefix, ReferenceArea area)
+            {
+                var isRelative = IsNameFormula && area.HasRelativePosition();
+                return new ReferenceNode(prefix, isRelative ? area.ToR1C1(new Point(1, 1)) : area, _isA1 && !isRelative);
             }
 
             public ValueNode SheetReference(string context, SymbolRange range, ReadOnlySpan<char> sheet, ReferenceArea area)
             {
                 var prefixNode = new PrefixNode(null, sheet.ToString(), null, null);
-                return new ReferenceNode(prefixNode, area, _isA1);
+                return CreateReference(prefixNode, area);
             }
 
             public ValueNode BangReference(string context, SymbolRange range, ReferenceArea reference)
@@ -209,7 +226,7 @@ namespace ClosedXML.Excel.CalcEngine
                 ReferenceArea area)
             {
                 var prefixNode = new PrefixNode(null, null, firstSheet.ToString(), lastSheet.ToString());
-                return new ReferenceNode(prefixNode, area, _isA1);
+                return CreateReference(prefixNode, area);
             }
 
             public ValueNode ExternalSheetReference(string context, SymbolRange range, int workbookIndex, ReadOnlySpan<char> sheet,
@@ -217,7 +234,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var fileNode = new FileNode(workbookIndex);
                 var prefixNode = new PrefixNode(fileNode, sheet.ToString(), null, null);
-                return new ReferenceNode(prefixNode, area, _isA1);
+                return CreateReference(prefixNode, area);
             }
 
             public ValueNode ExternalReference3D(string context, SymbolRange range, int workbookIndex, ReadOnlySpan<char> firstSheet,
@@ -225,7 +242,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var fileNode = new FileNode(workbookIndex);
                 var prefixNode = new PrefixNode(fileNode, null, firstSheet.ToString(), lastSheet.ToString());
-                return new ReferenceNode(prefixNode, area, _isA1);
+                return CreateReference(prefixNode, area);
             }
 
             public ValueNode Function(string context, SymbolRange range, ReadOnlySpan<char> name,

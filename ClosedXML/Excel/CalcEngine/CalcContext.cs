@@ -166,6 +166,11 @@ internal sealed class CalcContext
     internal Point FormulaPoint => new(FormulaAddress.RowNumber, FormulaAddress.ColumnNumber);
 
     /// <summary>
+    /// The cell that a relative reference in the formula of a defined name belongs to. A formula without a cell uses <c>A1</c>.
+    /// </summary>
+    internal Point ReferenceAnchor => _formulaAddress is null ? new Point(1, 1) : FormulaPoint;
+
+    /// <summary>
     /// Are the serial dates of the calculation in the 1904 date system? If not, they are in the 1900 date system.
     /// </summary>
     internal bool Use1904DateSystem { get; }

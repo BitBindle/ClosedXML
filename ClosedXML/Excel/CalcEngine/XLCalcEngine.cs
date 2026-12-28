@@ -1313,7 +1313,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (_nameNodes.Count >= maxNodes)
                 _nameNodes.Clear();
 
-            node = ParseNameFormula(nameFormula);
+            node = ParseNameFormula(nameFormula, isValid: true);
             _nameNodes.Add(nameFormula, node);
             return node;
         }
@@ -1321,10 +1321,13 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Parse the formula of a defined name. The formula can still have a wrong number of arguments.
         /// </summary>
-        internal ValueNode ParseNameFormula(string nameFormula)
+        /// <param name="nameFormula">The formula of the name.</param>
+        /// <param name="isValid">
+        /// Did the parser accept the formula when the name got it? This is not the case for a name of a different workbook.
+        /// </param>
+        internal ValueNode ParseNameFormula(string nameFormula, bool isValid)
         {
-            // The parser accepted the formula when the name got it.
-            return _parser.GetAst(nameFormula, isA1: true, isValid: true).AstRoot;
+            return _parser.GetAst(nameFormula, isA1: true, isValid, isNameFormula: true).AstRoot;
         }
 
         /// <param name="nameFormula">The formula of the name.</param>
@@ -1335,7 +1338,7 @@ namespace ClosedXML.Excel.CalcEngine
             FormulaParser.EnsureSufficientStack();
 
             // A name can refer to itself, e.g. through INDIRECT. The evaluation of a name formula in a scope
-            // always gives same result, so a repeated formula is a cycle that would overflow the stack.
+            // always gives the same result for a cell, so a repeated formula is a cycle that would overflow the stack.
             if (!_evaluatedNames.Add((nameScope, nameFormula)))
                 throw new InvalidOperationException($"Name formula '{nameFormula}' is part of a cycle.");
 
