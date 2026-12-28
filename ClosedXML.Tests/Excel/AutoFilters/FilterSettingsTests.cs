@@ -1016,7 +1016,8 @@ public class FilterSettingsTests
 
     #region Filters of Excel 2010
 
-    // [MS-XLSX] 2.2.4.10 and 2.2.4.12 give the position of the alternate content.
+    // [MS-XLSX] 2.2.4.10 and 2.2.4.12 give the position of the alternate content. The first case is the text that Excel 16 saves.
+    [TestCase("""<mc:AlternateContent><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="2" /></mc:Choice><mc:Fallback><customFilters><customFilter val="" /><customFilter operator="notEqual" val=" " /></customFilters></mc:Fallback></mc:AlternateContent>""")]
     [TestCase("""<mc:AlternateContent><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="1" /></mc:Choice></mc:AlternateContent>""")]
     [TestCase("""<mc:AlternateContent><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="1" /></mc:Choice><mc:Fallback><customFilters><customFilter val="1" /></customFilters></mc:Fallback></mc:AlternateContent>""")]
     [TestCase("""<mc:AlternateContent><mc:Choice Requires="x14"><filters><x14:filter val="1" /></filters></mc:Choice><mc:Fallback><customFilters><customFilter val="1" /></customFilters></mc:Fallback></mc:AlternateContent>""")]

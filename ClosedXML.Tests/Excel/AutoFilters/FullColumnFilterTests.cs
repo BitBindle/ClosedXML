@@ -13,6 +13,25 @@ namespace ClosedXML.Tests.Excel.AutoFilters
     [Issue("304")]
     public class FullColumnFilterTests
     {
+        /// <summary>
+        /// Excel 16 for Windows has the range A4:B1048575 after the delete. A condition then hides all blank rows below the data.
+        /// </summary>
+        [Test]
+        [Issue("310")]
+        public void Range_to_the_last_row_has_its_own_end_after_a_delete_of_a_row()
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A5").InsertData(new object[] { "Head", 1, 2, 3 });
+            var filter = ws.Range("A5:B1048576").SetAutoFilter();
+
+            ws.Row(4).Delete();
+            filter.Column(1).AddFilter(1);
+
+            Assert.AreEqual("A4:B1048575", filter.Range.RangeAddress.ToString());
+            Assert.AreEqual((false, true, true, true, false), (ws.Row(5).IsHidden, ws.Row(6).IsHidden, ws.Row(8).IsHidden, ws.Row(1048575).IsHidden, ws.Row(1048576).IsHidden));
+        }
+
         [Test]
         public void Condition_hides_only_used_rows([Values] bool isTable)
         {

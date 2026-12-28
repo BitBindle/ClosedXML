@@ -1380,6 +1380,9 @@ namespace ClosedXML.Excel
             if (!RangeAddress.IsValid) return;
 
             ThrowIfDeleteSplitsArrayFormula(shiftDeleteCells);
+            var shownRows = shiftDeleteCells == XLShiftDeletedCells.ShiftCellsLeft
+                ? Worksheet.GetFilteredRowsShownByDelete(Area.FromRangeAddress(RangeAddress))
+                : [];
             Worksheet.SparklineGroups.Remove(this);
 
             ReadTableColumns(new XLCellShift(Worksheet, SheetRange, IsInsert: false, IsRowShift: shiftDeleteCells == XLShiftDeletedCells.ShiftCellsUp));
@@ -1412,6 +1415,8 @@ namespace ClosedXML.Excel
                 Worksheet.NotifyRangeShiftedColumns(AsRange(), -range.Width);
                 if (areColumnsMoved)
                     Worksheet.Internals.ColumnsCollection.DeleteColumns(range.LeftColumn, range.Width);
+
+                Worksheet.ShowFilteredRows(shownRows);
             }
         }
 

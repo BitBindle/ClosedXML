@@ -135,7 +135,7 @@ namespace ClosedXML.Excel
             var rowsToHide = new List<Int32>();
             for (var row = area.TopRow + 1; row <= lastRow; ++row)
             {
-                if (!MatchesConditions(area, row))
+                if (!MatchesConditions(_columns, area, row))
                     rowsToHide.Add(row);
             }
 
@@ -155,9 +155,9 @@ namespace ClosedXML.Excel
 
         private XLWorksheet Sheet => (XLWorksheet)RequiredRange.Worksheet;
 
-        private bool MatchesConditions(Area area, int row)
+        private bool MatchesConditions(IEnumerable<KeyValuePair<Int32, XLFilterColumn>> columns, Area area, int row)
         {
-            foreach (var (columnIndex, column) in _columns)
+            foreach (var (columnIndex, column) in columns)
             {
                 if (!column.Check(Sheet.Cell(row, area.LeftColumn + columnIndex - 1)))
                     return false;
@@ -386,6 +386,43 @@ namespace ClosedXML.Excel
 
                 return column <= lastDeletedColumn ? null : column - (lastDeletedColumn - firstDeletedColumn + 1);
             });
+        }
+
+        /// <summary>
+        /// Get the hidden rows that a delete of columns shows. The delete of a column with a condition shows the rows that match
+        /// the conditions of the other columns. Call the method before the delete, because it reads the cells at their old places.
+        /// </summary>
+        /// <param name="deletedArea">The deleted area. The delete shifts cells to the left.</param>
+        /// <returns>
+        /// The result is empty if no condition stays. The sheet shows the rows of such a filter. The result is also empty if a
+        /// condition that stays is only stored, for example a color filter. ClosedXML can't know which rows such a condition hides.
+        /// </returns>
+        internal IReadOnlyList<XLRow> GetRowsShownByDelete(Area deletedArea)
+        {
+            // A condition can enable the filter before the filter has a range.
+            if (!HasCondition || !IsEnabled || Range is not { RangeAddress.IsValid: true } range)
+                return [];
+
+            var area = Area.FromRangeAddress(range.RangeAddress);
+            var conditions = _columns.Where(static column => column.Value.FilterType != XLFilterType.None).ToList();
+            var otherColumns = conditions.Where(column => !IsDeleted(column.Key)).ToList();
+            if (!HasAllRows(area, deletedArea) || otherColumns.Count == 0 || otherColumns.Count == conditions.Count)
+                return [];
+
+            if (otherColumns.Exists(static column => !column.Value.HasFilters))
+                return [];
+
+            // The delete is not a reapply, so the columns keep their saved values.
+            var refreshedColumns = otherColumns.ConvertAll(static column => KeyValuePair.Create(column.Key, column.Value.GetRefreshed()));
+            return GetHiddenRows(area.TopRow + 1, area.BottomRow)
+                .Where(row => MatchesConditions(refreshedColumns, area, row.RowNumber()))
+                .ToList();
+
+            bool IsDeleted(int columnIndex)
+            {
+                var column = area.LeftColumn + columnIndex - 1;
+                return column >= deletedArea.LeftColumn && column <= deletedArea.RightColumn;
+            }
         }
 
         /// <summary>

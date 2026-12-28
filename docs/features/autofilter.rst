@@ -75,8 +75,8 @@ formula in any column.
 * ``IXLAutoFilter.Sort()`` does not move the blank rows below the last used row.
 
 If the range ends at a different row, e.g. ``A1:A100``, all its rows are data rows, also the blank rows at the end.
-A delete of a row changes ``A3:C1048576`` to ``A3:C1048575``, so the blank rows then are data rows. A full column
-keeps its range.
+As in Excel, a delete of a row changes ``A3:C1048576`` to ``A3:C1048575``. The blank rows then are data rows, and a
+condition hides them. A full column keeps its range.
 The same rules apply to the autofilter of a table.
 
 Removing autofilter
@@ -147,8 +147,13 @@ sort the cells, or if a different range does not have all sorted cells that the 
 A loaded file can contain an extension list in the autofilter. A save writes it back, until you change a condition
 or remove the autofilter. ClosedXML does not change references in it.
 
-If you delete the last column with a condition, the rows of the filter become visible. If a different column still has a
-condition, the rows that the deleted condition hid stay hidden. To show them, call ``IXLAutoFilter.Reapply``.
+If you delete a column with a condition, the rows that match the conditions of the other columns become visible. If no
+column has a condition after the delete, all rows of the filter become visible. The delete does not calculate formulas.
+If cells or formulas changed after the last filter, call ``IXLAutoFilter.Reapply``.
+
+The rows stay hidden if a different column has a condition that ClosedXML does not apply. Examples are a color, an icon
+or a month. They also stay hidden in a table without a header row. A row also stays hidden if the filter of a different
+table has a condition and the same row.
 
 Filtering
 =========
