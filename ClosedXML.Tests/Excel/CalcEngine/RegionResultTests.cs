@@ -162,16 +162,19 @@ public class RegionResultTests
     }
 
     // The repository DnaCalc/DnaCalc has the recorded results of Excel for the regions. The result for en-CH is from a check workbook.
-    [TestCase("en-US", "D4")]
-    [TestCase("en-GB", "D4")]
-    [TestCase("en-IN", "D4")]
-    [TestCase("en-ZA", "D4")]
-    [TestCase("ja-JP", "D4")]
+    [TestCase("en-ZA", "G")]
     [TestCase("en-CH", "D1")]
     [TestCase("de-CH", "D1")]
     [TestCase("de-DE", "D1")]
     [TestCase("fr-FR", "D1")]
     [TestCase("tr-TR", "D1")]
+    // The documentation of CELL has this result for the format of the United States.
+    [TestCase("en-US", "D4")]
+    // These results are not recorded. They have the rule of the recorded results.
+    [TestCase("en-GB", "D1")]
+    [TestCase("en-IN", "D1")]
+    [TestCase("ja-JP", "G")]
+    [TestCase("bg-BG", "D1")]
     [Issue("453")]
     public void Cell_function_has_the_code_of_the_short_date_of_the_region(string culture, string expected)
     {
@@ -185,6 +188,17 @@ public class RegionResultTests
             ws.Cell("A2").Style.NumberFormat.Format = "m/d/yyyy";
             ws.Cell("A3").Style.NumberFormat.Format = "dd/mm/yyyy";
             Assert.AreEqual(expected, ws.Evaluate("CELL(\"format\",A1)"));
+
+            // The symbol of .NET for the yen depends on the data of the system. This result is not recorded.
+            if (culture == "ja-JP")
+            {
+                ws.Cell("A5").Style.NumberFormat.Format = "\"\u00A5\"#,##0";
+                Assert.AreEqual("C0", ws.Evaluate("CELL(\"format\",A5)"));
+            }
+
+            // Only the result of the number format 22 for en-ZA is recorded.
+            ws.Cell("A4").Style.NumberFormat.NumberFormatId = 22;
+            Assert.AreEqual(expected, ws.Evaluate("CELL(\"format\",A4)"));
 
             // Excel for Windows with the region en-CH has these results. A format of the user does not depend on the region.
             Assert.AreEqual("D4", ws.Evaluate("CELL(\"format\",A2)"));
@@ -299,13 +313,13 @@ public class RegionResultTests
     [TestCase("ja-JP", "DATEVALUE(\"2026/1/1 23:59:59.9999\")", 46024)]
     [TestCase("ko-KR", "IFERROR(VALUE(\"1:30:00.0004\"),-1)", -1)]
     [TestCase("fr-FR", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
-    // These results are not recorded.
+    // These results are recorded only for a Swiss computer with English names. The next test has them.
     [TestCase("de-CH", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
     [TestCase("de-CH", "VALUE(\"2026/1/2 1:30.5\")", 46024.0625)]
     [TestCase("de-CH", "IFERROR(VALUE(\"1:30:00.5 2026/1/2\"),-1)", -1)]
     [TestCase("de-CH", "VALUE(\"1:30:00 2026/1/2\")", 46024.0625)]
     [TestCase("sk-SK", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
-    [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30:00.\"),-1)", -1)]
+    [TestCase("ko-KR", "VALUE(\"2026/1/2 1:30:00.\")", 46024.0625)]
     [Issue("453")]
     public void Point_after_a_time_beside_a_date_is_not_a_decimal_separator(string culture, string formula, double expected)
     {
@@ -327,6 +341,7 @@ public class RegionResultTests
     [TestCase("IFERROR(VALUE(\"22:30:15.5\"),-1)", -1)]
     [TestCase("IFERROR(VALUE(\"22:30:15,5\"),-1)", -1)]
     [TestCase("VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("VALUE(\"2026/1/2 1:30:00.\")", 46024.0625)]
     [TestCase("IFERROR(VALUE(\"1:30:00.5 2026/1/2\"),-1)", -1)]
     [TestCase("VALUE(\"2026/1/2 1:30.5\")", 46024.0625)]
     [Issue("453")]

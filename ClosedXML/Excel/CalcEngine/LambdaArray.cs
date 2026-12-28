@@ -196,7 +196,7 @@ internal sealed class FunctionLambda : LambdaArray
         caller.LambdaDepth++;
         try
         {
-            return caller.IsArrayCalculation ? _function.CallAsArray(caller, args) : _function.CallFunction(caller, args);
+            return caller.IsArrayCalculation ? _function.CallAsArray(caller, args, isFunctionValue: true) : _function.CallFunction(caller, args, isFunctionValue: true);
         }
         finally
         {

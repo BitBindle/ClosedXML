@@ -50,22 +50,24 @@ public class CellAndInfoFunctionTests
     [TestCase("\\(0\\)", "F0()")]
     [TestCase("0_);(0)", "F0")]
     [TestCase("0;[Blue](0)", "F0-")]
-    [TestCase("\"US$\" 0.00", "C2")]
+    [TestCase("\"US$\" 0.00", "F2")]
+    [TestCase("\"$\" 0.00", "C2")]
     [TestCase("\\$0", "C0")]
-    [TestCase("[$€-407]0.00", "C2")]
-    [TestCase("[$EUR] 0", "C0")]
+    [TestCase("[$€-407]0.00", "F2")]
+    [TestCase("[$EUR] 0", "F0")]
+    [TestCase("[$$-409]0", "F0")]
     [TestCase("0.00 \"kg\"", "F2")]
     [TestCase("0.0,,", "F1")]
     [TestCase("0,000", ",0")]
     [TestCase("[>100]0.0;0", "F1")]
-    [TestCase("[$-409]d-mmm-yy", "D1")]
-    [TestCase("[h]:mm", "D9")]
+    [TestCase("[$-409]d-mmm-yy", "G")]
+    [TestCase("[h]:mm", "G")]
     [TestCase("mm:ss", "G")]
     [TestCase("yyyy", "G")]
     [TestCase("yyyy-mm-dd", "G")]
     [TestCase("mmm yyyy", "D3")]
     [TestCase("h AM/PM", "G")]
-    [TestCase("dddd, mmmm dd, yyyy", "D2")]
+    [TestCase("dddd, mmmm dd, yyyy", "G")]
     [TestCase("\"text\"", "G")]
     [TestCase("\"unclosed", "G")]
     [TestCase("[unclosed", "G")]
@@ -77,6 +79,65 @@ public class CellAndInfoFunctionTests
         var ws = wb.AddWorksheet();
         ws.Cell("A1").Style.NumberFormat.Format = format;
         Assert.AreEqual((XLCellValue)expected, ws.Evaluate("CELL(\"format\",A1)"));
+    }
+
+    // Excel for Windows with the region English (South Africa) has these results. They are in the capture dcuar_cell of the repository
+    // DnaCalc/DnaCalc. The currency symbol of the region is R.
+    [TestCase("$#,##0_);($#,##0)", ",0")]
+    [TestCase("$#,##0.00_);[Red]($#,##0.00)", ",2-")]
+    [TestCase("\"$\"#,##0", ",0")]
+    [TestCase("0.00$", "F2")]
+    [TestCase("[$R-1C09]#,##0.00", ",2")]
+    [TestCase("[$$-409]0.00", "F2")]
+    [TestCase("#,##0.00 [$EUR]", ",2")]
+    [TestCase("\"R\"0", "C0")]
+    [TestCase("0.00 \"R\"", "C2")]
+    [TestCase("\"R\"#,##0", "C0")]
+    [TestCase("\"R\"0%", "C0")]
+    [TestCase("\"R\"0.0E+0", "C1")]
+    [TestCase("\"R \"", "G")]
+    [TestCase("R #,##0.00", ",2")]
+    [TestCase("R 0", "F0")]
+    [TestCase("R0%", "P0")]
+    [TestCase("R", "G")]
+    [TestCase("\"x\"0", "F0")]
+    [TestCase("0.00\\%", "F2")]
+    [TestCase("0.0000000000000000000000000000000", "F15")]
+    [TestCase("[$-409]mmmm d, yyyy", "D2")]
+    [TestCase("[$-1C09]mmmm d, yyyy", "D2")]
+    [TestCase("[$-409]mmm-yy", "D1")]
+    [TestCase("[$-409]d/m", "G")]
+    [TestCase("[$-409]d-mmm-yy", "G")]
+    [TestCase("[$-409]h:mm", "G")]
+    [TestCase("[$-409]h:mm:ss AM/PM", "G")]
+    [TestCase("[$-F400]h:mm:ss AM/PM", "G")]
+    [TestCase("[$-F800]dddd, mmmm dd, yyyy", "G")]
+    [TestCase("[$-409]0.00", "F2")]
+    [TestCase("ddd d mmm", "G")]
+    [TestCase("dddd d mmmm yyyy", "G")]
+    [TestCase("[h]:mm:ss", "G")]
+    [TestCase("[mm]:ss", "G")]
+    [TestCase("[$-409]m/d", "D3")] // This result is not recorded
+    [SetCulture("en-ZA")]
+    public void Format_has_code_in_South_Africa(string format, string expected)
+    {
+        Format_has_code(format, expected);
+    }
+
+    // Excel for Windows with the region English (Switzerland) has these results.
+    [TestCase("\"CHF\" #,##0.00", "C2")]
+    [TestCase("[$CHF] #,##0.00", ",2")]
+    [TestCase("_-[$CHF-807]* #,##0.00_-", ",2")]
+    [TestCase("[$CHF-807] #,##0;[Red][$CHF-807] -#,##0", ",0-")]
+    [TestCase("$#,##0.00", ",2")]
+    [TestCase("£#,##0", ",0")]
+    [TestCase("[$€-2] #,##0.00", ",2")]
+    [TestCase("#,##0.00 [$€-407]", ",2")]
+    [TestCase("#,##0 \"Fr.\"", ",0")]
+    [SetCulture("en-CH")]
+    public void Format_has_code_in_Switzerland(string format, string expected)
+    {
+        Format_has_code(format, expected);
     }
 
     [TestCase("CELL(\"address\",B2:C3)", "$B$2")]

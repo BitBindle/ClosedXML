@@ -1,3 +1,5 @@
+using System;
+
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
@@ -36,11 +38,18 @@ internal static class ReferenceItemRules
 
         ce.ReadReferenceItems(ReferenceItems.Text,
             "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "SUMPRODUCT");
-        ce.ReadReferenceItems(ReferenceItems.NumberError,
+        ReadOnlySpan<string> samples =
+        [
             "CHISQ.TEST", "CHITEST", "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "F.TEST", "FORECAST", "FORECAST.LINEAR", "FTEST",
-            "INTERCEPT", "PEARSON", "PROB", "RSQ", "SLOPE", "STEYX", "SUMX2MY2", "SUMX2PY2", "SUMXMY2");
-        ce.ReadReferenceItems("T.TEST", ReferenceItems.NumberError, first: 0, last: 1);
-        ce.ReadReferenceItems("TTEST", ReferenceItems.NumberError, first: 0, last: 1);
+            "INTERCEPT", "PEARSON", "PROB", "RSQ", "SLOPE", "STEYX", "SUMX2MY2", "SUMX2PY2", "SUMXMY2",
+        ];
+        ce.ReadReferenceItems(ReferenceItems.NumberError, samples);
+        ce.ReadAllReferences(samples);
+
+        // The type of the test decides how these functions read the second sample.
+        ce.ReadReferenceItems("T.TEST", ReferenceItems.NumberError, first: 0, last: 0);
+        ce.ReadReferenceItems("TTEST", ReferenceItems.NumberError, first: 0, last: 0);
+        ce.ReadAllReferences("T.TEST", "TTEST", "UNIQUE");
         ce.IgnoreLastReferenceItems(
             "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "FORECAST", "FORECAST.LINEAR", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX");
         ce.ReadReferenceItems(ReferenceItems.NotAvailableError, "AND", "OR", "XOR");

@@ -8,7 +8,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// The description of a number format by the function <c>CELL</c>, for example <c>C2-</c>.
 /// </summary>
 /// <remarks>
-/// The rules are from [MS-OI29500] 2.1.896, and from the table of formats in the documentation of <c>CELL</c>.
+/// The rules are from [MS-OI29500] 2.1.896, from the table of formats in the documentation of <c>CELL</c>, and from results of Excel for
+/// Windows. The results are in the capture <c>dcuar_cell</c> of the repository DnaCalc/DnaCalc.
 /// </remarks>
 internal sealed class CellFormatCode
 {
@@ -18,18 +19,15 @@ internal sealed class CellFormatCode
     private const char Scientific = 'E';
     private const char Text = '@';
     private const char General = 'G';
+    private const int MaxDecimalPlaces = 15;
 
-    private CellFormatCode(string code, bool hasNegativeColor, bool hasParentheses)
+    private readonly Section _first;
+
+    private CellFormatCode(Section first, bool hasNegativeColor)
     {
-        Code = code;
+        _first = first;
         HasNegativeColor = hasNegativeColor;
-        HasParentheses = hasParentheses;
     }
-
-    /// <summary>
-    /// The result of <c>CELL("format")</c>.
-    /// </summary>
-    internal string Code { get; }
 
     /// <summary>
     /// Does the section for negative numbers have a color?
@@ -39,26 +37,36 @@ internal sealed class CellFormatCode
     /// <summary>
     /// Does the first section, the one for positive numbers, have an open parenthesis?
     /// </summary>
-    internal bool HasParentheses { get; }
+    internal bool HasParentheses => _first.HasParenthesis;
 
-    internal static CellFormatCode Parse(string format)
+    /// <param name="format">The number format of the cell.</param>
+    /// <param name="currencySymbol">The currency symbol of the region. Excel has the code of a currency only for this symbol.</param>
+    internal static CellFormatCode Parse(string format, string currencySymbol)
     {
         // The section for negative numbers can only be the second one, so the other sections have no effect.
         var position = 0;
-        var first = Section.Read(format, ref position);
-        var hasNegativeColor = position < format.Length && Section.Read(format, ref position).HasColor;
-        var code = first.GetCode() + (first.HasParenthesis ? "()" : string.Empty) + (hasNegativeColor ? "-" : string.Empty);
-        return new CellFormatCode(code, hasNegativeColor, first.HasParenthesis);
+        var first = Section.Read(format, currencySymbol, ref position);
+        var hasNegativeColor = position < format.Length && Section.Read(format, currencySymbol, ref position).HasColor;
+        return new CellFormatCode(first, hasNegativeColor);
     }
 
-    private sealed class Section
+    /// <summary>
+    /// Get the result of <c>CELL("format")</c>. Only this result can depend on the culture.
+    /// </summary>
+    internal string GetCode() => _first.GetCode() + (HasParentheses ? "()" : string.Empty) + (HasNegativeColor ? "-" : string.Empty);
+
+    private sealed class Section(string currencySymbol)
     {
         /// <summary>
         /// The symbols that show a part of the value. A run of the same letter is one symbol.
         /// </summary>
         private readonly StringBuilder _symbols = new();
 
+        private bool _hasLiteral;
         private bool _hasCurrency;
+        private bool _hasLocale;
+        private bool _hasWeekday;
+        private bool _hasElapsedTime;
         private bool _hasPercent;
         private bool _hasExponent;
         private bool _hasThousands;
@@ -78,9 +86,9 @@ internal sealed class CellFormatCode
         /// <summary>
         /// Read one section of a format. The new position is after the semicolon that ends the section.
         /// </summary>
-        internal static Section Read(string format, ref int position)
+        internal static Section Read(string format, string currencySymbol, ref int position)
         {
-            var section = new Section();
+            var section = new Section(currencySymbol);
             while (position < format.Length)
             {
                 var start = position++;
@@ -91,7 +99,7 @@ internal sealed class CellFormatCode
                         return section;
                     case '"':
                         position = GetEnd(format, position, '"');
-                        section._hasCurrency |= format.AsSpan(start, position - start).Contains('$');
+                        section.AddCurrency(format.AsSpan(start, position - start).Trim('"'));
                         break;
                     case '[':
                         position = GetEnd(format, position, ']');
@@ -99,7 +107,7 @@ internal sealed class CellFormatCode
                         break;
                     case '\\':
                         // A file has a parenthesis or a currency symbol of the user often as an escaped character.
-                        section.AddLiteral(position < format.Length ? format[position++] : c);
+                        section.AddLiteral(format.AsSpan(position < format.Length ? position++ : start, 1));
                         break;
                     case '_' or '*':
                         position = Math.Min(position + 1, format.Length);
@@ -118,25 +126,33 @@ internal sealed class CellFormatCode
             var symbols = GetSymbolsWithMinutes();
             if (symbols.Length > 0 && symbols[0] is 'D' or 'M' or 'Y' or 'H' or Minute or 'S')
             {
+                if (_hasWeekday || _hasElapsedTime)
+                    return "G";
+
                 // The order is important, because a shorter text is the start of a longer one.
-                foreach (var (start, code) in new[]
+                foreach (var (start, code, codeWithLocale) in new[]
                          {
-                             ("DMY", "D1"), ("DM", "D2"), ("MY", "D3"), ("MDY", "D4"), ("MD", "D5"),
-                             ("HNSA", "D6"), ("HNA", "D7"), ("HNS", "D8"), ("HN", "D9"),
+                             ("DMY", "D1", "G"), ("DM", "D2", "G"), ("MY", "D3", "D1"), ("MDY", "D4", "D2"), ("MD", "D5", "D3"),
+                             ("HNSA", "D6", "G"), ("HNA", "D7", "G"), ("HNS", "D8", "G"), ("HN", "D9", "G"),
                          })
                 {
                     if (symbols.StartsWith(start, StringComparison.Ordinal))
-                        return code;
+                        return _hasLocale ? codeWithLocale : code;
                 }
 
-                return _hasCurrency ? $"C{_decimalPlaces}" : "G";
+                return "G";
             }
 
             if (symbols.Contains(Text))
                 return "G";
 
-            if (_hasCurrency)
-                return $"C{_decimalPlaces}";
+            if (_hasLiteral && symbols.Contains(Digit))
+            {
+                // The currency symbol of the region decides the code.
+                CalculationRecorder.Current?.Locale();
+                if (_hasCurrency)
+                    return $"C{_decimalPlaces}";
+            }
 
             if (_hasPercent)
                 return $"P{_decimalPlaces}";
@@ -180,14 +196,17 @@ internal sealed class CellFormatCode
         {
             if (content.Length > 0 && content[0] == '$')
             {
-                // The currency is before the hyphen. A format of a date can have only a locale, for example [$-409].
-                _hasCurrency |= content.Length > 1 && content[1] != '-';
+                // A currency symbol in brackets has no effect, for example [$CHF-807]. The locale after the hyphen changes the code of a date.
+                _hasLocale |= content.Contains('-');
             }
             else if (content.Trim("hH").IsEmpty || content.Trim("mM").IsEmpty || content.Trim("sS").IsEmpty)
             {
                 // Hours, minutes or seconds that can be more than a day, for example [h]:mm
                 if (content.Length > 0)
+                {
+                    _hasElapsedTime = true;
                     AddRun(content[0] is 'm' or 'M' ? Minute : char.ToUpperInvariant(content[0]));
+                }
             }
             else
             {
@@ -196,10 +215,21 @@ internal sealed class CellFormatCode
             }
         }
 
-        private void AddLiteral(char c)
+        private void AddLiteral(ReadOnlySpan<char> character)
         {
-            _hasCurrency |= c == '$';
-            HasParenthesis |= c == '(';
+            AddCurrency(character);
+            HasParenthesis |= character[0] == '(';
+        }
+
+        /// <summary>
+        /// Excel has the code of a currency if one text in quotes, or one character, is the complete symbol.
+        /// </summary>
+        private void AddCurrency(ReadOnlySpan<char> literal)
+        {
+            _hasLiteral |= literal.ContainsAnyExcept(" ()+-:");
+
+            // The symbol of .NET for ja-JP can be the wide yen, but the symbol of Windows is the normal one.
+            _hasCurrency |= currencySymbol.Length > 0 && (literal.SequenceEqual(currencySymbol) || (currencySymbol == "\uFFE5" && literal.SequenceEqual("\u00A5")));
         }
 
         /// <summary>
@@ -222,7 +252,7 @@ internal sealed class CellFormatCode
             {
                 case '0' or '#' or '?':
                     // The digits of the exponent are not decimal places.
-                    if (_hasDecimalPoint && !_hasExponent)
+                    if (_hasDecimalPoint && !_hasExponent && _decimalPlaces < MaxDecimalPlaces)
                         _decimalPlaces++;
 
                     AddRun(Digit);
@@ -250,11 +280,19 @@ internal sealed class CellFormatCode
                 case Text:
                     AddRun(Text);
                     break;
-                case 'D' or 'd' or 'M' or 'm' or 'Y' or 'y' or 'H' or 'h' or 'S' or 's' or 'G' or 'g' or 'R' or 'r':
+                case 'D' or 'd':
+                    // Three or more letters are the name of the day.
+                    _hasWeekday |= text.Length > 2 && text[1] is 'D' or 'd' && text[2] is 'D' or 'd';
+                    AddRun('D');
+                    break;
+                case 'M' or 'm' or 'Y' or 'y' or 'H' or 'h' or 'S' or 's' or 'G' or 'g' or 'R' or 'r':
                     AddRun(char.ToUpperInvariant(text[0]));
                     break;
+                case var letter when char.IsLetter(letter):
+                    // A letter is a text only in quotes or after a backslash.
+                    break;
                 default:
-                    AddLiteral(text[0]);
+                    AddLiteral(text[..1]);
                     break;
             }
 

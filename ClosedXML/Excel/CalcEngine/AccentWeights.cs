@@ -9,15 +9,17 @@ namespace ClosedXML.Excel.CalcEngine;
 /// The order of the accents in Excel. The first letter with a different accent decides, e.g. <c>coté</c> is before <c>côte</c>.
 /// </summary>
 /// <remarks>
-/// <para>A check workbook with Excel for Windows has the order of these accents:</para>
+/// <para>Check workbooks with Excel for Windows have the order of these accents:</para>
 /// <list type="number">
 ///   <item>acute, grave, dot above, circumflex, diaeresis</item>
 ///   <item>caron, breve, macron, tilde, ring</item>
-///   <item>ogonek, double acute, line of <c>ø</c></item>
+///   <item>ogonek, cedilla, double acute, line of <c>ø</c></item>
+///   <item>hook above, double grave, inverted breve, horn</item>
+///   <item>line of <c>đ</c>, dot below, comma below</item>
 /// </list>
 /// <para>
-/// The cedilla is after the caron, and the comma below is after the cedilla. Their order with the accents after the caron is not
-/// recorded. The order of all other accents, e.g. of the line of <c>ł</c>, is also not recorded. They have the same weight here, so the
+/// A letter with two accents has the sum of their weights. The sums give the recorded order of the letters of Vietnamese, e.g.
+/// <c>ổ ớ ờ ỡ ộ ở ợ</c>. The order of <c>ø</c> with the hook above and the order of <c>ł</c> are not recorded. All other accents have the same weight, so the
 /// language decides. This weight is after all recorded accents.
 /// </para>
 /// </remarks>
@@ -179,8 +181,14 @@ internal static class AccentWeights
         '\u0328' => 27,
         '\u0327' => 28,
         '\u030B' => 29,
-        '\u0326' => 30,
         '\u0338' => 33,
+        '\u0309' => 35,
+        '\u030F' => 36,
+        '\u0311' => 37,
+        '\u031B' => 42,
+        '\u0335' => 48,
+        '\u0323' => 52,
+        '\u0326' => 54,
         '\u0344' => 14 + 19,
 
         // The languages ignore U+034F.

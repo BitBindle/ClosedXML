@@ -26,6 +26,14 @@ public class ReferencesArrayTests
     [TestCase("ROWS(OFFSET(A1,{0;1;2},0))", "1")]
     [TestCase("ISREF(OFFSET(A1,{0;1},0))", "TRUE")]
     [TestCase("SUMPRODUCT(ROW(OFFSET(A1,{0;1},0)))", "1")]
+    [TestCase("T.TEST({1;2;4},OFFSET(A1,{0;1;2},0),2,1)", "#DIV/0!")] // Recorded with different cells, as the next formulas
+    [TestCase("T.TEST(OFFSET(A1,{0;1;2},0),{1;2;4},2,1)", "#NUM!")]
+    [TestCase("T.TEST({1;2;4},OFFSET(A1,{0;1;2},0),2,2)", "#NUM!")]
+    [TestCase("F.TEST({1;2;4},OFFSET(A1,{0;1;2},0))", "#NUM!")]
+    [TestCase("CORREL({1;2;4},OFFSET(A1,{0;1;2},0))", "#DIV/0!")]
+    [TestCase("ROWS(UNIQUE(OFFSET(Data!A1,{0;0},0)))", "2")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"Data!A1\";\"Data!A1\"})))", "2")]
+    [TestCase("ROUND(T.TEST({1;2;4},{1;3;4},OFFSET(A2,{0;1},0),1),6)", "0.42265")] // Not recorded. The third argument has one value.
     public void Normal_formula_has_the_result_of_excel(string formula, string expected)
     {
         using var wb = CreateWorkbook();
@@ -113,6 +121,9 @@ public class ReferencesArrayTests
     [TestCase("CORREL(OFFSET(A1,{0;1;2},0,2),OFFSET(A1,{0;1;2},0,2))", "#NUM!")]
     [TestCase("CORREL(OFFSET(A1,{0;1;2},0),{1;2;4})", "#NUM!")]
     [TestCase("CORREL({1;2;4},OFFSET(A1,{0;1;2},0))", "#DIV/0!")]
+    [TestCase("T.TEST({1;2;4},OFFSET(A1,{0;1;2},0),2,1)", "#DIV/0!")]
+    [TestCase("T.TEST({1;2;4},OFFSET(A1,{0;1;2},0),2,2)", "#NUM!")]
+    [TestCase("T.TEST(OFFSET(A1,{0;1;2},0),{1;2;4},2,1)", "#NUM!")]
     [TestCase("FORECAST(2,{1;#N/A;4},OFFSET(A1,{0;1;2},0))", "#N/A")]
     [TestCase("FORECAST(2,OFFSET(A1,{0;1;2},0),{1;#N/A;4})", "#NUM!")]
     [TestCase("AND(OFFSET(A1,{0;1;2},0,2))", "#N/A")]
@@ -196,7 +207,7 @@ public class ReferencesArrayTests
     [TestCase("UNIQUE(OFFSET(A1,{0;0},{0,1}),TRUE)", "#VALUE!;#VALUE!")]
     [TestCase("ROWS(UNIQUE(OFFSET(Other!A1,{0;0},0)))", "2")]
     [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"Data!A1\"})))", "2")]
-    [TestCase("ROWS(UNIQUE(INDIRECT({\"Data!A1\";\"Data!A1\"})))", "2")] // Not recorded
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"Data!A1\";\"Data!A1\"})))", "2")]
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2))", "#CALC!")]
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1},0),5)", "#CALC!")]
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2),\"x\")", "#VALUE!")]
