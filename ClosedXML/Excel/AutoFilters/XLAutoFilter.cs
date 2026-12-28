@@ -397,10 +397,11 @@ namespace ClosedXML.Excel
         /// <param name="deletedArea">The deleted area. The delete shifts cells to the left.</param>
         internal IReadOnlyList<XLRow> GetRowsShownByDelete(Area deletedArea)
         {
-            if (!HasCondition || !IsEnabled || !RequiredRange.RangeAddress.IsValid)
+            // A condition can enable the filter before the filter has a range.
+            if (!HasCondition || !IsEnabled || Range is not { RangeAddress.IsValid: true } range)
                 return [];
 
-            var area = Area.FromRangeAddress(RequiredRange.RangeAddress);
+            var area = Area.FromRangeAddress(range.RangeAddress);
             var conditions = _columns.Where(static column => column.Value.FilterType != XLFilterType.None).ToList();
             var otherColumns = conditions.Where(column => !IsDeleted(column.Key)).ToList();
             if (!HasAllRows(area, deletedArea) || otherColumns.Count == 0 || otherColumns.Count == conditions.Count)

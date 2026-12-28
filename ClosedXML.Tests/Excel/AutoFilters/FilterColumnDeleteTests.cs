@@ -155,6 +155,17 @@ public class FilterColumnDeleteTests
     }
 
     [Test]
+    public void Delete_accepts_a_condition_of_a_filter_without_a_range()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.AutoFilter.Column(1).AddFilter(1, reapply: false);
+
+        Assert.DoesNotThrow(() => ws.Column("H").Delete());
+        Assert.DoesNotThrow(() => ws.Column("A").Delete());
+    }
+
+    [Test]
     public void Rows_of_a_table_without_a_header_row_stay_hidden()
     {
         using var wb = new XLWorkbook();
