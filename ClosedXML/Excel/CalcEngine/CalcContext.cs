@@ -643,18 +643,53 @@ internal sealed class CalcContext
     }
 
     /// <summary>
-    /// Is the last value of <see cref="GetAllValues(AnyValue)"/> blank? The method reads only this value.
+    /// Get the values that are not blank, with their positions in <see cref="GetAllValues(AnyValue)"/>. The method does not read the
+    /// blank cells of a range, or the rows and columns after the last value of an array.
     /// </summary>
-    internal bool IsLastValueBlank(AnyValue value)
+    internal IEnumerable<(long Position, ScalarValue Value)> GetNonBlankItems(AnyValue value)
     {
         if (value.TryPickScalar(out var scalar, out var collection))
-            return scalar.IsBlank;
+        {
+            if (!scalar.IsBlank)
+                yield return (0, scalar);
+
+            yield break;
+        }
 
         if (collection.TryPickT0(out var array, out var reference))
-            return array[array.Height - 1, array.Width - 1].IsBlank;
+        {
+            // The calculation of a cell can increase the used size.
+            for (var row = 0; row < array.UsedHeight; ++row)
+            {
+                // The caller can check the token only for a value.
+                ThrowIfCancelled();
+                for (var column = 0; column < array.UsedWidth; ++column)
+                {
+                    var item = array[row, column];
+                    if (!item.IsBlank)
+                        yield return ((long)row * array.Width + column, item);
+                }
+            }
 
-        var area = reference.Areas[^1];
-        return GetCellValue(area.Worksheet, area.LastAddress.RowNumber, area.LastAddress.ColumnNumber).IsBlank;
+            yield break;
+        }
+
+        var start = 0L;
+        foreach (var address in reference.Areas)
+        {
+            var sheet = address.Worksheet ?? Worksheet;
+            var area = Area.FromRangeAddress(address);
+            var cells = GetUsedCells(sheet, area);
+            while (cells.MoveNext())
+            {
+                var point = cells.Current;
+                var cellValue = GetCellValue(sheet, point.Row, point.Column);
+                if (!cellValue.IsBlank)
+                    yield return (start + (long)(point.Row - area.TopRow) * area.Width + point.Column - area.LeftColumn, cellValue);
+            }
+
+            start += (long)area.Height * area.Width;
+        }
     }
 
     internal IEnumerable<ScalarValue> GetAllCellValues(Reference reference)
