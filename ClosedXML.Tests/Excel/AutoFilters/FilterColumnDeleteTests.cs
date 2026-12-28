@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using NUnit.Framework;
 
@@ -97,6 +99,73 @@ public class FilterColumnDeleteTests
 
         // The row 3 has no number 2 in the other table, and this table also has the row 4.
         Assert.AreEqual("3,4,6", GetHiddenRows(ws));
+    }
+
+    [Test]
+    public void Row_is_shown_if_the_delete_also_removes_the_condition_of_the_table_next_to_it()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, isTable: true);
+        ws.Cell("E2").InsertData(new[] { new object[] { "Other", "Text" }, [1, "a"], [1, "b"], [2, "c"], [2, "d"] });
+        var otherTable = ws.Range("E2:F6").CreateTable("OtherTable");
+        otherTable.AutoFilter.Column(1).AddFilter(1);
+
+        // The second filter shows the row 4, because a filter does not know why a row is hidden.
+        ws.Row(4).Hide();
+        Assert.AreEqual("4,5,6", GetHiddenRows(ws));
+
+        ws.Range("C1:E10").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        // The first table keeps its condition for the number 1. The row 6 has this number.
+        Assert.IsFalse(otherTable.AutoFilter.Column(1).FilterType != XLFilterType.None);
+        Assert.AreEqual("4", GetHiddenRows(ws));
+    }
+
+    [TestCase("""<x:colorFilter dxfId="0" />""", false)]
+    [TestCase("""<x:iconFilter iconSet="3Arrows" iconId="1" />""", false)]
+    [TestCase("""<x:dynamicFilter type="thisMonth" />""", false)]
+    [TestCase("""<x:iconFilter iconSet="3Arrows" iconId="1" />""", true)]
+    public void Rows_stay_hidden_if_a_condition_that_stays_is_only_stored(string condition, bool isTable)
+    {
+        using var file = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb, isTable);
+            ws.Range("H1:H2").AddConditionalFormat().WhenIsBlank().Fill.SetBackgroundColor(XLColor.Red);
+            wb.SaveAs(file);
+        }
+
+        // The second column gets a condition that ClosedXML can't apply.
+        PackageEditor.Edit(file, isTable ? "xl/tables/table1.xml" : "xl/worksheets/sheet1.xml", xml =>
+        {
+            var changed = Regex.Replace(xml, "(<x:filterColumn colId=\"1\"[^>]*>).*?(</x:filterColumn>)", "$1" + condition + "$2", RegexOptions.Singleline);
+            Assert.AreNotEqual(xml, changed);
+            return changed;
+        });
+
+        using var loaded = new XLWorkbook(file);
+        var sheet = loaded.Worksheet(1);
+        Assert.AreEqual("4,6", GetHiddenRows(sheet));
+
+        sheet.Range("B1:B10").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        Assert.AreEqual("4,6", GetHiddenRows(sheet));
+        var filter = isTable ? sheet.Tables.Single().AutoFilter : sheet.AutoFilter;
+        Assert.AreNotEqual(XLFilterType.None, filter.Column(1).FilterType);
+    }
+
+    [Test]
+    public void Rows_of_a_table_without_a_header_row_stay_hidden()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb, isTable: true);
+        ws.Tables.Single().ShowHeaderRow = false;
+        Assert.AreEqual("4,6", GetHiddenRows(ws));
+
+        ws.Range("B3:B6").Delete(XLShiftDeletedCells.ShiftCellsLeft);
+
+        // No result of Excel is recorded for such a table.
+        Assert.AreEqual("4,6", GetHiddenRows(ws));
     }
 
     private static string GetHiddenRows(IXLWorksheet ws) =>

@@ -1415,11 +1415,7 @@ namespace ClosedXML.Excel
                 if (areColumnsMoved)
                     Worksheet.Internals.ColumnsCollection.DeleteColumns(range.LeftColumn, range.Width);
 
-                foreach (var row in shownRows)
-                    row.Unhide();
-
-                if (shownRows.Count > 0)
-                    Worksheet.Workbook.CalcEngine.OnFilterChanged();
+                Worksheet.ShowFilteredRows(shownRows);
             }
         }
 

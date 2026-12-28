@@ -391,7 +391,8 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the hidden rows that a delete of columns shows. The delete of a column with a condition shows the rows that match
         /// the conditions of the other columns. Call the method before the delete, because it reads the cells at their old places.
-        /// The result is empty if no condition stays. The sheet shows the rows of such a filter.
+        /// The result is empty if no condition stays. The sheet shows the rows of such a filter. The result is also empty if a
+        /// condition that stays is only stored, for example a color filter. ClosedXML can't know which rows such a condition hides.
         /// </summary>
         /// <param name="deletedArea">The deleted area. The delete shifts cells to the left.</param>
         internal IReadOnlyList<XLRow> GetRowsShownByDelete(Area deletedArea)
@@ -403,6 +404,9 @@ namespace ClosedXML.Excel
             var conditions = _columns.Where(static column => column.Value.FilterType != XLFilterType.None).ToList();
             var otherColumns = conditions.Where(column => !IsDeleted(column.Key)).ToList();
             if (!HasAllRows(area, deletedArea) || otherColumns.Count == 0 || otherColumns.Count == conditions.Count)
+                return [];
+
+            if (otherColumns.Exists(static column => !column.Value.HasFilters))
                 return [];
 
             foreach (var (_, column) in otherColumns)
