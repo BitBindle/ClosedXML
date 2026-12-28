@@ -39,6 +39,43 @@ public class TableNewRowFormulaTests
         Assert.AreEqual(ws.Cell("A5").GetDouble() * 2, ws.Cell("C5").Value);
     }
 
+    // The expected cells are a recorded result of Excel 16 for Windows. The new rows came from typed text, from the Tab key and
+    // from a paste below the table.
+    [Test]
+    public void New_rows_have_the_cells_that_Excel_gives([Values(1, 2)] int count, [Values] bool hasTotalsRow)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A5").InsertData(new[]
+        {
+            new object[] { "Name", "Constant", "Formula", "Mixed" },
+            ["one", 1],
+            ["two", 1],
+            ["three", 1]
+        });
+        var table = ws.Range("A5:D8").CreateTable("T");
+        foreach (var cell in ws.Range("C6:C8").Cells())
+            cell.FormulaA1 = "T[[#This Row],[Name]]&\"!\"";
+
+        ws.Cell("D6").FormulaA1 = "ROW()";
+        ws.Cell("D7").Value = "text";
+        ws.Cell("D8").FormulaA1 = "ROW()";
+        table.ShowTotalsRow = hasTotalsRow;
+
+        table.AppendData(new[] { "new 1", "new 2" }.Take(count));
+
+        Assert.AreEqual(8 + count, table.DataRange!.LastRow().RowNumber());
+        foreach (var row in ws.Rows(9, 8 + count))
+        {
+            var name = $"new {row.RowNumber() - 8}";
+            Assert.AreEqual(name, row.Cell(1).Value);
+            Assert.IsTrue(row.Cell(2).IsEmpty(XLCellsUsedOptions.Contents));
+            Assert.AreEqual("T[[#This Row],[Name]]&\"!\"", row.Cell(3).FormulaA1);
+            Assert.AreEqual(name + "!", row.Cell(3).Value);
+            Assert.IsTrue(row.Cell(4).IsEmpty(XLCellsUsedOptions.Contents));
+        }
+    }
+
     [Test]
     public void New_row_gets_the_values_and_the_formulas_of_the_last_row_if_the_parameter_is_true(
         [Values("generic", "untyped", "transposed", "data table")] string source, [Values] bool append)
