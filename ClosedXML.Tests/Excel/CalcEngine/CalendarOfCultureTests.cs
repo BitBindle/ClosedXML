@@ -57,6 +57,25 @@ public class CalendarOfCultureTests
         });
     }
 
+    [TestCase("th-TH")]
+    [TestCase("fa-IR")]
+    [TestCase("ar-SA")]
+    [Issue("469")]
+    public void Date_after_an_elapsed_time_has_the_month_of_the_gregorian_calendar(string culture)
+    {
+        RunWithCulture(culture, () =>
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 45366;
+            ws.Cell("A1").Style.NumberFormat.Format = "d mmmm";
+            ws.Cell("A2").Value = 45366;
+            ws.Cell("A2").Style.NumberFormat.Format = "[h] d mmmm";
+
+            Assert.AreEqual("1088784 " + ws.Cell("A1").GetFormattedString(), ws.Cell("A2").GetFormattedString());
+        });
+    }
+
     // The filter converts the date to a text and reads the text again.
     [TestCase("th-TH")]
     [TestCase("fa-IR")]

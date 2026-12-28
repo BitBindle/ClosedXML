@@ -15,7 +15,7 @@ namespace ClosedXML.Extensions
                 return format;
 
             // The conversion can make a copy of the culture, and only a date needs it.
-            if (nf.IsDateTimeFormat || o is DateTime)
+            if (nf.IsDateTimeFormat || nf.IsTimeSpanFormat || o is DateTime)
                 culture = culture.WithGregorianCalendar();
 
             return nf.Format(o, culture, use1904DateSystem, LanguageNames.GetResolver(format));
