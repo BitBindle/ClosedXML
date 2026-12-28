@@ -86,8 +86,7 @@ namespace ClosedXML.Excel
             var converter = new TextConverter();
             var formulaR1C1 = converter.ToR1C1(_text, _origin);
 
-            // A file has the same mark for an array formula and a dynamic array formula. The cells have the type.
-            var isLegacyArray = _isArray && sheet.Cell(_field.FirstDataPoint.Row, _field.FirstDataPoint.Column).HasArrayFormula;
+            var isLegacyArray = _isArray && HasLegacyArrays(sheet, firstRow);
             for (var row = firstRow; row <= lastRow; ++row)
             {
                 var cell = sheet.Cell(row, _origin.Column);
@@ -102,6 +101,23 @@ namespace ClosedXML.Excel
                 else
                     cell.WriteFormulaA1(text);
             }
+        }
+
+        /// <summary>
+        /// Do the cells above a row have array formulas and not dynamic array formulas? A file has the same mark for the two types,
+        /// so the first formula of the column has the answer. A column without a formula gets array formulas, because each of them
+        /// always fits in its cell. A table blocks the spill of a dynamic array formula.
+        /// </summary>
+        private bool HasLegacyArrays(XLWorksheet sheet, int endRow)
+        {
+            for (var row = _field.FirstDataPoint.Row; row < endRow; ++row)
+            {
+                var cell = sheet.Cell(row, _origin.Column);
+                if (cell.HasFormula)
+                    return !cell.HasDynamicFormula;
+            }
+
+            return true;
         }
 
         /// <summary>

@@ -95,7 +95,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 try
                 {
-                    node = Workbook.CalcEngine.ParseNameFormula(formula);
+                    node = Workbook.CalcEngine.ParseNameFormula(formula, isValid: true);
                 }
                 catch (ExpressionParseException ex) when (!ex.IsTooDeep)
                 {

@@ -502,7 +502,8 @@ namespace ClosedXML.Excel
         /// Evaluate an formula and return a result.
         /// </summary>
         /// <param name="expression">Formula to evaluate.</param>
-        /// <param name="formulaAddress">A cell address that is used to provide context for formula calculation (mostly implicit intersection).</param>
+        /// <param name="formulaAddress">A cell address that is used to provide context for formula calculation (mostly implicit intersection).
+        /// A relative reference in the formula of a defined name moves with this cell. Without it, the reference does not move.</param>
         /// <exception cref="MissingContextException">If <paramref name="formulaAddress"/> was needed for some part of calculation.</exception>
         XLCellValue Evaluate(String expression, string? formulaAddress = null);
 
@@ -514,7 +515,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="expression">Formula to evaluate.</param>
         /// <param name="formulaAddress">A cell address that is used to provide context for formula calculation. An
-        /// operand inside the formula gets implicit intersection with this cell, as in a cell formula.</param>
+        /// operand inside the formula gets implicit intersection with this cell, as in a cell formula. A relative
+        /// reference in the formula of a defined name moves with this cell. Without it, the reference does not move.</param>
         /// <returns>The result of the formula. A reference without a sheet is on this worksheet.</returns>
         /// <exception cref="MissingContextException">If <paramref name="formulaAddress"/> was needed for some part of calculation.</exception>
         /// <seealso cref="Evaluate"/>

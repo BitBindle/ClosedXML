@@ -321,7 +321,8 @@ namespace ClosedXML.Tests.Excel
                 wb.DefinedNames.First().RefersTo);
             Assert.AreEqual("Sheet1!$C$3,Sheet1!$C$4:$D$4,Sheet2!$D$3:$D$4,Sheet1!$7:$8,Sheet1!$G:$H",
                 sheet1.DefinedNames.First().RefersTo);
-            Assert.AreEqual("Sheet1!B2,Sheet2!A1", sheet2.DefinedNames.First().RefersTo);
+            // A reference without $ is a distance to the cell that uses the name, so it does not move.
+            Assert.AreEqual("Sheet1!A1,Sheet2!A1", sheet2.DefinedNames.First().RefersTo);
 
             wb.DefinedNames.ForEach(dn => Assert.AreEqual(XLNamedRangeScope.Workbook, dn.Scope));
             sheet1.DefinedNames.ForEach(dn => Assert.AreEqual(XLNamedRangeScope.Worksheet, dn.Scope));

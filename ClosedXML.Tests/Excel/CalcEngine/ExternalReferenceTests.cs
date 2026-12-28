@@ -22,7 +22,7 @@ public class ExternalReferenceTests
           <externalBook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1">
             <xxl21:alternateUrls><xxl21:absoluteUrl r:id="rId2"/></xxl21:alternateUrls>
             <sheetNames><sheetName val="Sheet1"/><sheetName val="My Sheet"/><sheetName val="Unread"/></sheetNames>
-            <definedNames><definedName name="Rate" refersTo="='My Sheet'!$A$1"/><definedName name="Rate" refersTo="=Sheet1!$A$2" sheetId="0"/><definedName name="Lost" refersTo="=#REF!"/><definedName name="Total" refersTo="=SUM(Sheet1!$A$1:$A$3)"/><definedName name="Hidden"/><definedName name="Unreadable" refersTo="=Sheet1!("/><definedName name="Union" refersTo="=Sheet1!$A$1,Sheet1!$A$3"/></definedNames>
+            <definedNames><definedName name="Rate" refersTo="='My Sheet'!$A$1"/><definedName name="Rate" refersTo="=Sheet1!$A$2" sheetId="0"/><definedName name="Lost" refersTo="=#REF!"/><definedName name="Moved" refersTo="=Sheet1!XFD2"/><definedName name="Total" refersTo="=SUM(Sheet1!$A$1:$A$3)"/><definedName name="Hidden"/><definedName name="Unreadable" refersTo="=Sheet1!("/><definedName name="Union" refersTo="=Sheet1!$A$1,Sheet1!$A$3"/></definedNames>
             <sheetDataSet>
               <sheetData sheetId="0">
                 <row r="1"><cell r="A1"><v>1</v></cell><cell r="B1" t="str"><v>x</v></cell><cell r="D1"><v>10</v></cell></row>
@@ -136,6 +136,9 @@ public class ExternalReferenceTests
     [TestCase("[1]Sheet1!Rate", "2")]
     [TestCase("'[1]My Sheet'!Rate", "10")]
     [TestCase("[1]!Lost", "#REF!")]
+    // The relative references of a name move with the formula cell C1. No result of Excel is recorded for a different workbook.
+    [TestCase("[1]!Moved", "TRUE")]
+    [TestCase("ExtMoved", "TRUE")]
     [TestCase("INDIRECT(\"[1]!Rate\")", "#REF!")]
     [TestCase("INDIRECT(\"ExtCell\")", "2")]
     [TestCase("SUM('[1]Sheet1:My Sheet'!A1:A2)", "13")]
@@ -314,6 +317,7 @@ public class ExternalReferenceTests
         // A save reads the file again.
         var wb = new XLWorkbook(CreateFile(links), options);
         wb.DefinedNames.Add("ExtCell", "[1]Sheet1!$A$2");
+        wb.DefinedNames.Add("ExtMoved", "[1]Sheet1!XFD2");
         wb.DefinedNames.Add("ExtRange", "[1]Sheet1!$A$1:$A$3");
         wb.DefinedNames.Add("ExtSum", "SUM([1]Sheet1!$A$1:$A$3)");
         return wb;
