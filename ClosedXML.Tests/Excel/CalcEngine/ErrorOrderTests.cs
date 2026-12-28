@@ -33,7 +33,7 @@ public class ErrorOrderTests
     [TestCase("SORTBY(B1,D1:D3,1)", "#N/A")]
     [TestCase("WRAPROWS(B1,2,0)", "#N/A")]
     [TestCase("WRAPCOLS(B1,2,0)", "#N/A")]
-    [TestCase("GROUPBY(B1,1,SUM)", "#N/A")]
+    [TestCase("GROUPBY(B1,1,SUM)", "#VALUE!")]
     [TestCase("ARRAYTOTEXT(\"hi\",B1)", "#N/A")]
     [TestCase("PROB(B1,D1:D3,2,4)", "#N/A")]
     [TestCase("SORT(H1,H2)", "#DIV/0!")]
