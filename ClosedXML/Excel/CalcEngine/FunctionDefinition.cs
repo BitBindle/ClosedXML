@@ -69,6 +69,17 @@ namespace ClosedXML.Excel.CalcEngine
         public ReferenceItems ReferenceItems { get; set; }
 
         /// <summary>
+        /// How the parameters that accept a range read the arrays of an array.
+        /// </summary>
+        public NestedArrayItems NestedArrayItems { get; set; }
+
+        /// <summary>
+        /// Does the function use only the first value of a <see cref="GroupResultArray"/> in all arguments of a normal formula? Other
+        /// functions use all values in an argument of e.g. <c>SUMPRODUCT</c>.
+        /// </summary>
+        public bool UsesFirstValueOfGroup { get; set; }
+
+        /// <summary>
         /// The index of the first parameter with the rule of <see cref="ReferenceItems"/>. The parameters before it read each
         /// reference as <c>#VALUE!</c>, e.g. the first reference of <c>AGGREGATE</c>.
         /// </summary>
@@ -78,6 +89,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// The index of the last parameter with the rule of <see cref="ReferenceItems"/>, e.g. <c>0</c> for <c>FREQUENCY</c>.
         /// </summary>
         public int LastReferenceItems { get; set; } = int.MaxValue;
+
+        /// <summary>
+        /// Does the last argument ignore the references and the arrays of an array, as it ignores a text? The other arguments have the
+        /// rule of <see cref="ReferenceItems"/>, e.g. the first argument of <c>COVAR</c>.
+        /// </summary>
+        public bool IgnoresLastReferenceItems { get; set; }
 
         /// <summary>
         /// Is the last argument of an even number of arguments one of the <see cref="ResultParameters"/>? It is the default
@@ -183,6 +200,8 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
+            ReadFirstValuesOfGroupResults(args);
+
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
@@ -218,10 +237,46 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
+            ReadFirstValuesOfGroups(args, ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup));
+
+            ReadFirstValuesOfGroupResults(args);
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args);
             return Call(ctx, args, callItems: true);
+        }
+
+        /// <summary>
+        /// Replace the results for the array of a group with the first result, e.g. for <c>IFERROR</c>.
+        /// </summary>
+        private void ReadFirstValuesOfGroupResults(Span<AnyValue> args)
+        {
+            if (!UsesFirstValueOfGroup)
+                return;
+
+            foreach (ref var arg in args)
+                arg = GroupItemResults.ToFirstValue(arg);
+        }
+
+        /// <summary>
+        /// Replace each array of a group with its first value, if the parameter has one value.
+        /// </summary>
+        /// <param name="args">The arguments.</param>
+        /// <param name="usesFirstValue">Does the formula use only the first value of each array of a group?</param>
+        private void ReadFirstValuesOfGroups(Span<AnyValue> args, bool usesFirstValue)
+        {
+            // These functions have a result for each value of the array of a group, also in a normal formula.
+            if (RefusesRanges)
+                return;
+
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (!IsItemParameter(i, args.Length) || !args[i].TryPickArray(out var array))
+                    continue;
+
+                if (array is GroupResultArray group && (usesFirstValue || group.ShowsFirstValue))
+                    args[i] = GroupResultArray.ToFirstValue(args[i]);
+            }
         }
 
         /// <summary>
@@ -234,6 +289,13 @@ namespace ClosedXML.Excel.CalcEngine
                 ref var arg = ref args[i];
                 if (!arg.TryPickArray(out var array) || !array.HasReferences)
                     continue;
+
+                if (NestedArray.ContainsArray(array, ctx))
+                {
+                    arg = ReadNestedArrays(ctx, args, i, array);
+                    if (!arg.TryPickArray(out array))
+                        continue;
+                }
 
                 var items = GetReferenceItems(i, args.Length);
                 if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
@@ -251,6 +313,79 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Replace the arrays that are items of an argument with the values that the function reads.
+        /// </summary>
+        private AnyValue ReadNestedArrays(CalcContext ctx, Span<AnyValue> args, int paramIndex, Array array)
+        {
+            // The function calculates a result for each item.
+            var items = GetReferenceItems(paramIndex, args.Length);
+            if (HasResultForEachItem(paramIndex, args.Length) || items is ReferenceItems.Each or ReferenceItems.EachInArrayFormula)
+                return NestedArray.ReadFirstValues(array, ctx);
+
+            if (NestedArrayItems == NestedArrayItems.AllValues)
+            {
+                try
+                {
+                    return NestedArray.ReadAllValues(array, ctx);
+                }
+                catch (ArrayTooLargeException)
+                {
+                    return XLError.NumberInvalid;
+                }
+            }
+
+            // FREQUENCY uses only the bins before the first array.
+            if (NestedArrayItems == NestedArrayItems.NotAvailableError)
+                return paramIndex <= LastReferenceItems ? GetOtherError(ctx, args) ?? XLError.NoValueAvailable : NestedArray.ReadValuesBeforeArray(array, ctx);
+
+            return items switch
+            {
+                ReferenceItems.Text => NestedArray.Replace(array, string.Empty, ctx),
+                ReferenceItems.NumberError => NestedArray.Replace(array, XLError.NumberInvalid, ctx),
+                ReferenceItems.NotAvailableError => NestedArray.Replace(array, XLError.NoValueAvailable, ctx),
+                _ => array,
+            };
+        }
+
+        /// <summary>
+        /// Get the first error of the arguments that is not the value of an array or of a reference in an array. A text argument that
+        /// is not a number is also an error.
+        /// </summary>
+        private static XLError? GetOtherError(CalcContext ctx, Span<AnyValue> args)
+        {
+            foreach (var arg in args)
+            {
+                if (arg.TryPickScalar(out var scalar, out _))
+                {
+                    if (!scalar.ToNumber(ctx).TryPickT0(out _, out var error))
+                        return error;
+                }
+                else if (arg.TryPickArray(out var array) && array.HasReferences)
+                {
+                    for (var row = 0; row < array.Height; ++row)
+                    {
+                        ctx.ThrowIfCancelled();
+                        for (var column = 0; column < array.Width; ++column)
+                        {
+                            if (array.GetItem(row, column).TryPickError(out var error))
+                                return error;
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var value in ctx.GetNonBlankValues(arg))
+                    {
+                        if (value.TryPickError(out var error))
+                            return error;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Does the function calculate a result for each reference of the argument?
         /// </summary>
         private bool HasResultForEachReference(int paramIndex, Span<AnyValue> args)
@@ -262,6 +397,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private ReferenceItems GetReferenceItems(int paramIndex, int argCount)
         {
+            if (IgnoresLastReferenceItems && paramIndex == argCount - 1)
+                return ReferenceItems.Text;
+
             if (paramIndex < FirstReferenceItems || paramIndex > LastReferenceItems)
                 return ReferenceItems.ValueError;
 
@@ -297,6 +435,9 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 return Invoke(ctx, args);
             }
+
+            var isGroupResult = HasGroupResult(args);
+            ctx.HasArrayOperation |= !HasOnlyArraysOfGroups(args);
 
             if (HasSingleResults && HasManyItems(args))
                 RejectLargeResults(ctx, args);
@@ -370,7 +511,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return new ReferencesArray(references);
             }
 
-            return Array.CreateRows(totalRows, totalColumns, GetDistinctHeight(), (result, row) =>
+            var results = Array.CreateRows(totalRows, totalColumns, GetDistinctHeight(), (result, row) =>
             {
                 for (var column = 0; column < totalColumns; ++column)
                 {
@@ -391,6 +532,7 @@ namespace ClosedXML.Excel.CalcEngine
                         result[row, column] = 0;
                 }
             }, ctx);
+            return isGroupResult && ctx.HasGroupItemResults ? new GroupItemResults(results) : results;
 
             AnyValue InvokeForItem(int row, int column)
             {
@@ -463,11 +605,47 @@ namespace ClosedXML.Excel.CalcEngine
                 : result;
         }
 
+        private static bool IsArrayOfGroup(AnyValue value) => value.TryPickArray(out var array) && array is GroupResultArray;
+
+        /// <summary>
+        /// Is the result a <see cref="GroupItemResults"/>, if all arrays of the arguments are arrays of a group?
+        /// </summary>
+        private bool HasGroupResult(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (IsItemParameter(i, args.Length) && args[i].TryPickArray(out var array) && (array is GroupItemResults || (RefusesRanges && array is GroupResultArray)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Are all arguments with more than one value, for a parameter of one value, arrays of a group?
+        /// </summary>
+        private bool HasOnlyArraysOfGroups(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (!IsItemParameter(i, args.Length) || args[i].IsLambda || args[i].TryPickScalar(out _, out _))
+                    continue;
+
+                var isOneValue = args[i].TryPickArray(out var array)
+                    ? array == BlankArgument || array is GroupResultArray or GroupItemResults
+                    : args[i].TryPickReference(out var reference, out _) && reference.IsSingleCell();
+                if (!isOneValue)
+                    return false;
+            }
+
+            return true;
+        }
+
         private void IntersectArguments(CalcContext ctx, Span<AnyValue> args)
         {
             for (var i = 0; i < args.Length; ++i)
             {
-                if (IsParameterSingleValue(i, args.Length))
+                if (IsParameterSingleValue(i, args.Length) && !(RefusesRanges && IsArrayOfGroup(args[i])))
                     args[i] = args[i].ImplicitIntersection(ctx);
             }
         }

@@ -153,6 +153,33 @@ internal sealed class CalcContext
     public bool IsArrayFormula { get; init; }
 
     /// <summary>
+    /// Is the calculation in a <c>LET</c> that is in an argument of a function such as <c>SUMPRODUCT</c>? There, an array of a group has
+    /// the rule of a normal formula.
+    /// </summary>
+    internal bool IsLetInArgument { get; set; }
+
+    /// <summary>
+    /// Did an operator, or a function with one result for each item, get more than one value?
+    /// </summary>
+    internal bool HasArrayOperation { get; set; }
+
+    /// <summary>
+    /// Does implicit intersection change a <see cref="GroupResultArray"/> to its first value? The body of a <c>LAMBDA</c> uses the
+    /// complete array, also in a normal formula.
+    /// </summary>
+    internal bool IntersectsArrayOfGroup => !IsArrayFormula && LambdaDepth == 0;
+
+    /// <summary>
+    /// Do some functions of a <see cref="GroupResultArray"/> have <see cref="GroupItemResults"/>?
+    /// </summary>
+    internal bool HasGroupItemResults => !HasArrayOperation && LambdaDepth == 0;
+
+    /// <summary>
+    /// Do the operators and the functions with one result for each item use only the first value of a <see cref="GroupResultArray"/>?
+    /// </summary>
+    internal bool UsesFirstValueOfGroup => IntersectsArrayOfGroup && (!IsArrayCalculation || IsLetInArgument);
+
+    /// <summary>
     /// Sheet that is being recalculated. If set, formula can read dirty
     /// values from other sheets, but not from this sheet.
     /// </summary>

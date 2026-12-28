@@ -62,8 +62,9 @@ internal static class GroupedArrays
             return XLError.NumberInvalid;
 
         var calculator = new Calculator(ctx, values, source, rowAxis, new Axis(ctx, null, source, totalDepth: 1), columns.Items, relativeTo: 0);
-        rowAxis.Sort(ctx, sortOrder, isTable, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
+        rowAxis.Sort(ctx, sortOrder, isTable, sortsHiddenTotals: true, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
 
+        AnyValue[,]? items = null;
         var result = ctx.AllocateArray<ScalarValue>(headerRows + rowAxis.LineCount, (int)width);
         var row = 0;
         if (columns.HasLabels)
@@ -76,12 +77,12 @@ internal static class GroupedArrays
         {
             rowAxis.FillLabels(line, (i, label) => result[row, i] = label);
             for (var i = 0; i < columns.Items.Length; ++i)
-                result[row, rowKeys.Width + i] = calculator.Calculate(line, default, i);
+                Write(ctx, result, ref items, row, rowKeys.Width + i, calculator.Calculate(line, default, i));
 
             row++;
         }
 
-        return new ConstArray(result);
+        return CreateResult(result, items);
     }
 
     private static AnyValue PivotBy(CalcContext ctx, Span<AnyValue> args)
@@ -112,9 +113,15 @@ internal static class GroupedArrays
             return XLError.NumberInvalid;
 
         var calculator = new Calculator(ctx, values, source, rowAxis, columnAxis, columns.Items, (int)relativeTo);
-        rowAxis.Sort(ctx, rowSortOrder, isTable: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
-        columnAxis.Sort(ctx, columnSortOrder, isTable: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: false));
 
+        // Excel sorts the rows by a total only if the result has the column with this total.
+        if (columnTotalDepth == 0)
+            rowSortOrder.RemoveAll(x => Math.Abs(x) > rowKeys.Width);
+
+        rowAxis.Sort(ctx, rowSortOrder, isTable: false, sortsHiddenTotals: true, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
+        columnAxis.Sort(ctx, columnSortOrder, isTable: false, sortsHiddenTotals: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: false));
+
+        AnyValue[,]? items = null;
         var result = ctx.AllocateArray<ScalarValue>((int)height, (int)width);
         var row = 0;
         if (source.ShowsHeaders)
@@ -149,16 +156,54 @@ internal static class GroupedArrays
                 var isBlank = columnLine.Level < columnKeys.Width && values.Width > 1 && columns.HasOneFunction;
                 for (var i = 0; i < columns.Items.Length; ++i)
                 {
-                    result[row, column++] = isBlank
-                        ? string.Empty
-                        : calculator.Calculate(line, columnLine, i);
+                    if (isBlank)
+                        result[row, column] = string.Empty;
+                    else
+                        Write(ctx, result, ref items, row, column, calculator.Calculate(line, columnLine, i));
+
+                    column++;
                 }
             }
 
             row++;
         }
 
-        return new ConstArray(result);
+        return CreateResult(result, items);
+    }
+
+    /// <summary>
+    /// Write the result of the function for one group. The array of the items exists only if a result has more than one value.
+    /// </summary>
+    private static void Write(CalcContext ctx, ScalarValue[,] values, ref AnyValue[,]? items, int row, int column, AnyValue result)
+    {
+        values[row, column] = GetValue(result);
+        if (result.IsScalarType)
+            return;
+
+        items ??= ctx.AllocateArray<AnyValue>(values.GetLength(0), values.GetLength(1));
+        items[row, column] = result;
+    }
+
+    /// <summary>
+    /// Get the value that a cell shows for a result of the function.
+    /// </summary>
+    private static ScalarValue GetValue(AnyValue result) => result.TryPickScalar(out var value, out _) ? value : XLError.IncompatibleValue;
+
+    private static AnyValue CreateResult(ScalarValue[,] values, AnyValue[,]? items)
+    {
+        if (items is null)
+            return new ConstArray(values);
+
+        for (var row = 0; row < values.GetLength(0); ++row)
+        {
+            for (var column = 0; column < values.GetLength(1); ++column)
+            {
+                if (items[row, column].IsScalarType)
+                    items[row, column] = values[row, column].ToAnyValue();
+            }
+        }
+
+        return new NestedArray(items);
     }
 
     /// <summary>
@@ -566,8 +611,12 @@ internal static class GroupedArrays
         /// <param name="isTable">
         /// If <c>true</c>, the sort does not keep the groups with the same first key together.
         /// </param>
+        /// <param name="sortsHiddenTotals">
+        /// If <c>false</c>, the totals sort only the groups with all keys and the groups that have a subtotal in the result. The keys sort
+        /// the other groups. Excel has this rule for the columns.
+        /// </param>
         /// <param name="getTotals">Gets the results of a column for all groups of a level.</param>
-        internal void Sort(CalcContext ctx, List<int> sortOrder, bool isTable, Func<int, int, ScalarValue[]> getTotals)
+        internal void Sort(CalcContext ctx, List<int> sortOrder, bool isTable, bool sortsHiddenTotals, Func<int, int, AnyValue[]> getTotals)
         {
             var resultOrder = sortOrder.Find(x => Math.Abs(x) > _keyCount);
             if (isTable)
@@ -590,8 +639,8 @@ internal static class GroupedArrays
 
                 var outerRanks = System.Array.ConvertAll(_parents[level], x => ranks[x]);
                 var sortKeys = new List<SortKey> { ToSortKey(outerRanks) };
-                if (resultOrder != 0)
-                    sortKeys.Add(ToSortKey(getTotals(level, Math.Abs(resultOrder) - _keyCount - 1), resultOrder < 0));
+                if (resultOrder != 0 && (sortsHiddenTotals || level == _keyCount || level < Math.Abs(_totalDepth)))
+                    sortKeys.Add(ToSortKey(GetSortValues(ctx, getTotals(level, Math.Abs(resultOrder) - _keyCount - 1)), resultOrder < 0));
 
                 sortKeys.Add(ToSortKey(_keys[level], sortOrder.Contains(-level)));
                 sorted = GetSortedLines(ctx, GetGroupCount(level), sortKeys.ToArray());
@@ -600,11 +649,11 @@ internal static class GroupedArrays
             Lines = GetLines(ctx, sorted);
         }
 
-        private void SortTable(CalcContext ctx, List<int> sortOrder, int resultOrder, Func<int, int, ScalarValue[]> getTotals)
+        private void SortTable(CalcContext ctx, List<int> sortOrder, int resultOrder, Func<int, int, AnyValue[]> getTotals)
         {
             var sortKeys = new List<SortKey>();
             if (resultOrder != 0)
-                sortKeys.Add(ToSortKey(getTotals(_keyCount, Math.Abs(resultOrder) - _keyCount - 1), resultOrder < 0));
+                sortKeys.Add(ToSortKey(GetSortValues(ctx, getTotals(_keyCount, Math.Abs(resultOrder) - _keyCount - 1)), resultOrder < 0));
 
             // The keys without an order are the last ones, and their order is ascending.
             var keyOrder = sortOrder.FindAll(x => Math.Abs(x) <= _keyCount);
@@ -624,6 +673,38 @@ internal static class GroupedArrays
             }
 
             Lines = GetLines(ctx, GetSortedLines(ctx, GetGroupCount(_keyCount), sortKeys.ToArray()));
+        }
+
+        /// <summary>
+        /// Get values that have the order of the totals. If a total is an array or a reference, the values are the positions of the totals.
+        /// </summary>
+        private static ScalarValue[] GetSortValues(CalcContext ctx, AnyValue[] totals)
+        {
+            var values = ctx.AllocateArray<ScalarValue>(totals.Length);
+            var hasOnlyScalars = true;
+            for (var i = 0; i < totals.Length; ++i)
+                hasOnlyScalars &= totals[i].TryPickScalar(out values[i], out _);
+
+            if (hasOnlyScalars)
+                return values;
+
+            var comparer = new GroupTotalComparer(ctx);
+            var sorted = ctx.AllocateArray<int>(totals.Length);
+            for (var i = 0; i < sorted.Length; ++i)
+                sorted[i] = i;
+
+            sorted = MergeSort(ctx, sorted, (x, y) => comparer.Compare(totals[x], totals[y]) is var result && result != 0 ? result : x.CompareTo(y));
+            var position = 0;
+            for (var i = 0; i < sorted.Length; ++i)
+            {
+                if (i > 0 && comparer.Compare(totals[sorted[i - 1]], totals[sorted[i]]) != 0)
+                    position = i;
+
+                // A blank total is the last one in both directions.
+                values[sorted[i]] = totals[sorted[i]].IsBlank ? ScalarValue.Blank : position;
+            }
+
+            return values;
         }
 
         private static SortKey ToSortKey(ScalarValue[] values, bool descending = false)
@@ -697,7 +778,7 @@ internal static class GroupedArrays
         /// <summary>
         /// The results that the sort needed. The result of the function also has them.
         /// </summary>
-        private readonly Dictionary<(Line Row, Line Column, int Index), ScalarValue> _totals = new();
+        private readonly Dictionary<(Line Row, Line Column, int Index), AnyValue> _totals = new();
 
         /// <summary>
         /// The sums of the totals for <c>PERCENTOF</c>.
@@ -715,14 +796,16 @@ internal static class GroupedArrays
             _relativeTo = relativeTo;
         }
 
-        internal ScalarValue[] GetTotals(int level, int columnIndex, bool isRowAxis)
+        internal AnyValue[] GetTotals(int level, int columnIndex, bool isRowAxis)
         {
-            var totals = _ctx.AllocateArray<ScalarValue>((isRowAxis ? _rowAxis : _columnAxis).GetGroupCount(level));
+            var totals = _ctx.AllocateArray<AnyValue>((isRowAxis ? _rowAxis : _columnAxis).GetGroupCount(level));
             for (var group = 0; group < totals.Length; ++group)
             {
                 var line = new Line(level, group);
                 var (row, column) = isRowAxis ? (line, default(Line)) : (default, line);
-                _totals[(row, column, columnIndex)] = totals[group] = Calculate(row, column, columnIndex);
+                var result = Calculate(row, column, columnIndex);
+                _totals[(row, column, columnIndex)] = result;
+                totals[group] = result;
             }
 
             return totals;
@@ -731,7 +814,7 @@ internal static class GroupedArrays
         /// <summary>
         /// Calculate one cell of the result. A cell without a row is an empty text.
         /// </summary>
-        internal ScalarValue Calculate(Line row, Line column, int columnIndex)
+        internal AnyValue Calculate(Line row, Line column, int columnIndex)
         {
             _ctx.ThrowIfCancelled();
             if (_totals.Count > 0 && _totals.TryGetValue((row, column, columnIndex), out var total))
@@ -767,22 +850,25 @@ internal static class GroupedArrays
             return Call(function, [group, sum]);
         }
 
-        private ScalarValue Call(LambdaArray function, AnyValue[] args)
+        private AnyValue Call(LambdaArray function, AnyValue[] args)
         {
             var result = function.CallForItem(_ctx, args);
             if (result.IsLambda)
                 return XLError.Calculation;
 
             if (result.TryPickScalar(out var scalar, out var collection))
-                return scalar;
+                return scalar.ToAnyValue();
 
             if (!collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx))
-                return scalar;
+                return scalar.ToAnyValue();
 
-            // A cell of the result has one value, so an array is an error, also with one item. In Excel, a formula can read the
-            // items of the array.
+            // A cell of the result has one value, so an array is #VALUE! there, also with one item. Another function can read the array.
+            if (result.TryPickArray(out var array))
+                return new GroupResultArray(array);
+
+            // Excel does not give the items of a range to all formulas.
             CalculationRecorder.Current?.EngineDifference();
-            return XLError.IncompatibleValue;
+            return result;
         }
 
         private GroupArray? GetGroup(int value, Line row, Line column)

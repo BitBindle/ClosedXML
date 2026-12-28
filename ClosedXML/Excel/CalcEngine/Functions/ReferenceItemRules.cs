@@ -1,7 +1,8 @@
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// The functions that do not read the items of a <see cref="ReferencesArray"/> as <c>#VALUE!</c>.
+/// The functions that do not read the items of a <see cref="ReferencesArray"/> or the arrays of a <see cref="NestedArray"/> as
+/// <c>#VALUE!</c>.
 /// </summary>
 internal static class ReferenceItemRules
 {
@@ -38,6 +39,18 @@ internal static class ReferenceItemRules
         ce.ReadReferenceItems(ReferenceItems.NumberError,
             "CHISQ.TEST", "CHITEST", "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "F.TEST", "FORECAST", "FORECAST.LINEAR", "FTEST",
             "INTERCEPT", "PEARSON", "PROB", "RSQ", "SLOPE", "STEYX", "SUMX2MY2", "SUMX2PY2", "SUMXMY2");
+        ce.ReadReferenceItems("T.TEST", ReferenceItems.NumberError, first: 0, last: 1);
+        ce.ReadReferenceItems("TTEST", ReferenceItems.NumberError, first: 0, last: 1);
+        ce.IgnoreLastReferenceItems(
+            "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "FORECAST", "FORECAST.LINEAR", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX");
         ce.ReadReferenceItems(ReferenceItems.NotAvailableError, "AND", "OR", "XOR");
+
+        ce.UseFirstValueOfGroup("IFERROR", "IFNA");
+        ce.ReadNestedArrays(NestedArrayItems.AllValues, "COUNT", "COUNTA", "PERCENTOF", "SUM");
+        ce.ReadNestedArrays(NestedArrayItems.NotAvailableError,
+            "AVEDEV", "AVERAGE", "AVERAGEA", "DEVSQ", "FREQUENCY", "GEOMEAN", "HARMEAN", "KURT", "LARGE", "MAX", "MAXA", "MEDIAN", "MIN",
+            "MINA", "MODE", "MODE.MULT", "MODE.SNGL", "NPV", "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PERCENTRANK",
+            "PERCENTRANK.EXC", "PERCENTRANK.INC", "PRODUCT", "QUARTILE", "QUARTILE.EXC", "QUARTILE.INC", "SKEW", "SKEW.P", "SMALL", "STDEV", "STDEV.P", "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "SUMSQ", "TRIMMEAN", "VAR",
+            "VAR.P", "VAR.S", "VARA", "VARP", "VARPA", "Z.TEST", "ZTEST");
     }
 }

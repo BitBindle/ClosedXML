@@ -96,6 +96,33 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set the registered functions with <see cref="FunctionDefinition.IgnoresLastReferenceItems"/>.
+        /// </summary>
+        public void IgnoreLastReferenceItems(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var name in functionNames)
+                _func[name].IgnoresLastReferenceItems = true;
+        }
+
+        /// <summary>
+        /// Set how registered functions read the arrays that are items of an array.
+        /// </summary>
+        public void ReadNestedArrays(NestedArrayItems items, params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var name in functionNames)
+                _func[name].NestedArrayItems = items;
+        }
+
+        /// <summary>
+        /// Set the registered functions with <see cref="FunctionDefinition.UsesFirstValueOfGroup"/>.
+        /// </summary>
+        public void UseFirstValueOfGroup(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var name in functionNames)
+                _func[name].UsesFirstValueOfGroup = true;
+        }
+
+        /// <summary>
         /// Set how a registered function reads the items of an array of references in some parameters.
         /// </summary>
         /// <param name="functionName">The name of the function.</param>

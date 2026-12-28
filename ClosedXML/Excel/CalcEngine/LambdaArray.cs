@@ -50,6 +50,7 @@ internal abstract class LambdaArray : ScalarArray
     {
         caller.ThrowIfCancelled();
         var isArrayCalculation = caller.IsArrayCalculation;
+        var isLetInArgument = caller.IsLetInArgument;
         var isOutermost = caller.LambdaDepth == 0;
         try
         {
@@ -63,6 +64,7 @@ internal abstract class LambdaArray : ScalarArray
             // The outermost call gets the error. If each call got it, a lambda with two calls of itself would
             // go to the maximum depth again and again.
             caller.IsArrayCalculation = isArrayCalculation;
+            caller.IsLetInArgument = isLetInArgument;
             return XLError.NumberInvalid;
         }
     }
@@ -133,7 +135,7 @@ internal sealed class FormulaLambda : LambdaArray
         // A blank value is an omitted argument for ISOMITTED.
         var localNames = _localNames;
         for (var i = 0; i < _node.Parameters.Count; ++i)
-            localNames = new LocalNames<AnyValue>(localNames, _node.Parameters[i], i < args.Length ? args[i] : AnyValue.Blank);
+            localNames = new LocalNames<AnyValue>(localNames, _node.Parameters[i], i < args.Length ? ArrayView.ToOriginal(args[i]) : AnyValue.Blank);
 
         var (outerNames, outerDepth, outerIsArray) = (_context.LocalNames, _context.LambdaDepth, _context.IsArrayCalculation);
         try
@@ -190,7 +192,16 @@ internal sealed class FunctionLambda : LambdaArray
         for (var i = 0; i < args.Length; ++i)
             args[i] = _function.GetArgument(args[i], isOmitted: false);
 
-        return caller.IsArrayCalculation ? _function.CallAsArray(caller, args) : _function.CallFunction(caller, args);
+        // The function has the rules of the body of a LAMBDA.
+        caller.LambdaDepth++;
+        try
+        {
+            return caller.IsArrayCalculation ? _function.CallAsArray(caller, args) : _function.CallFunction(caller, args);
+        }
+        finally
+        {
+            caller.LambdaDepth--;
+        }
     }
 }
 

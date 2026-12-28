@@ -150,6 +150,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("DCOUNTA({\"pear\";TRUE},\"pear\",VSTACK(\"pear\",\"\"))")]
         [TestCase("DCOUNTA({\"pear\";TRUE},\"pear\",VSTACK(\"pear\",\"x\"))", Locale)]
         [TestCase("DCOUNTA({\"pear\";1},\"pear\",{\"pear\";\"a~\"})", Engine)]
+        [TestCase("SUM(GROUPBY(1,1,LAMBDA(x,A1:B2),0,0))", Engine)]
         // Each kind once for each cell, in the order of the kinds.
         [TestCase("\"1\"+\"2\"+LEN(1)+COUNTIF(A1:A3,\"a~b\")+DCOUNTA(A1:A3,1,VSTACK(A1,REPT(\"a\",256)))", Locale, Engine)]
         [TestCase("DCOUNTA(A1:A3,1,VSTACK(A1,REPT(\"a\",256)))+(\"1\"+0)", Locale, Engine)]

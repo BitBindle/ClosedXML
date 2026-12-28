@@ -318,7 +318,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Implicit intersection for arguments of functions that don't accept range as a parameter (Excel 2016).
         /// </summary>
-        /// <returns>Unchanged value for anything other than reference. Reference is changed into a single cell/#VALUE!</returns>
+        /// <returns>
+        /// Unchanged value for anything other than reference and <see cref="GroupResultArray"/>. Reference is changed into a single
+        /// cell/#VALUE!
+        /// </returns>
         public AnyValue ImplicitIntersection(CalcContext context)
         {
             return Match(
@@ -327,7 +330,7 @@ namespace ClosedXML.Excel.CalcEngine
                 number => number,
                 text => text,
                 logical => logical,
-                array => array, // Array is unaffected by implicit intersection for operands - e.g. MMULT(COS({0,0});COS({0;0})) = 2
+                array => context.IntersectsArrayOfGroup ? GroupResultArray.ToFirstValue(array) : array, // Array is unaffected by implicit intersection for operands - e.g. MMULT(COS({0,0});COS({0;0})) = 2
                 reference =>
                 {
                     if (reference.IsSingleCell())
@@ -348,7 +351,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryPickArray(out var array) || array is LambdaArray)
                 return ImplicitIntersection(context);
 
-            return array.HasReferences ? array.GetItem(0, 0).ImplicitIntersection(context) : array[0, 0].ToAnyValue();
+            return array.HasReferences ? NestedArray.GetFirstValue(array.GetItem(0, 0)).ImplicitIntersection(context) : array[0, 0].ToAnyValue();
         }
 
         /// <summary>
@@ -357,6 +360,12 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue IntersectOperand(in AnyValue operand, CalcContext context)
         {
             var value = ReferencesArray.ToFirstInNormalFormula(operand, context);
+            if (context.UsesFirstValueOfGroup || (value.TryPickArray(out var group) && group is GroupResultArray { ShowsFirstValue: true }))
+                value = GroupResultArray.ToFirstValue(value);
+
+            if (!context.IsArrayFormula && value.TryPickArray(out var array) && NestedArray.ContainsArray(array, context))
+                return NestedArray.ReadFirstValues(array, context);
+
             return context.UseImplicitIntersection && !context.IsArrayCalculation && context.HasFormulaAddress
                 ? value.ImplicitIntersection(context)
                 : value;
@@ -461,7 +470,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (value.TryPickSingleOrMultiValue(out var single, out var array, context))
                 return UnaryArithmeticOp(single, operatorFn, context).ToAnyValue();
 
-            return array.Apply(arrayConst => UnaryArithmeticOp(arrayConst, operatorFn, context), context);
+            return GroupItemResults.Create(context, array, null, array.Apply(arrayConst => UnaryArithmeticOp(arrayConst, operatorFn, context), context));
         }
 
         private static ScalarValue UnaryArithmeticOp(ScalarValue value, Func<double, double> op, CalcContext ctx)
@@ -633,13 +642,17 @@ namespace ClosedXML.Excel.CalcEngine
             // A single value has no array.
             left.TryPickSingleOrMultiValue(out var leftSingle, out var leftArray, context);
             right.TryPickSingleOrMultiValue(out var rightSingle, out var rightArray, context);
+            if (leftArray is null && rightArray is null)
+                return func(in leftSingle, in rightSingle, context).ToAnyValue();
 
+            return GroupItemResults.Create(context, leftArray, rightArray, ApplyToArrays(in leftSingle, leftArray, in rightSingle, rightArray, func, context));
+        }
+
+        private static AnyValue ApplyToArrays(in ScalarValue leftSingle, Array? leftArray, in ScalarValue rightSingle, Array? rightArray, BinaryFunc func, CalcContext context)
+        {
             if (leftArray is null)
             {
-                if (rightArray is null)
-                    return func(in leftSingle, in rightSingle, context).ToAnyValue();
-
-                var broadcastedLeftArray = new ScalarArray(leftSingle, rightArray.Width, rightArray.Height);
+                var broadcastedLeftArray = new ScalarArray(leftSingle, rightArray!.Width, rightArray.Height);
                 return broadcastedLeftArray.Apply(rightArray, func, context);
             }
 

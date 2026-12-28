@@ -114,11 +114,14 @@ namespace ClosedXML.Excel.CalcEngine
                     // Arguments of array parameters are evaluated as an array formula, e.g. SUMPRODUCT(A1:A3*B1:B3).
                     // But SUMPRODUCT(TRANSPOSE(A1:A3*1)) has implicit intersection.
                     var isArrayCalculation = context.IsArrayCalculation;
+                    var isLetInArgument = context.IsLetInArgument;
+                    context.IsLetInArgument = isLetInArgument && !fn.IsArrayParameter(i, parameters.Count);
                     context.IsArrayCalculation = !fn.HasIntersectedArguments(context) && (isArrayCalculation || fn.IsArrayParameter(i, parameters.Count));
                     var isOmitted = parameters[i] is ScalarNode { Value.IsBlank: true };
                     var arg = fn.IsLambdaParameter(i, parameters.Count) ? GetFunctions(context, parameters[i]) : parameters[i].Accept(context, this);
                     args[i] = fn.GetArgument(arg, isOmitted);
                     context.IsArrayCalculation = isArrayCalculation;
+                    context.IsLetInArgument = isLetInArgument;
 
                     if (selectsArgument && i == 0)
                         selected = GetSelectedArgument(context, args[0]);
@@ -131,7 +134,7 @@ namespace ClosedXML.Excel.CalcEngine
                 // Excel has a different error for a range of sheets that is the result of a function.
                 return result.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, IsFunctionResult: false }
                     ? reference.ToFunctionResult()
-                    : result;
+                    : GroupItemResults.Select(functionNode.Name, result);
             }
             finally
             {
@@ -143,16 +146,19 @@ namespace ClosedXML.Excel.CalcEngine
         {
             FormulaParser.EnsureSufficientStack();
             var outerNames = context.LocalNames;
+            var isLetInArgument = context.IsLetInArgument;
+            context.IsLetInArgument = context.IsArrayCalculation;
             try
             {
                 foreach (var (name, value) in node.Names)
-                    context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, value.Accept(context, this));
+                    context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, GroupItemResults.ToFirstValue(value.Accept(context, this)));
 
-                return node.Result.Accept(context, this);
+                return GroupItemResults.Select("LET", node.Result.Accept(context, this));
             }
             finally
             {
                 context.LocalNames = outerNames;
+                context.IsLetInArgument = isLetInArgument;
             }
         }
 
@@ -278,6 +284,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return XLError.IncompatibleValue;
 
             var isArrayCalculation = context.IsArrayCalculation;
+            var isLetInArgument = context.IsLetInArgument;
             try
             {
                 var args = new AnyValue[arguments.Count];
@@ -290,6 +297,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // An argument needs the full stack. The outermost call gets the error, as in the call itself.
                 context.IsArrayCalculation = isArrayCalculation;
+                context.IsLetInArgument = isLetInArgument;
                 return XLError.NumberInvalid;
             }
         }

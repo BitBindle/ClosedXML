@@ -377,7 +377,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return ToNumber(scalar).ToAnyValue();
 
             if (collection.TryPickT0(out var array, out var reference))
-                return array.Apply(static v => ToNumber(v), ctx);
+                return GroupItemResults.Create(ctx, array, array.Apply(static v => ToNumber(v), ctx));
 
             var area = reference.Areas.First();
             var referenceValue = ctx.GetCellValue(area.Worksheet, area.FirstAddress.RowNumber, area.FirstAddress.ColumnNumber);
@@ -447,6 +447,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue Type(CalcContext ctx, AnyValue value)
         {
+            // The first value can also be an array. TYPE gives the type of this array.
+            if (ctx.UsesFirstValueOfGroup && value.TryPickArray(out var group) && group is GroupResultArray)
+                value = group.GetItem(0, 0);
+
             if (!value.TryPickScalar(out var scalar, out var collection))
             {
                 if (collection.TryPickT0(out var array, out var reference))
@@ -483,7 +487,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             if (coll.TryPickT0(out var array, out var reference))
-                return array.Apply(x => f(x, ctx), ctx);
+                return GroupItemResults.Create(ctx, array, array.Apply(x => f(x, ctx), ctx));
 
             if (!reference.TryGetSingleCellValue(out var cellValue, ctx))
                 return XLError.IncompatibleValue;
