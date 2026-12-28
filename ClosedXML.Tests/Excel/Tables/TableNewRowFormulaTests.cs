@@ -133,20 +133,8 @@ public class TableNewRowFormulaTests
     [Test]
     public void New_row_gets_the_type_of_an_array_formula([Values] bool isDynamic, [Values] bool isLoaded)
     {
-        using var wb = CreateTable(out var table);
-        var ws = table.Worksheet;
-        for (var row = 2; row <= 3; ++row)
-        {
-            var formula = $"SUM(A$2:A{row}*1)";
-            if (isDynamic)
-                ws.Cell(row, 3).SetDynamicFormulaA1(formula);
-            else
-                ws.Range(row, 3, row, 3).FormulaArrayA1 = formula;
-        }
-
-        using var file = new MemoryStream();
-        wb.SaveAs(file, validate: true);
-        using var loaded = new XLWorkbook(file);
+        using var wb = CreateTableWithArrayFormulas(isDynamic, out var table);
+        using var loaded = SaveAndLoad(wb);
         table = isLoaded ? loaded.Table("T") : table;
         table.AppendData(new[] { 7, 8 });
 
@@ -155,6 +143,21 @@ public class TableNewRowFormulaTests
         Assert.AreEqual(!isDynamic, cell.HasArrayFormula);
         Assert.AreEqual("SUM(A$2:A5*1)", cell.FormulaA1);
         Assert.AreEqual(18, cell.Value);
+    }
+
+    [Test]
+    public void Column_with_a_constant_gives_the_type_of_its_first_array_formula([Values] bool isDynamic)
+    {
+        using var source = CreateTableWithArrayFormulas(isDynamic, out _);
+        using var wb = SaveAndLoad(source);
+        var ws = wb.Worksheet(1);
+        ws.Cell("C2").Clear(XLClearOptions.Contents);
+        ws.Cell("C2").Value = 0;
+
+        ws.Table("T").AppendData(new[] { 7 });
+
+        var cell = ws.Cell("C4");
+        Assert.AreEqual((isDynamic, !isDynamic, "SUM(A$2:A4*1)"), (cell.HasDynamicFormula, cell.HasArrayFormula, cell.FormulaA1));
     }
 
     [Test]
@@ -224,10 +227,7 @@ public class TableNewRowFormulaTests
     public void Loaded_table_without_data_rows_gets_the_formula_of_the_file([Values] bool append)
     {
         using var source = CreateTable(out _);
-        using var file = PackageEditor.Save(source);
-        using var fileWithoutData = PackageEditor.Edit(file, "xl/tables/table1.xml", text => text.Replace("A1:D3", "A1:D1"));
-        using var wb = new XLWorkbook(fileWithoutData);
-        wb.Worksheet(1).Range("A2:D3").Clear();
+        using var wb = LoadWithoutDataRows(source);
         var table = wb.Table("T");
         Assert.IsNull(table.DataRange);
 
@@ -238,6 +238,29 @@ public class TableNewRowFormulaTests
         AssertRow(table.Worksheet, 2, "", append ? "" : Formula, "");
         for (var row = 3; row <= table.RangeAddress.LastAddress.RowNumber; ++row)
             AssertRow(table.Worksheet, row, "", Formula, "");
+    }
+
+    /// <summary>
+    /// The file does not have the type, because no cell has the formula.
+    /// </summary>
+    [Test]
+    public void Loaded_table_without_data_rows_gets_array_formulas_that_do_not_spill([Values] bool isDynamic)
+    {
+        using var source = CreateTableWithArrayFormulas(isDynamic, out _);
+        using var wb = LoadWithoutDataRows(source);
+
+        wb.Table("T").ReplaceData(new[] { 7, 8 });
+
+        CollectionAssert.AreEqual(new[] { true, true }, wb.Worksheet(1).Cells("C2:C3").Select(cell => cell.HasArrayFormula));
+    }
+
+    private static XLWorkbook LoadWithoutDataRows(XLWorkbook source)
+    {
+        using var file = PackageEditor.Save(source);
+        using var fileWithoutData = PackageEditor.Edit(file, "xl/tables/table1.xml", text => text.Replace("A1:D3", "A1:D1"));
+        var wb = new XLWorkbook(fileWithoutData);
+        wb.Worksheet(1).Range("A2:D3").Clear();
+        return wb;
     }
 
     private static XLWorkbook CreateTable(out IXLTable table)
@@ -304,5 +327,27 @@ public class TableNewRowFormulaTests
         Assert.AreEqual(c, ws.Cell(row, 3).FormulaA1, $"C{row}");
         Assert.AreEqual(d, ws.Cell(row, 4).FormulaA1, $"D{row}");
         Assert.AreEqual(d.Length == 0, ws.Cell(row, 4).IsEmpty(), $"D{row}");
+    }
+
+    private static XLWorkbook CreateTableWithArrayFormulas(bool isDynamic, out IXLTable table)
+    {
+        var wb = CreateTable(out table);
+        for (var row = 2; row <= 3; ++row)
+        {
+            var formula = $"SUM(A$2:A{row}*1)";
+            if (isDynamic)
+                table.Worksheet.Cell(row, 3).SetDynamicFormulaA1(formula);
+            else
+                table.Worksheet.Range(row, 3, row, 3).FormulaArrayA1 = formula;
+        }
+
+        return wb;
+    }
+
+    private static XLWorkbook SaveAndLoad(XLWorkbook wb)
+    {
+        using var file = new MemoryStream();
+        wb.SaveAs(file, validate: true);
+        return new XLWorkbook(file);
     }
 }
