@@ -13,6 +13,7 @@ ClosedXML uses these parts of DnaCalc:
 - The lists of smoothing parameters and the steps of the exponential smoothing.
 - The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
+- The letters for the parts of a date that `TEXT` accepts in each language.
 - The rules for the arguments of `GETPIVOTDATA`.
 - The sizes of the units of `CONVERT` and the steps of the conversion.
 - The steps of the functions of complex numbers, e.g. `IMSQRT`, and their limits.
@@ -34,6 +35,7 @@ ClosedXML uses these parts of DnaCalc:
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - The steps of the functions of samples, e.g. `GEOMEAN`, `TRIMMEAN`, `CORREL`, `KURT`, `T.TEST` and `Z.TEST`. They are in
   `Statistical.cs`.
+- The rules for a valid number format of `TEXT`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
   recorded results and a part of a different workbook.
 
@@ -54,6 +56,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `ElementaryMath.cs`
 - `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
+- `FormatSection.cs`
 - `Financial.cs`
 - `GammaFunction.cs`
 - `IncompleteBeta.cs`
@@ -62,6 +65,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
 - `LeastSquares.cs`
+- `LocalFormatCode.cs`
 - `MatrixFactorization.cs`
 - `NormalDistribution.cs`
 - `PivotTableData.cs`
