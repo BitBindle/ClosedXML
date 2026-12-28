@@ -557,26 +557,22 @@ namespace ClosedXML.Excel.CalcEngine
                 return;
             }
 
-            if (node is FunctionNode { Prefix: null } stack)
+            // Each argument of HSTACK and VSTACK can be a function or have the labels of the functions.
+            if (node is FunctionNode { Prefix: null } stack &&
+                (XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK") || XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK")))
             {
-                // The second argument of VSTACK has the labels of the functions.
-                var isLabeled = XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK");
-                if (isLabeled || XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK"))
-                {
-                    for (var i = 0; i < stack.Parameters.Count; ++i)
-                    {
-                        if (!isLabeled || i == 0)
-                            VisitFunctions(context, stack.Parameters[i]);
-                        else if (stack.Parameters[i].Accept(context, this) is { } labelAreas)
-                            context.AddAreas(labelAreas);
-                    }
+                foreach (var parameter in stack.Parameters)
+                    VisitFunctions(context, parameter);
 
-                    return;
-                }
+                return;
             }
 
             if (node.Accept(context, this) is { } areas)
                 context.AddAreas(areas);
+
+            // A cell, a constant and the result of an operator can't be a function.
+            if (node is ScalarNode or ArrayNode or BinaryNode || GetReferenceNode(context, node) is not null)
+                return;
 
             var lambda = GetKnownLambda(context, node);
             var arguments = new LocalDependency[lambda?.Node.Parameters.Count ?? 0];

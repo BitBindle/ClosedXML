@@ -303,43 +303,40 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Get the functions for the argument <see cref="FunctionDefinition.LambdaParameter"/>. An array can't contain a
+        /// Get the functions for the argument <see cref="FunctionDefinition.LambdaParameter"/>. An array of values can't contain a
         /// lambda, so <c>HSTACK(SUM,COUNT)</c> and <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c> have a special value.
         /// </summary>
         private AnyValue GetFunctions(CalcContext context, ValueNode node)
         {
-            if (node is not FunctionNode { Prefix: null } stack)
+            var functions = GetFunctionItems(context, node);
+            return functions.TryPickArray(out var array) && IsStack(node, out _) ? new FunctionTable(array) : functions;
+        }
+
+        /// <summary>
+        /// Get the value of a part of the argument with the functions. The items of <c>HSTACK</c> and <c>VSTACK</c> can be lambdas.
+        /// </summary>
+        private AnyValue GetFunctionItems(CalcContext context, ValueNode node)
+        {
+            if (!IsStack(node, out var stack))
                 return node.Accept(context, this);
 
-            var isLabeled = XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK") && stack.Parameters.Count == 2;
-            if (!isLabeled && !XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK"))
-                return node.Accept(context, this);
-
-            var functionNode = stack.Parameters[0];
-            IReadOnlyList<ValueNode> functionNodes = !isLabeled
-                ? stack.Parameters
-                : functionNode is FunctionNode { Prefix: null } inner && XLHelper.FunctionComparer.Equals(inner.Name, "HSTACK")
-                    ? inner.Parameters
-                    : [functionNode];
-
-            var functions = new LambdaArray[functionNodes.Count];
-            for (var i = 0; i < functions.Length; ++i)
+            FormulaParser.EnsureSufficientStack();
+            var items = new AnyValue[stack.Parameters.Count];
+            for (var i = 0; i < items.Length; ++i)
             {
-                var function = functionNodes[i].Accept(context, this);
-                if (function.IsError)
-                    return function;
-
-                if (!function.TryPickArray(out var array) || array is not LambdaArray lambda)
-                    return new LambdaVector([], labels: null);
-
-                functions[i] = lambda;
+                items[i] = GetFunctionItems(context, stack.Parameters[i]);
+                if (items[i].TryPickArray(out var array) && array is LambdaArray function)
+                    items[i] = new FunctionItem(function);
             }
 
-            Array? labels = null;
-            if (isLabeled && !DynamicArrays.TryGetArray(stack.Parameters[1].Accept(context, this), context, out labels, out var error))
-                return error;
+            return ArrayShape.Stack(context, items, isVertical: XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK"));
+        }
 
-            return labels is LambdaArray ? new LambdaVector([], labels: null) : new LambdaVector(functions, labels);
+        private static bool IsStack(ValueNode node, [NotNullWhen(true)] out FunctionNode? stack)
+        {
+            stack = node as FunctionNode;
+            return stack is { Prefix: null, Parameters.Count: > 0 } &&
+                   (XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK") || XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK"));
         }
 
         /// <summary>
