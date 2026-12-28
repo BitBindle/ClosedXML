@@ -55,20 +55,24 @@ internal static class XmlFilter
             var nodes = navigator.Select(expression);
             var values = new List<ScalarValue>();
             var firstNamespace = 0;
+            XPathNavigator? element = null;
             while (nodes.MoveNext())
             {
                 var node = nodes.Current!;
                 var value = GetValue(ctx, node);
-
-                // The navigator has the namespace of the prefix xml after the other namespaces of an element. Excel has it before them.
-                if (node.NodeType == XPathNodeType.Namespace && node.LocalName != "xml")
+                if (node.NodeType != XPathNodeType.Namespace)
                 {
                     values.Add(value);
                     continue;
                 }
 
-                values.Insert(node.NodeType == XPathNodeType.Namespace ? firstNamespace : values.Count, value);
-                firstNamespace = values.Count;
+                // The navigator has the namespace of the prefix xml after the other namespaces of an element. Excel has it before them.
+                var parent = node.Clone();
+                parent.MoveToParent();
+                if (element is null || !parent.IsSamePosition(element))
+                    (element, firstNamespace) = (parent, values.Count);
+
+                values.Insert(node.LocalName == "xml" ? firstNamespace : values.Count, value);
             }
 
             if (values.Count <= 1)

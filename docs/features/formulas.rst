@@ -398,13 +398,15 @@ With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference f
 * In an array formula or a dynamic array formula, a few more functions have one result for each reference, e.g. ``ROW``
   and ``RANK``.
 * In these formulas, functions such as ``SUM``, ``MAX`` and ``AVERAGE`` read the first cell of each reference. The
-  operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``.
+  operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``. Only the unary plus
+  gives the value of a reference to one cell, e.g. in ``SUM(+VSTACK(OFFSET(A1,{0;1},0),5))``.
 * In these formulas, functions that move items keep the references in their results, e.g. ``VSTACK``, ``SORT``, ``FILTER`` and
   ``TRANSPOSE``. So ``SUM(VSTACK(OFFSET(A1,{0;1},0),5))`` adds the values of ``A1`` and ``A2`` and ``5``.
 * ``INDEX`` and ``XLOOKUP`` return the reference that they find. ``VLOOKUP``, ``HLOOKUP`` and ``LOOKUP`` return the values of its
   cells.
 * ``SORT`` puts the references in the order of their first rows. ``UNIQUE`` keeps one of the references with the same first row.
   It keeps each reference with the name of a sheet, e.g. ``ROWS(UNIQUE(INDIRECT({"A1";"Sheet1!A1"})))`` is 2 in ``Sheet1``.
+  A reference from a spill range, e.g. ``D1#``, or from a table has the same rule.
 
 ``N`` gives the values of the cells, e.g. ``SUM(N(OFFSET(A1,{0;2;4},0)))``.
 
@@ -435,7 +437,8 @@ The functions read their arguments as Excel does:
   ``XIRR``.
 * The delimiter of ``TEXTJOIN`` can be a range, a range of sheets or an array. The function uses the delimiters one after the other, and then
   it starts again with the first one. For example, ``TEXTJOIN({",",";"},TRUE,"a","b","c","d")`` is ``a,b;c,d``.
-* If a condition of ``IFS`` is an array, a blank cell in the result is ``0``. ``IF`` and ``SWITCH`` keep it blank.
+* If a condition of ``IFS`` is an array, a blank cell in the result is ``0``. ``IF``, ``SWITCH`` and ``CHOOSE`` have the
+  same rule for an array of conditions or indexes.
 * ``SHEETS`` of a range of sheets, e.g. ``SHEETS(Jan:Mar!A1)``, also counts the chart sheets in the range. ``SUM`` and the other
   functions use only the worksheets.
 * If the result has more than 32,767 characters, ``CONCAT`` and ``TEXTJOIN`` give ``#CALC!``.

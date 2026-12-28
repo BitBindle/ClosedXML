@@ -68,6 +68,16 @@ public class XmlFilterTests
     // Excel 16 for Windows has these results.
     [TestCase("<r><a>TRUE</a><a>001</a><a>50%</a><a>1.5E3</a></r>", "//a", "TRUE;1;0.5;1500")]
     [TestCase("<r xmlns:n='u'><n:a n:b='1'>v</n:a><a xmlns:n='w'><n:a>x</n:a></a></r>", "//n:a|//@n:b", "#VALUE!")]
+    [TestCase("<r><a>x<b/>y<b/>z</a></r>", "//a", "xyz")]
+    [TestCase("<r><a><b>x</b></a><a>y</a></r>", "//a", "#VALUE!;y")]
+    [TestCase("<r><a>1</a><b>2</b></r>", "//b|//a", "1;2")]
+    [TestCase("<r><a>2020-01-02</a><a>12:00</a></r>", "//a", "43832;0.5")]
+    [TestCase("<r><a xml:lang='en'>1</a><a xml:lang='de'>2</a></r>", "//a[lang('de')]", "2")]
+    [TestCase("<r><a>1</a></r>", "//n:a", "#VALUE!")]
+    [TestCase("<r><n:a>1</n:a></r>", "//a", "#VALUE!")]
+    [TestCase("<r><a>1</a></r>", "//a[$x]", "#VALUE!")]
+    [TestCase("<r xmlns:n='u'>1<a>2</a></r>", "//*[namespace::n]", "1;2")]
+    [TestCase("<r xmlns:n='u'>1<a>2</a></r>", "//*[namespace::m]", "#VALUE!")]
     [TestCase("<r xmlns:n='u'>1</r>", "//namespace::*", "http://www.w3.org/XML/1998/namespace;u")]
     [Issue("453")]
     public void Filter_gives_results_of_the_check_workbook(string xml, string xpath, string expected)
@@ -85,20 +95,11 @@ public class XmlFilterTests
     }
 
     // No recorded result has these cases.
+    [TestCase("<r><a xmlns:n='u'/><b/></r>", "//namespace::*[name()='n' or parent::b]", "u;http://www.w3.org/XML/1998/namespace")]
     [TestCase("<r xmlns:n='u'><a xmlns:m='v'/></r>", "//a|//namespace::*", "http://www.w3.org/XML/1998/namespace;u;#VALUE!;http://www.w3.org/XML/1998/namespace;v;u")]
     [TestCase("<r xmlns:n='u'><n:a>v</n:a><a xmlns:n='u'><n:a>x</n:a></a></r>", "//n:a", "v;x")]
     [TestCase("<r xmlns:n='u' xmlns:m='s'><m:a>v</m:a><a xmlns:n='w'><n:a>x</n:a></a></r>", "//m:a", "v")]
-    [TestCase("<r><a>x<b/>y<b/>z</a></r>", "//a", "xyz")]
-    [TestCase("<r><a><b>x</b></a><a>y</a></r>", "//a", "#VALUE!;y")]
-    [TestCase("<r><a>1</a><b>2</b></r>", "//b|//a", "1;2")]
-    [TestCase("<r><a>2020-01-02</a><a>12:00</a></r>", "//a", "43832;0.5")]
-    [TestCase("<r><a xml:lang='en'>1</a><a xml:lang='de'>2</a></r>", "//a[lang('de')]", "2")]
-    [TestCase("<r><a>1</a></r>", "//n:a", "#VALUE!")]
-    [TestCase("<r><n:a>1</n:a></r>", "//a", "#VALUE!")]
-    [TestCase("<r><a>1</a></r>", "//a[$x]", "#VALUE!")]
     [TestCase("<r><a>1</a></r>", "//a[document('file:///etc/hostname')]", "#VALUE!")]
-    [TestCase("<r xmlns:n='u'>1<a>2</a></r>", "//*[namespace::n]", "1;2")]
-    [TestCase("<r xmlns:n='u'>1<a>2</a></r>", "//*[namespace::m]", "#VALUE!")]
     [TestCase("<r xmlns:n='u'><n:a>1</n:a></r>", "//*[namespace-uri()='u']", "1")]
     [TestCase("<r><a id='1'>5</a></r>", "//@id/..", "5")]
     public void Filter_without_recorded_result(string xml, string xpath, string expected)
