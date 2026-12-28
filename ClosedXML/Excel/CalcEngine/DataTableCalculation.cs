@@ -36,6 +36,12 @@ internal static class DataTableCalculation
     /// </summary>
     internal static Dictionary<XLCellFormula, SheetPoint> FindDependents(DependencyTree tree, string sheetName, XLCellFormula table)
     {
+        // A formula with a random number has a different result for each set of input values.
+        return tree.FindDependents(GetInputAreas(sheetName, table), CalculationSettings.RandomNumbers);
+    }
+
+    internal static List<SheetArea> GetInputAreas(string sheetName, XLCellFormula table)
+    {
         var inputs = new List<SheetArea>(2);
         if (!table.Input1Deleted)
             inputs.Add(new SheetArea(sheetName, new Area(table.Input1)));
@@ -43,8 +49,7 @@ internal static class DataTableCalculation
         if (table.Is2DDataTable && !table.Input2Deleted)
             inputs.Add(new SheetArea(sheetName, new Area(table.Input2)));
 
-        // A formula with a random number has a different result for each set of input values.
-        return tree.FindDependents(inputs, CalculationSettings.RandomNumbers);
+        return inputs;
     }
 
     /// <summary>
@@ -71,6 +76,19 @@ internal static class DataTableCalculation
         if (table.Is2DDataTable)
             ReadCell(new Point(range.TopRow - 1, range.LeftColumn - 1));
 
+        if ((!table.Input1Deleted && IsPartOfArray(table.Input1)) || (table.Is2DDataTable && !table.Input2Deleted && IsPartOfArray(table.Input2)))
+        {
+            // Excel can't replace one cell of an array.
+            for (var row = 0; row < range.Height; ++row)
+            {
+                for (var column = 0; column < range.Width; ++column)
+                    values[row, column] = XLError.CellReference;
+            }
+
+            tree.SetSpillAreas(new SheetArea(sheet.Name, range), table, GetInputAreas(sheet.Name, table));
+            return values;
+        }
+
         var dependents = FindDependents(tree, sheet.Name, table);
         var dynamicDependents = dependents.Where(static x => x.Key.IsDynamic).ToArray();
         var order = new OrderedDictionary<XLCellFormula, SheetPoint>(ReferenceEqualityComparer.Instance);
@@ -82,7 +100,8 @@ internal static class DataTableCalculation
         finally
         {
             // A change of a cell in these areas can also remove the cause of an exception.
-            tree.SetSpillAreas(new SheetArea(sheet.Name, range), table, spillAreas.Values);
+            // A new array formula can also get an input cell.
+            tree.SetSpillAreas(new SheetArea(sheet.Name, range), table, spillAreas.Values.Concat(GetInputAreas(sheet.Name, table)));
         }
 
         return values;
@@ -106,6 +125,22 @@ internal static class DataTableCalculation
                     isRowTable || table.Is2DDataTable ? range.LeftColumn - 1 : range.LeftColumn + column);
                 values[row, column] = whatIf!.Calculate(sheet, formulaCell).ToCellValue();
             }
+        }
+
+        // Is the cell in the result of an array formula with more than one cell? The formula can be a dynamic array formula.
+        bool IsPartOfArray(Point point)
+        {
+            var formulas = sheet.Internals.CellsCollection.FormulaSlice;
+            var formula = formulas.Get(point) ?? formulas.Spills.GetOwner(point);
+            if (formula is { IsDynamic: true, IsDirty: true })
+                ReadCell(point);
+
+            return formula switch
+            {
+                { IsDynamic: true } => formulas.Get(point) is null || formula.GetSpillRange(point) != new Area(point),
+                { Type: FormulaType.Array } => formula.Range != new Area(point),
+                _ => false,
+            };
         }
 
         ScalarValue ReadCell(Point point) => ctx.GetCellValue(sheet, point.Row, point.Column);

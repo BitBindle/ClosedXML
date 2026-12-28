@@ -82,7 +82,6 @@ public class WindowsResultTests
         Assert.AreEqual(2, ws.Cell("J3").Value);
         Assert.AreEqual(20, ws.Cell("J4").Value);
 
-        // These results are not recorded.
         ws.Cell("J5").FormulaA1 = "SUM(VLOOKUP(2,A1:C3,{1,2}))";
         ws.Cell("J6").FormulaA1 = "SUMPRODUCT(VLOOKUP(2,A1:C3,{1,2}))";
         ws.Cell("J7").SetDynamicFormulaA1("SUM(VLOOKUP(2,A1:C3,{1,2}))");
@@ -90,13 +89,29 @@ public class WindowsResultTests
         ws.Cell("J9").FormulaA1 = "SUM(HLOOKUP({1;10},A1:C3,{2;9}))";
         ws.Cell("J10").FormulaA1 = "LAMBDA(x,SUM(VLOOKUP(x,A1:C3,{1,2})))(2)";
         ws.Cell("J11").FormulaA1 = "COLUMNS(VLOOKUP(2,A1:C3,{1,2}))";
+        ws.Cell("J12").FormulaA1 = "SUM(VLOOKUP({1;2},A1:C3,{2}))"; // Not recorded
+        ws.Cell("J13").FormulaA1 = "BYROW(A1:B3,TRANSPOSE)"; // Not recorded
         Assert.AreEqual(2, ws.Cell("J5").Value);
         Assert.AreEqual(22, ws.Cell("J6").Value);
         Assert.AreEqual(22, ws.Cell("J7").Value);
-        Assert.AreEqual(30, ws.Cell("J8").Value);
-        Assert.AreEqual(22, ws.Cell("J9").Value);
-        Assert.AreEqual(22, ws.Cell("J10").Value);
+        Assert.AreEqual(10, ws.Cell("J8").Value);
+        Assert.AreEqual(2, ws.Cell("J9").Value);
+        Assert.AreEqual(2, ws.Cell("J10").Value);
         Assert.AreEqual(2, ws.Cell("J11").Value);
+        Assert.AreEqual(10, ws.Cell("J12").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("J13").Value);
+    }
+
+    [Test]
+    public void Lookup_without_a_match_does_not_read_the_column_number()
+    {
+        // The cell of the number depends on the formula, so a read of the cell is a cycle.
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("J1").FormulaA1 = "IFERROR(VLOOKUP(\"none\",A1:C3,K1,FALSE),0)";
+        ws.Cell("K1").FormulaA1 = "J1+1";
+        Assert.AreEqual(0, ws.Cell("J1").Value);
+        Assert.AreEqual(1, ws.Cell("K1").Value);
     }
 
     [Test]

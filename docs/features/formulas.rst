@@ -347,17 +347,19 @@ result of a function or an operator. The other functions then read all these res
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
-Only ``INDEX`` still uses the first item of an array.
+``INDEX`` still uses the first item of an array. ``VLOOKUP`` and ``HLOOKUP`` do this if the column number or the row number is
+an array.
 
 ``INDEX`` of a range with more than one row and more than one column needs two indexes. So ``INDEX(A1:C3,2)`` is ``#REF!``,
 and ``INDEX(A1:C3,2,0)`` is the second row. An array needs only one index, e.g. ``INDEX({1,2;3,4},2)``.
 
 The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an additional rule:
 
-* If the lookup value is an array, each item of the result uses only the first number. So
+* If the lookup value is an array, each item of the result uses only the first number. So the array formula
   ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
-* A normal formula uses only the first number. So ``SUM(VLOOKUP(2,A1:B9,{1,2},FALSE))`` is the value of the first column. An
-  array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all numbers.
+* If the number is an array, a normal formula uses only the first number and the first lookup value. So
+  ``SUM(VLOOKUP({2;3},A1:B9,{1,2},FALSE))`` is the value of the first column for the lookup value 2.
+* An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all numbers.
 * If one of these numbers is not valid, the complete result is the error of the first such number. For example, the array
   formula ``VLOOKUP(2,A1:B9,{1,3},FALSE)`` is ``#REF!``.
 
@@ -398,14 +400,15 @@ With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference f
 * In an array formula or a dynamic array formula, a few more functions have one result for each reference, e.g. ``ROW``
   and ``RANK``.
 * In these formulas, functions such as ``SUM``, ``MAX`` and ``AVERAGE`` read the first cell of each reference. The
-  operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``.
+  operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``. Only the unary plus
+  gives the value of a reference to one cell, e.g. in ``SUM(+VSTACK(OFFSET(A1,{0;1},0),5))``.
 * In these formulas, functions that move items keep the references in their results, e.g. ``VSTACK``, ``SORT``, ``FILTER`` and
   ``TRANSPOSE``. So ``SUM(VSTACK(OFFSET(A1,{0;1},0),5))`` adds the values of ``A1`` and ``A2`` and ``5``.
 * ``INDEX`` and ``XLOOKUP`` return the reference that they find. ``VLOOKUP``, ``HLOOKUP`` and ``LOOKUP`` return the values of its
   cells.
 * ``SORT`` puts the references in the order of their first rows. ``UNIQUE`` keeps one of the references with the same first row.
-  It keeps each reference to a different sheet. Excel also keeps each reference of ``INDIRECT`` whose text has the name of
-  the sheet. ClosedXML does not do this for the sheet of the formula.
+  It keeps each reference with the name of a sheet, e.g. ``ROWS(UNIQUE(INDIRECT({"A1";"Sheet1!A1"})))`` is 2 in ``Sheet1``.
+  A reference from a spill range, e.g. ``D1#``, from a table, from a defined name or from an intersection has the same rule.
 
 ``N`` gives the values of the cells, e.g. ``SUM(N(OFFSET(A1,{0;2;4},0)))``.
 
@@ -436,7 +439,8 @@ The functions read their arguments as Excel does:
   ``XIRR``.
 * The delimiter of ``TEXTJOIN`` can be a range, a range of sheets or an array. The function uses the delimiters one after the other, and then
   it starts again with the first one. For example, ``TEXTJOIN({",",";"},TRUE,"a","b","c","d")`` is ``a,b;c,d``.
-* If a condition of ``IFS`` is an array, a blank cell in the result is ``0``. ``IF`` and ``SWITCH`` keep it blank.
+* If a condition of ``IFS`` is an array, a blank cell in the result is ``0``. ``IF``, ``SWITCH`` and ``CHOOSE`` have the
+  same rule for an array of conditions or indexes.
 * ``SHEETS`` of a range of sheets, e.g. ``SHEETS(Jan:Mar!A1)``, also counts the chart sheets in the range. ``SUM`` and the other
   functions use only the worksheets.
 * If the result has more than 32,767 characters, ``CONCAT`` and ``TEXTJOIN`` give ``#CALC!``.
@@ -865,8 +869,8 @@ reads, calculates and writes data tables. It has no method that creates one.
 * The calculation uses the input value in each formula between the input cell and the formula of the table.
 * A formula with a random number has a different result for each input value. So a simulation can use a blank input cell.
 * The calculation mode "Automatic except for data tables" has no effect in ClosedXML.
-* If the input cell is in the spill range of a dynamic array formula, the other cells of the range keep their values. The result
-  of Excel for this case is not known.
+* If the input cell is in the range of an array formula with more than one cell, each cell of the table is ``#REF!``. This also
+  applies to a dynamic array formula.
 * If the input cell was deleted, the values above the table or beside it have no effect.
 * A data table that needs the results of a different data table throws ``NotImplementedException``, if the input cell can
   change these results. The cells below and to the right of a dynamic array formula can change with its spill range. So a

@@ -207,6 +207,22 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(true, XLWorkbook.EvaluateExpr(@"ISBLANK(IF(FALSE,,))"));
         }
 
+        // Excel 16 for Windows has these results. The results for CHOOSE and for an omitted argument are not recorded.
+        [TestCase("ISBLANK(IF({TRUE;TRUE},A1:A2))")]
+        [TestCase("ISBLANK(SWITCH({1;1},1,A1:A2))")]
+        [TestCase("ISBLANK(IFS({TRUE;TRUE},A1:A2))")]
+        [TestCase("ISBLANK(CHOOSE({1;1},A1:A2))")]
+        [TestCase("ISBLANK(IF({TRUE;TRUE},,1))")]
+        [Issue("382")]
+        public void Function_with_an_array_of_conditions_gives_zero_for_a_blank_item(string formula)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.AddWorksheet();
+            ws.Cell("C1").SetDynamicFormulaA1(formula);
+            Assert.AreEqual(false, ws.Cell("C1").Value);
+            Assert.AreEqual(false, ws.Cell("C2").Value);
+        }
+
         [Test]
         public void IfError_FirstArgumentNonError_ReturnFirstArgument()
         {

@@ -218,7 +218,7 @@ internal static class DynamicArrays
             return error;
 
         var lines = byColumn ? new TransposedArray(array) : array;
-        var comparer = new LineComparer(lines, ctx.Culture, ctx.HasWorksheet ? ctx.Worksheet : null);
+        var comparer = new LineComparer(lines, ctx.Culture, comparesReferences: true);
 
         // A hash table of the first line of each group of equal lines. The arrays use the memory limit of the
         // calculation, but a dictionary does not. The table has the line number + 1, so 0 is the end of a chain.
@@ -728,21 +728,21 @@ internal static class DynamicArrays
     /// </summary>
     internal sealed class LineComparer
     {
-        private const int OtherSheetRow = -1;
+        private const int ReferenceWithSheet = -1;
 
         private readonly Array _lines;
         private readonly XLTextComparer _textComparer;
-        private readonly XLWorksheet? _referenceSheet;
+        private readonly bool _comparesReferences;
 
         /// <param name="lines">The array with the rows.</param>
         /// <param name="culture">The culture of the comparison of texts.</param>
-        /// <param name="referenceSheet">Compare the references of the array. Two references to this sheet are equal if they have the same
-        ///   first row. References to a different sheet are never equal. Without a sheet, each reference is <c>#VALUE!</c>.</param>
-        internal LineComparer(Array lines, CultureInfo culture, XLWorksheet? referenceSheet = null)
+        /// <param name="comparesReferences">Compare the references of the array. Two references without a sheet are equal if they have the same
+        ///   first row. A reference with a sheet is not equal to any other one, also if it is the sheet of the formula.</param>
+        internal LineComparer(Array lines, CultureInfo culture, bool comparesReferences = false)
         {
             _lines = lines;
             _textComparer = XLTextComparer.Get(culture);
-            _referenceSheet = lines.HasReferences ? referenceSheet : null;
+            _comparesReferences = lines.HasReferences && comparesReferences;
         }
 
         public bool Equals(int x, int y)
@@ -750,7 +750,7 @@ internal static class DynamicArrays
             for (var column = 0; column < _lines.Width; ++column)
             {
                 var row = GetReferenceRow(x, column);
-                if (row != GetReferenceRow(y, column) || row == OtherSheetRow)
+                if (row != GetReferenceRow(y, column) || row == ReferenceWithSheet)
                     return false;
 
                 var left = _lines[x, column];
@@ -782,13 +782,13 @@ internal static class DynamicArrays
             var hash = new HashCode();
             for (var column = 0; column < _lines.Width; ++column)
             {
-                if (_referenceSheet is not null)
+                if (_comparesReferences)
                 {
                     var row = GetReferenceRow(line, column);
                     hash.Add(row);
 
                     // This reference is equal to no other one. The same hash code for many of them makes the search slow.
-                    if (row == OtherSheetRow)
+                    if (row == ReferenceWithSheet)
                         hash.Add(line);
                 }
 
@@ -815,12 +815,11 @@ internal static class DynamicArrays
         /// </summary>
         private int GetReferenceRow(int line, int column)
         {
-            if (_referenceSheet is null || !_lines.GetItem(line, column).TryPickReference(out var reference, out _))
+            if (!_comparesReferences || !_lines.GetItem(line, column).TryPickReference(out var reference, out _))
                 return 0;
 
             var area = reference.Areas[0];
-            var isSameSheet = !reference.IsThreeDimensional && (area.Worksheet is null || area.Worksheet == _referenceSheet);
-            return isSameSheet ? area.FirstAddress.RowNumber : OtherSheetRow;
+            return reference.IsThreeDimensional || area.Worksheet is not null ? ReferenceWithSheet : area.FirstAddress.RowNumber;
         }
     }
 }

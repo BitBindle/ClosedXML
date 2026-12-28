@@ -66,6 +66,7 @@ public class LambdaFunctionTests
     [TestCase("BYROW(E1:G2,LAMBDA(r,r))", "#CALC!")]
     [TestCase("BYROW(E1:G2,LAMBDA(r,SUM(MAP(r,LAMBDA(x,x*x)))))", "14;77")]
     [TestCase("BYROW(E1:G2,SUM)", "6;15")]
+    [TestCase("BYROW(E1:G2,TRANSPOSE)", "#CALC!")] // Excel 16 for Windows
     [TestCase("BYCOL(E1:G2,LAMBDA(c,ROWS(c)&COLUMNS(c)))", "21|21|21")]
     [TestCase("BYROW(NA(),LAMBDA(x,1))", "1")]
     [TestCase("BYROW((A1,A2),SUM)", "#VALUE!")]

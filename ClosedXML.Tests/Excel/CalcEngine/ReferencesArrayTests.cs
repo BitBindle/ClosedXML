@@ -195,6 +195,8 @@ public class ReferencesArrayTests
     [TestCase("UNIQUE(OFFSET(A1,0,{0,0,2}),TRUE,TRUE)", "#CALC!")]
     [TestCase("UNIQUE(OFFSET(A1,{0;0},{0,1}),TRUE)", "#VALUE!;#VALUE!")]
     [TestCase("ROWS(UNIQUE(OFFSET(Other!A1,{0;0},0)))", "2")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"Data!A1\"})))", "2")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"Data!A1\";\"Data!A1\"})))", "2")] // Not recorded
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2))", "#CALC!")]
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1},0),5)", "#CALC!")]
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2),\"x\")", "#VALUE!")]
@@ -223,7 +225,18 @@ public class ReferencesArrayTests
         Assert.AreEqual(expected, CalculateDynamic(wb, formula));
     }
 
-    // The results are not recorded. They follow the rules of the recorded results.
+    [Test]
+    public void Unique_keeps_each_reference_of_a_spill_range()
+    {
+        // The result is not recorded. The spill range has a sheet, as a reference with the name of the sheet.
+        using var wb = CreateWorkbook();
+        wb.Worksheet(1).Cell("R1").SetDynamicFormulaA1("SEQUENCE(2)");
+        Assert.AreEqual("2", CalculateDynamic(wb, "ROWS(UNIQUE(OFFSET(R1#,{0;0},0)))"));
+    }
+
+    // Excel 16 for Windows has the result for the unary plus. The other results are not recorded. They follow the rules of the
+    // recorded results.
+    [TestCase("SUM(+VSTACK(OFFSET(K1,{0;1},0),5))", "16")]
     [TestCase("VSTACK(OFFSET(A1,{0},0),5)", "#VALUE!;5")]
     [TestCase("LOOKUP(2,{1;2;3},OFFSET(B1,{0;1;2},0,2))", "20;30")]
     [TestCase("SORTBY({1;2;3},VSTACK(OFFSET(K25,{0},0),{#REF!},OFFSET(K23,{0},0)))", "3;2;1")]
@@ -281,7 +294,6 @@ public class ReferencesArrayTests
     [TestCase("VLOOKUP({1;2},HSTACK({1;2},OFFSET(K1,{0;1},0)),2,FALSE)", "1;10")]
     [TestCase("SUM(LAMBDA(x,VSTACK(OFFSET(K1,{0;1},0),x))(5))", "16")]
     [TestCase("SUM(MAP(VSTACK(OFFSET(K1,{0;1},0),5),LAMBDA(x,SUM(x))))", "16")]
-    [TestCase("SUM(+VSTACK(OFFSET(K1,{0;1},0),5))", "#VALUE!")]
     [TestCase("@VSTACK(OFFSET(K1,{1;0},0),5)", "10")]
     [TestCase("GROUPBY({1;1},OFFSET(K1,{0;1},0),SUM,0,0)", "1,11")]
     [TestCase("SUM(LAMBDA(f,x,f(f,x,VSTACK(OFFSET(K1,{0;1},0),5)))(LAMBDA(f,n,a,IF(n=0,a,f(f,n-1,TRANSPOSE(a)))),150))", "16")]

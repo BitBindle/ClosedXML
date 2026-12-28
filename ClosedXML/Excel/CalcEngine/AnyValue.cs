@@ -443,13 +443,14 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Unary plus doesn't convert to a number, so the type and the value stay. A reference to more than one cell is an
-        /// operand as in other operators. The result is one cell or an array of the values.
+        /// operand as in other operators. The result is one cell or an array of the values. In an array of references, only a reference
+        /// to one cell has a value.
         /// </summary>
         public AnyValue UnaryPlus(CalcContext context)
         {
             var value = IntersectOperand(this, context);
             if (value.TryPickArray(out var array) && array.HasReferences)
-                return array.Apply(static item => item, context);
+                return ReferencesArray.Read(array, ReferenceItems.OneCell, context);
 
             if (!value.TryPickReference(out var reference, out _) || reference.IsSingleCell())
                 return value;
