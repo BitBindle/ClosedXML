@@ -82,7 +82,6 @@ public class WindowsResultTests
         Assert.AreEqual(2, ws.Cell("J3").Value);
         Assert.AreEqual(20, ws.Cell("J4").Value);
 
-        // These results are not recorded.
         ws.Cell("J5").FormulaA1 = "SUM(VLOOKUP(2,A1:C3,{1,2}))";
         ws.Cell("J6").FormulaA1 = "SUMPRODUCT(VLOOKUP(2,A1:C3,{1,2}))";
         ws.Cell("J7").SetDynamicFormulaA1("SUM(VLOOKUP(2,A1:C3,{1,2}))");
@@ -93,9 +92,9 @@ public class WindowsResultTests
         Assert.AreEqual(2, ws.Cell("J5").Value);
         Assert.AreEqual(22, ws.Cell("J6").Value);
         Assert.AreEqual(22, ws.Cell("J7").Value);
-        Assert.AreEqual(30, ws.Cell("J8").Value);
-        Assert.AreEqual(22, ws.Cell("J9").Value);
-        Assert.AreEqual(22, ws.Cell("J10").Value);
+        Assert.AreEqual(10, ws.Cell("J8").Value);
+        Assert.AreEqual(2, ws.Cell("J9").Value);
+        Assert.AreEqual(2, ws.Cell("J10").Value);
         Assert.AreEqual(2, ws.Cell("J11").Value);
     }
 

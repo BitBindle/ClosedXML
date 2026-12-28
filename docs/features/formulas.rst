@@ -851,8 +851,8 @@ reads, calculates and writes data tables. It has no method that creates one.
 * The calculation uses the input value in each formula between the input cell and the formula of the table.
 * A formula with a random number has a different result for each input value. So a simulation can use a blank input cell.
 * The calculation mode "Automatic except for data tables" has no effect in ClosedXML.
-* If the input cell is in the spill range of a dynamic array formula, the other cells of the range keep their values. The result
-  of Excel for this case is not known.
+* If the input cell is in the range of an array formula with more than one cell, each cell of the table is ``#REF!``. This also
+  applies to a dynamic array formula.
 * If the input cell was deleted, the values above the table or beside it have no effect.
 * A data table that needs the results of a different data table throws ``NotImplementedException``, if the input cell can
   change these results. The cells below and to the right of a dynamic array formula can change with its spill range. So a

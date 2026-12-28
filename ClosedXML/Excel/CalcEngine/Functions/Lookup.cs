@@ -830,9 +830,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return isRowNumber ? GetFoundItem(ctx, table, singleIndex, found) : GetFoundItem(ctx, table, found, singleIndex);
             }
 
-            // A normal formula uses only the first number, also in the argument of a function such as SUM. The body of a LAMBDA is an
-            // array formula.
-            if (ctx is { UseImplicitIntersection: true, IsArrayCalculation: false, LambdaDepth: 0 })
+            // A normal formula uses only the first number, also in the argument of a function such as SUM.
+            if (ctx is { UseImplicitIntersection: true, IsArrayCalculation: false })
                 return GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
 
             if (array is CheckedArray checkedArray)

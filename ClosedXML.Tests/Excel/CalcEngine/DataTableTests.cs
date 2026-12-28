@@ -247,7 +247,7 @@ public class DataTableTests
     }
 
     [Test]
-    public void Input_value_replaces_one_cell_of_a_spill_range()
+    public void Input_value_does_not_replace_the_formula_of_a_spill_range()
     {
         using var wb = new XLWorkbook();
         var ws = (XLWorksheet)wb.AddWorksheet();
@@ -256,7 +256,7 @@ public class DataTableTests
         ws.Cell("C3").Value = 10;
         SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D3"), Point.Parse("A1"), false, false));
 
-        Assert.AreEqual("6;15", GetText(ws, "D2:D3"));
+        Assert.AreEqual("6;#REF!", GetText(ws, "D2:D3"));
     }
 
     [Test]
@@ -489,6 +489,82 @@ public class DataTableTests
         SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("D3:D4"), Point.Parse("Z5"), false, false));
 
         Assert.AreEqual(expected, GetText(ws, "D3:D4"));
+    }
+
+    // Excel 16 for Windows has the results with an input cell in E or G. The cell I5 has a normal formula, so it can be an input cell.
+    [TestCase("E5", "E6*10", "#REF!;#REF!;#REF!")]
+    [TestCase("E5", "SUM(E5:E7)", "#REF!;#REF!;#REF!")]
+    [TestCase("E6", "E6*10", "#REF!;#REF!;#REF!")]
+    [TestCase("E6", "SUM(E5:E7)", "#REF!;#REF!;#REF!")]
+    [TestCase("E6", "H1*10", "#REF!;#REF!;#REF!")]
+    [TestCase("G6", "G6*10", "#REF!;#REF!;#REF!")]
+    [TestCase("G5", "G5+10", "#REF!;#REF!;#REF!")]
+    [TestCase("I5", "I5*10", "10;20;30")]
+    // These results are not recorded. The array formulas in K5 and L5 have one cell.
+    [TestCase("E8", "SUM(E5:E8)", "7;8;9")]
+    [TestCase("K5", "K5*10", "10;20;30")]
+    [TestCase("L5", "L5*10", "10;20;30")]
+    [Issue("483")]
+    public void Input_cell_in_an_array_gives_an_error(string input, string formula, string expected)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = CreateArrayWorkbook(formula))
+        {
+            var ws = (XLWorksheet)wb.Worksheet(1);
+            SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B6:B8"), Point.Parse(input), false, false));
+            Assert.AreEqual(expected, GetText(ws, "B6:B8"));
+            wb.SaveAs(stream);
+        }
+
+        stream.Position = 0;
+        using var loaded = new XLWorkbook(stream);
+        loaded.RecalculateAllFormulas();
+        Assert.AreEqual(expected, GetText((XLWorksheet)loaded.Worksheet(1), "B6:B8"));
+    }
+
+    // The results are not recorded.
+    [TestCase("E6", "H1")]
+    [TestCase("H1", "E6")]
+    [Issue("483")]
+    public void One_input_cell_of_two_in_an_array_gives_an_error(string input1, string input2)
+    {
+        using var wb = CreateArrayWorkbook("H1*10");
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Cell("A5").FormulaA1 = "H1*10";
+        SetTable(ws, XLCellFormula.DataTable2D(Area.Parse("B6:B8"), Point.Parse(input1), false, Point.Parse(input2), false));
+        Assert.AreEqual("#REF!;#REF!;#REF!", GetText(ws, "B6:B8"));
+    }
+
+    // The results are not recorded.
+    [Test]
+    [Issue("483")]
+    public void Change_of_an_array_at_the_input_cell_calculates_the_table_again()
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        ws.Cell("H1").Value = 1;
+        ws.Cell("E5").SetDynamicFormulaA1("SEQUENCE(H1)");
+        ws.Cell("B5").FormulaA1 = "E6*10";
+        ws.Cell("A6").Value = 1;
+        ws.Cell("A7").Value = 2;
+        SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("B6:B7"), Point.Parse("E6"), false, false));
+        Assert.AreEqual("10;20", GetText(ws, "B6:B7"));
+
+        ws.Cell("H1").Value = 3;
+        Assert.AreEqual("#REF!;#REF!", GetText(ws, "B6:B7"));
+
+        ws.Cell("H1").Value = 1;
+        Assert.AreEqual("10;20", GetText(ws, "B6:B7"));
+
+        ws.Range("E6:F6").FormulaArrayA1 = "H1+{1,2}";
+        Assert.AreEqual("#REF!;#REF!", GetText(ws, "B6:B7"));
+
+        ws.Range("E6:F6").Clear();
+        Assert.AreEqual("10;20", GetText(ws, "B6:B7"));
+
+        ws.Cell("H1").Value = 2;
+        wb.RecalculateAllFormulas();
+        Assert.AreEqual("#REF!;#REF!", GetText(ws, "B6:B7"));
     }
 
     [Test]
@@ -784,6 +860,21 @@ public class DataTableTests
         ws.Cell("H10").FormulaA1 = "SUM(B3#)+SUM(D1#)";
         ws.Cell("G11").Value = input;
         SetTable(ws, XLCellFormula.DataTable1D(Area.Parse("H11:H11"), Point.Parse("A1"), false, false));
+        return wb;
+    }
+
+    private static XLWorkbook CreateArrayWorkbook(string formula)
+    {
+        var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("H1").Value = 4;
+        ws.Cell("E5").SetDynamicFormulaA1("SEQUENCE(3)");
+        ws.Range("G5:G7").FormulaArrayA1 = "E5:E7*2";
+        ws.Cell("I5").FormulaA1 = "H1+1";
+        ws.Range("K5:K5").FormulaArrayA1 = "H1+1";
+        ws.Cell("L5").SetDynamicFormulaA1("H1+1");
+        ws.Cell("B5").FormulaA1 = formula;
+        ws.Cell("A6").InsertData(new[] { 1, 2, 3 });
         return wb;
     }
 

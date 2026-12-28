@@ -157,10 +157,10 @@ namespace ClosedXML.Excel.CalcEngine
         public bool IsLambdaParameter(int paramIndex, int argCount) => paramIndex == (LambdaParameter == LastParameter ? argCount - 1 : LambdaParameter);
 
         /// <summary>
-        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>. Excel calculates
-        /// the body of a <c>LAMBDA</c> as an array formula, also in a normal formula.
+        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>. The body of a
+        /// <c>LAMBDA</c> in a normal formula also has it.
         /// </summary>
-        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula && ctx.LambdaDepth == 0;
+        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula;
 
         /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
@@ -195,7 +195,13 @@ namespace ClosedXML.Excel.CalcEngine
 
             // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But INDEX uses only
             // the first item.
-            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem));
+            // VLOOKUP does the same if it has more than one column number.
+            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem) && !HasManyWholeArrayItems(ctx, args));
+        }
+
+        private bool HasManyWholeArrayItems(CalcContext ctx, Span<AnyValue> args)
+        {
+            return WholeArrayParameter < args.Length && !args[WholeArrayParameter.Value].TryPickSingleOrMultiValue(out _, out _, ctx);
         }
 
         /// <summary>
