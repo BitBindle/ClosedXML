@@ -221,11 +221,13 @@ internal sealed class FunctionTable : ScalarArray
     }
 
     /// <summary>
-    /// Get the functions of the first row or of the first column, if all of its items are functions. The first row has priority,
-    /// if it has more than one item.
+    /// Get the functions of the first row or of the first column, if all of its items are functions. If the row and the column have
+    /// several functions, the direction is not clear and Excel has an error.
     /// </summary>
     /// <param name="ctx">The context of the formula.</param>
-    /// <param name="functions">The functions. The array is empty if the first row and the first column also have values.</param>
+    /// <param name="functions">
+    /// The functions. The array is empty if the first row and the first column also have values, or if both have several functions.
+    /// </param>
     /// <param name="labels">
     /// The items of the second row or column, e.g. the texts of <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c>. Excel does not
     /// read more rows or columns.
@@ -235,13 +237,20 @@ internal sealed class FunctionTable : ScalarArray
     {
         functions = GetFunctions(ctx, isColumn: false);
         isVertical = false;
-        if ((functions.Length == 0 || (functions.Length == 1 && _items.Height > 1)) && GetFunctions(ctx, isColumn: true) is { Length: > 0 } column)
+        labels = null;
+        var column = functions.Length <= 1 || _items.Height > 1 ? GetFunctions(ctx, isColumn: true) : [];
+        if (functions.Length > 1 && column.Length > 0)
+        {
+            functions = [];
+            return;
+        }
+
+        if (column.Length > 0 && (functions.Length == 0 || _items.Height > 1))
         {
             functions = column;
             isVertical = true;
         }
 
-        labels = null;
         if (functions.Length == 0 || (isVertical ? _items.Width : _items.Height) == 1)
             return;
 

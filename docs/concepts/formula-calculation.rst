@@ -309,6 +309,8 @@ overload with records to find the formula cells that use such an operation:
 * A criterion of a database function with a ``~`` at the end and without a comparison such as ``=`` or ``<>``.
 * ``PIVOTBY`` with column fields and headers, but without values. Excel does not end this calculation.
 * A lambda of ``GROUPBY`` or ``PIVOTBY`` that returns a range, e.g. ``LAMBDA(x,A1:B2)``.
+* One function of ``GROUPBY`` or ``PIVOTBY`` with a text next to it, e.g. ``HSTACK(SUM,"Sum")``, for several columns with values. If
+  the result has several groups of rows, or a group and a total, some results are missing in Excel.
 
 A cell gets at most one record of each kind. The records don't change the
 values. ``RecalculateDirtyFormulas(failed, records)`` gives the records of the
