@@ -167,6 +167,7 @@ public class TextJoinTests
     // The results are not recorded.
     [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.IncompatibleValue)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,VSTACK(A2:A3))", XLError.IncompatibleValue)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1,A1:A1048576)", XLError.IncompatibleValue)]
     [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2:A3,F1))", 32767)]
     [TestCase("LEN(TEXTJOIN(\"\",TRUE,F1,A2:A3))", 32767)]

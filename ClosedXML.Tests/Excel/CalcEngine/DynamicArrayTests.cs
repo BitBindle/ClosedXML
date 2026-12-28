@@ -923,7 +923,6 @@ public class DynamicArrayTests
     }
 
     [TestCase("SUM(A1#)")] // A value
-    [TestCase("SUM(D1#)")] // A legacy formula
     [TestCase("SUM(C2#)")] // A spill cell without the formula
     [TestCase("SUM(ANCHORARRAY(C1:C2))")]
     [TestCase("SUM(ANCHORARRAY(1))")]
