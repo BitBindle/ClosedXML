@@ -57,6 +57,67 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Create the formula that all data cells of the column have.
+        /// </summary>
+        /// <returns>The formula, or <c>null</c> if a data cell has no formula or a different formula.</returns>
+        internal static XLCalculatedColumnFormula? CreateFromCells(XLTableField field)
+        {
+            var origin = field.FirstDataPoint;
+            var firstCell = field.OwnerTable.Worksheet.Cell(origin.Row, origin.Column);
+            if (!firstCell.HasFormula || GetCellText(field.OwnerTable, GetDataRows(field), origin) is not { Length: > 0 } text)
+                return null;
+
+            return new XLCalculatedColumnFormula(field, origin, text, firstCell.HasDynamicFormula || firstCell.HasArrayFormula, text);
+        }
+
+        /// <summary>
+        /// Write the formula to data cells of the column. A formula that the parser can't read keeps the references of its cell,
+        /// so the method does not write it to a different cell.
+        /// </summary>
+        internal void WriteTo(int firstRow, int lastRow)
+        {
+            if (!IsParsable(_text, _origin))
+                return;
+
+            var sheet = Table.Worksheet;
+            var converter = new TextConverter();
+            var formulaR1C1 = converter.ToR1C1(_text, _origin);
+
+            var isLegacyArray = _isArray && HasLegacyArrays(sheet, firstRow);
+            for (var row = firstRow; row <= lastRow; ++row)
+            {
+                var cell = sheet.Cell(row, _origin.Column);
+                var text = converter.ToA1(formulaR1C1, cell.Point);
+                if (isLegacyArray)
+                    cell.WriteArrayFormulaA1(text);
+                else if (_isArray)
+                    cell.WriteDynamicFormulaA1(text);
+                else
+                    cell.WriteFormulaA1(text);
+            }
+        }
+
+        /// <summary>
+        /// Do the cells above a row have array formulas and not dynamic array formulas? A file has the same mark for the two types,
+        /// so the first one of these formulas in the column has the answer. A column without them gets array formulas, because each
+        /// of them always fits in its cell. A table blocks the spill of a dynamic array formula.
+        /// </summary>
+        private bool HasLegacyArrays(XLWorksheet sheet, int endRow)
+        {
+            for (var row = _field.FirstDataPoint.Row; row < endRow; ++row)
+            {
+                var cell = sheet.Cell(row, _origin.Column);
+                if (cell.HasDynamicFormula)
+                    return false;
+
+                if (cell.HasArrayFormula)
+                    return true;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Get the formula for the field of a copy of the table. The copy has the same cells in a different sheet.
         /// </summary>
         /// <param name="copy">The field of the copy.</param>
@@ -302,6 +363,19 @@ namespace ClosedXML.Excel
 
             var converter = new TextConverter();
             return converter.ToA1(converter.ToR1C1(text, origin), newOrigin);
+        }
+
+        private static bool IsParsable(string text, Point origin)
+        {
+            try
+            {
+                XLCellFormula.GetFormula(text, FormulaConversionType.A1ToR1C1, origin);
+                return true;
+            }
+            catch (ParsingException)
+            {
+                return false;
+            }
         }
 
         private static string Modify(string text, XLTableField field, Point origin, IAstFactory<TransformedSymbol, TransformedSymbol, ModContext> visitor)

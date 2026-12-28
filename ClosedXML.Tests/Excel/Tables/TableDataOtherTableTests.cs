@@ -108,19 +108,21 @@ internal class TableDataOtherTableTests
         }
     }
 
-    [Test]
+    [TestCase(false, "")]
+    [TestCase(true, "3_3")]
     [Issue("283")]
-    public void Record_without_a_value_does_not_copy_the_first_column()
+    [Issue("291")]
+    public void Record_without_a_value_does_not_copy_the_first_column(bool propagateExtraColumns, string expectedValueInOtherColumn)
     {
         using var wb = CreateTable(out var ws, out var table);
         ws.Cell("B3").Value = "x";
         ws.Range("D4:F6").CreateTable("U");
 
-        table.AppendData(new[] { new object[0] });
+        table.AppendData(new[] { new object[0] }, propagateExtraColumns);
 
         Assert.AreEqual("B1:C4", table.RangeAddress.ToString());
         Assert.AreNotEqual("x", ws.Cell("B4").Value);
-        Assert.AreEqual("3_3", ws.Cell("C4").Value);
+        Assert.AreEqual(expectedValueInOtherColumn, ws.Cell("C4").GetString());
     }
 
     // The insert moves all cells of this table, so its header row can have the same text as the data.
