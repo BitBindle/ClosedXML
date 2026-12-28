@@ -222,11 +222,13 @@ namespace ClosedXML.Excel.CalcEngine
             return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is "ja" or "ko" or "zh";
         }
 
-        internal static ScalarValue Asc(CalcContext ctx, string text)
-        {
-            if (!ConvertsWidth())
-                return text;
+        internal static ScalarValue Asc(CalcContext ctx, string text) => ConvertsWidth() ? ToHalfWidth(ctx, text) : text;
 
+        /// <summary>
+        /// Convert the full-width characters to half-width characters, for each display language.
+        /// </summary>
+        internal static ScalarValue ToHalfWidth(CalcContext ctx, string text)
+        {
             // The function converts full-width characters from the Unicode block "Halfwidth and Fullwidth Forms" to half-width
             // variants.
 
@@ -302,14 +304,16 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// The opposite of <see cref="Asc"/>. Excel does it only if its default language is Japanese.
+        /// The opposite of <see cref="Asc"/>.
         /// </summary>
-        internal static ScalarValue Dbcs(CalcContext ctx, string text)
+        internal static ScalarValue Dbcs(CalcContext ctx, string text) => ConvertsWidth() ? ToFullWidth(ctx, text) : text;
+
+        /// <summary>
+        /// Convert the half-width characters to full-width characters, for each display language.
+        /// </summary>
+        internal static string ToFullWidth(CalcContext ctx, string text)
         {
             // The characters from U+FF61 to U+FF9F
-            if (!ConvertsWidth())
-                return text;
-
             const string katakana = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";
             var sb = new StringBuilder(text.Length);
             foreach (var c in text)
