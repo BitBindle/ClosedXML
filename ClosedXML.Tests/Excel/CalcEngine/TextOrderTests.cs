@@ -17,7 +17,7 @@ internal class TextOrderTests
 {
     /// <summary>
     /// Texts in the order of the function <c>SORT</c>. The operator <c>=</c> gives <c>TRUE</c> for the texts of one group.
-    /// The list does not have <c>å</c>, <c>½</c>, fullwidth letters and Japanese texts, because their order is different from Excel.
+    /// The list does not have <c>½</c>, fullwidth letters and Japanese texts, because their order is different from Excel.
     /// </summary>
     private static readonly string[][] Groups =
     [
@@ -26,7 +26,7 @@ internal class TextOrderTests
         ["~"], ["‘"], ["’"], ["“"], ["”"], ["£"], ["€"], ["+"], ["<"], ["="], [">"], ["×"], ["÷"], ["§"], ["©"],
         ["®"], ["°"], ["µ"], ["·"], ["…"], ["•"], ["0"], ["01"], ["1"], ["-1"], ["1,5"], ["1.5"], ["10"], ["11"],
         ["1-1"], ["1a"], ["2"], ["²"], ["3"], ["³"], ["4"], ["5"], ["6"], ["7"], ["8"], ["9"], ["A", "a"], ["a'"],
-        ["a-"], ["'a"], ["-a"], ["--a"], ["ä"], ["a b"], ["a\u00A0b"], ["a\u200Bb"], ["a!b"], ["a\"b"],
+        ["a-"], ["'a"], ["-a"], ["--a"], ["ä"], ["å"], ["a b"], ["a\u00A0b"], ["a\u200Bb"], ["a!b"], ["a\"b"],
         ["a#b"], ["a$b"], ["a%b"], ["a&b"], ["a(b"], ["a)b"], ["a*b"], ["a,b"], ["a.b"], ["a/b"], ["a:b"], ["a;b"],
         ["a?b"], ["a@b"], ["a[b"], ["a\\b"], ["a]b"], ["a^b"], ["a_b"], ["a`b"], ["a{b"], ["a|b"], ["a}b"], ["a~b"],
         ["a’b"], ["a+b"], ["a<b"], ["a=b"], ["a>b"], ["a…b"], ["a0b"], ["a1"], ["a-1"], ["a10"], ["a2"], ["a9b"],
@@ -235,7 +235,7 @@ internal class TextOrderTests
     [Test]
     [Issue("253")]
     public void Comparer_gives_one_order_for_all_texts(
-        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "fi-FI", "fr-CA", "vi-VN", "pl-PL", "es-ES", "is-IS", "ja-JP", "hu-HU", "th-TH", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
+        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "fi-FI", "fr-CA", "vi-VN", "pl-PL", "es-ES", "is-IS", "ja-JP", "hu-HU", "ro-RO", "th-TH", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
     {
         // The comparer does not have the order of all these texts, but the order must stay the same with each other text.
         string[] letters =
@@ -265,6 +265,9 @@ internal class TextOrderTests
         string[] accents =
         [
             "\u00E1", "\u00E0", "\u00E4", "\u00E3", "a\u0304", "\u01E3", "\u00F8", "\u00F6", "\u00F8\u0301", "\u0111e", "d\u00E8", "\u0111\u00E9",
+            "\u33A1\u00E9", "m2\u00E9", "m2\u00E8", "m\u00E92", "\u200E\u00E4", "\u200E\u00E1", "\u2060\u00E1", "a\u034F", "a\u034F\u0301", "\u01C6", "d\u017E",
+            "d\u017A", "ccs\u00E9", "cscs\u00E9", "cscs\u00E8", "\uD835\uDC00\u00E9", "A\u00EA", "a\u00E9", "\uD83C\uDD30\u00E9", "\u02A3\u00E9", "dz\u00E9", "dz\u00EA", "dz\u00E8",
+            "\u0111\u00EA", "\u00B4a", "a\u00B4", "\u212B", "a\u0341", "a\u0344", "a\u0308\u0301", "\u0130\u00E9", "i\u00EA", "i\u00E9", "\u015F", "\u0219", "s\u0327", "\u03AC", "\u03B1", "\uFFFE\u00E9", "\uD83C\u00E9",
             "\u00F1", "\u0148", "\u00E1a\u0308", "\u00E4\u00E1", "a\u00E4", "a\u0001\u0301", "a\u0323\u0308", "\u0142\u00F3", "l\u00F2", "\u00FC", "\u0171",
         ];
         var texts = Groups.SelectMany(group => group).Concat(letters).Concat(accents).Concat(digits).Concat(japanese).Concat(others).ToArray();
@@ -397,6 +400,7 @@ internal class TextOrderTests
     [TestCase("o ó ò ô ö ō õ ő ø œ p")]
     [TestCase("c ć ċ ĉ č ç d")]
     [TestCase("z ź ż ž")]
+    [TestCase("s ś ŝ š ş ș t")]
     [TestCase("u ú ù û ü ŭ ū ũ ů ų ű")]
     [TestCase("e é è ė ê ë ě ĕ ē ę")]
     [TestCase("cote coté côte côté")]
@@ -427,6 +431,13 @@ internal class TextOrderTests
     [TestCase("en-US", "\u00E9\u200D", "\u00E9", 0)]
     [TestCase("en-US", "a\u200D\u00E9\u0001", "a\u00EA", -1)]
     [TestCase("en-US", "\u1EA5", "\u00E2\u0301", 0)]
+    [TestCase("en-US", "\u33A1\u00E9", "m2\u00E9", 0)]
+    [TestCase("en-US", "\u33A1\u00E9", "m2\u00E8", -1)]
+    [TestCase("en-US", "\u200E\u00E4", "\u00E1", 1)]
+    [TestCase("en-US", "\u01C6", "d\u017A", 1)]
+    [TestCase("ro-RO", "\u015F", "\u0219", 0)]
+    [TestCase("tr-TR", "\u0130\u00E9", "i\u00E9", 0)]
+    [TestCase("hu-HU", "ccs\u00E9", "cscs\u00E9", 0)]
     [Issue("453")]
     public void Accents_have_the_order_of_the_alphabet(string culture, string left, string right, int expected)
     {

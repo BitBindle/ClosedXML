@@ -100,8 +100,13 @@ internal sealed class XLTextComparer : StringComparer
         _hasThorn = language is "is" or "fo";
 
         // In Canadian French, the last different accent decides. The accents of Vietnamese are tones with a different order. In
-        // the Nordic languages, letters without the same accents are variants of one letter of the alphabet, e.g. ä and æ.
+        // the Nordic languages, letters without the same accents are variants of one letter of the alphabet, e.g. ä and æ. In Turkish,
+        // İ is the capital letter of i. In Romanian, ş is the same as ș. In Hungarian, ccs is the same as cscs, so the letters have no
+        // fixed position.
         _hasOwnAccents = language is "vi" ||
+                         _isHungarian ||
+                         _compareInfo.Compare("\u0130", "i", CompareOptions.IgnoreCase) == 0 ||
+                         _compareInfo.Compare("\u015F", "\u0219", CompareOptions.IgnoreCase) == 0 ||
                          _compareInfo.Compare("cot\u00E9", "c\u00F4te", CompareOptions.IgnoreCase) > 0 ||
                          _compareInfo.Compare("\u00E4", "\u00E6", CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0;
 
@@ -173,7 +178,7 @@ internal sealed class XLTextComparer : StringComparer
     private int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
         if (IsPlain(x) && IsPlain(y))
-            return CompareLettersAndAccents(x, y);
+            return CompareLettersAndAccents(x, y, haveSameLetters: false);
 
         if (x.SequenceEqual(y))
             return 0;
@@ -186,7 +191,7 @@ internal sealed class XLTextComparer : StringComparer
 
         var result = CompareParts(replacedX, replacedY, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
         if (result == 0)
-            result = CompareLettersAndAccents(replacedX, replacedY);
+            result = CompareLettersAndAccents(replacedX, replacedY, haveSameLetters: true);
 
         if (result == 0)
             result = ComparePositions(x, y, ScriptDigits);
@@ -206,11 +211,17 @@ internal sealed class XLTextComparer : StringComparer
     /// Compare two texts in the order of the language, but with the accents in the order of Excel. The accents matter only if the
     /// letters are the same.
     /// </summary>
-    private int CompareLettersAndAccents(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
+    /// <remarks>
+    /// The language can call two texts with different weights the same, because a few rare characters are the same as two letters.
+    /// The weights also decide then. If not, a third text can be between the two texts.
+    /// </remarks>
+    private int CompareLettersAndAccents(ReadOnlySpan<char> x, ReadOnlySpan<char> y, bool haveSameLetters)
     {
         var result = CompareLetters(x, y);
-        if (result == 0 || _hasOwnAccents || (!AccentWeights.HasAccent(x) && !AccentWeights.HasAccent(y)) ||
-            CompareParts(x, y, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) != 0)
+        if (_hasOwnAccents || (!AccentWeights.CanHaveAccent(x) && !AccentWeights.CanHaveAccent(y)) || x.SequenceEqual(y))
+            return result;
+
+        if (!haveSameLetters && result != 0 && CompareParts(x, y, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) != 0)
             return result;
 
         var accents = AccentWeights.Compare(x, y);

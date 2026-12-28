@@ -9,88 +9,137 @@ namespace ClosedXML.Excel.CalcEngine;
 /// </summary>
 /// <remarks>
 /// A check workbook with Excel for Windows has the order of these accents: acute, grave, dot above, circumflex, diaeresis, caron,
-/// breve, macron, tilde, ring, ogonek, cedilla, double acute, and the line of <c>ø</c>. The order of all other accents is not
-/// recorded. They have the same weight here, so the language decides.
+/// breve, macron, tilde, ring, ogonek, cedilla, comma below, and the line of <c>ø</c>. The double acute is after the cedilla. Its
+/// order with the comma below is not recorded. The order of all other accents is also not recorded. They have the same weight here,
+/// so the language decides.
 /// </remarks>
 internal static class AccentWeights
 {
-    private const int Other = 64;
+    /// <summary>
+    /// The maximum number of letters that one character can have, e.g. <c>㏕</c>.
+    /// </summary>
+    private const int MaxLetters = 3;
+
+    private const byte Other = 64;
+
+    // The character has no single letter of the alphabet, or it is not a letter.
+    private const byte Unknown = byte.MaxValue;
+
     private const char FirstLetter = '\u00C0';
     private const char FirstLetterOfSecondBlock = '\u1E00';
 
-    // The Latin letters with accents.
-    private static readonly byte[] Letters = Create(FirstLetter, '\u024F');
+    // The Latin letters.
+    private static readonly byte[] Letters = Create(FirstLetter, '\u02AF');
     private static readonly byte[] LettersOfSecondBlock = Create(FirstLetterOfSecondBlock, '\u1EFF');
 
-    private static readonly SearchValues<char> Accented = CreateAccented();
-
     /// <summary>
-    /// Does the text have a Latin letter with an accent or an accent as a character?
+    /// Can the text have an accent? The characters of East Asia have none.
     /// </summary>
-    internal static bool HasAccent(ReadOnlySpan<char> text) => text.ContainsAny(Accented);
+    internal static bool CanHaveAccent(ReadOnlySpan<char> text)
+    {
+        return text.ContainsAnyInRange(FirstLetter, '\u2DFF') || text.ContainsAnyInRange('\uA640', '\uABFF') || text.ContainsAnyInRange('\uD800', '\uDFFF');
+    }
 
     /// <summary>
     /// Compare the accents of two texts that have the same letters. The result is 0 if only the language can decide.
     /// </summary>
+    /// <remarks>
+    /// The languages can call two texts with different characters the same, e.g. <c>㎡é</c> and <c>m2é</c>. Such texts have the same
+    /// weights. For this reason, the weights are those of the Latin letters, and all other characters except accents have no effect.
+    /// </remarks>
     internal static int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
-        while (!x.IsEmpty || !y.IsEmpty)
-        {
-            var result = ReadLetter(ref x).CompareTo(ReadLetter(ref y));
-            if (result != 0)
-                return result;
-        }
+        byte[]? rented = null;
+        var length = MaxLetters * (x.Length + y.Length);
+        var buffer = length <= 512 ? stackalloc byte[length] : rented = ArrayPool<byte>.Shared.Rent(length);
+        var weightsY = buffer[(MaxLetters * x.Length)..];
+        var weightsX = buffer[..WriteWeights(x, buffer)];
+        weightsY = weightsY[..WriteWeights(y, weightsY)];
+        var result = weightsX.SequenceCompareTo(weightsY);
+        if (rented is not null)
+            ArrayPool<byte>.Shared.Return(rented);
 
-        return 0;
+        return result;
     }
 
     /// <summary>
-    /// Read one letter and the accents after it, and get the sum of the weights. An empty text has the weight 0.
+    /// Write the sum of the weights of the accents for each Latin letter up to the last letter with an accent.
     /// </summary>
-    private static int ReadLetter(ref ReadOnlySpan<char> text)
+    /// <returns>The number of the weights.</returns>
+    private static int WriteWeights(ReadOnlySpan<char> text, Span<byte> weights)
     {
-        var start = 0;
-        while (start < text.Length && IsIgnored(text[start]))
-            start++;
-
-        if (start == text.Length)
+        var count = 0;
+        var isAfterSymbol = false;
+        while (!text.IsEmpty)
         {
-            text = default;
-            return 0;
+            var c = text[0];
+            var length = 1;
+            if (!TryWrite(c, weights, ref count, ref isAfterSymbol) && !HasNoLatinLetter(c) && Rune.DecodeFromUtf16(text, out var rune, out length) == OperationStatus.Done)
+            {
+                // U+FFFE is not a character, and .NET refuses to normalize it.
+                if (c != '\uFFFE')
+                    WriteParts(rune.ToString().Normalize(NormalizationForm.FormKD), weights, ref count, ref isAfterSymbol);
+            }
+
+            text = text[length..];
         }
 
-        var weight = GetWeight(text[start]);
-        var end = start + 1;
-        for (; end < text.Length && (IsAccent(text[end]) || IsIgnored(text[end])); ++end)
-            weight += GetWeight(text[end]);
+        while (count > 0 && weights[count - 1] == 0)
+            count--;
 
-        text = text[end..];
-        return weight;
+        return count;
     }
 
-    // The languages ignore these characters.
-    private static bool IsIgnored(char c) => char.IsControl(c) || c is '\u200C' or '\u200D';
-
-    private static bool IsAccent(char c) => c is >= '\u0300' and <= '\u036F';
-
-    private static int GetWeight(char c)
+    private static void WriteParts(string parts, Span<byte> weights, ref int count, ref bool isAfterSymbol)
     {
-        if (c < FirstLetter)
-            return 0;
+        // The accent is a symbol, e.g. ´. An accent after it is a part of the symbol.
+        if (parts[0] == ' ')
+        {
+            isAfterSymbol = true;
+            return;
+        }
 
-        if (c - FirstLetter < Letters.Length)
-            return Letters[c - FirstLetter];
-
-        if (c >= FirstLetterOfSecondBlock && c - FirstLetterOfSecondBlock < LettersOfSecondBlock.Length)
-            return LettersOfSecondBlock[c - FirstLetterOfSecondBlock];
-
-        return IsAccent(c) ? GetWeightOfAccent(c) : 0;
+        foreach (var part in parts)
+            TryWrite(part, weights, ref count, ref isAfterSymbol);
     }
 
-    private static int GetWeightOfAccent(char accent) => accent switch
+    private static bool TryWrite(char c, Span<byte> weights, ref int count, ref bool isAfterSymbol)
     {
-        '\u0301' => 14,
-        '\u0300' => 15,
+        var weight = char.IsAsciiLetter(c) ? (byte)0 : GetWeight(c);
+        if (weight == Unknown)
+            return char.IsAscii(c);
+
+        if (!IsAccent(c))
+        {
+            weights[count++] = weight;
+            isAfterSymbol = false;
+        }
+        else if (count > 0 && !isAfterSymbol)
+        {
+            weights[count - 1] = (byte)Math.Min(weights[count - 1] + weight, Unknown);
+        }
+
+        return true;
+    }
+
+    // The characters are kana, Chinese characters, Korean syllables or the characters for private use.
+    private static bool HasNoLatinLetter(char c) => c is >= '\u3000' and <= '\u324F' or >= '\u3400' and <= '\uA63F' or >= '\uAC00' and <= '\uD7FF' or >= '\uE000' and <= '\uFAFF';
+
+    // The last characters of the block are small letters above a letter. The languages compare them as letters.
+    private static bool IsAccent(char c) => c is >= '\u0300' and <= '\u0362';
+
+    private static byte GetWeight(char c) => c switch
+    {
+        >= FirstLetter and <= '\u02AF' => Letters[c - FirstLetter],
+        >= FirstLetterOfSecondBlock and <= '\u1EFF' => LettersOfSecondBlock[c - FirstLetterOfSecondBlock],
+        >= '\u0363' and <= '\u036F' => 0,
+        _ => IsAccent(c) ? GetWeightOfAccent(c) : Unknown,
+    };
+
+    private static byte GetWeightOfAccent(char accent) => accent switch
+    {
+        '\u0301' or '\u0341' => 14,
+        '\u0300' or '\u0340' => 15,
         '\u0307' => 16,
         '\u0302' => 18,
         '\u0308' => 19,
@@ -102,7 +151,12 @@ internal static class AccentWeights
         '\u0328' => 27,
         '\u0327' => 28,
         '\u030B' => 29,
+        '\u0326' => 30,
         '\u0338' => 33,
+        '\u0344' => 14 + 19,
+
+        // The languages ignore U+034F. Letters such as đ have the lines, but Unicode does not define these lines as their parts.
+        '\u034F' or >= '\u0334' and <= '\u0337' => 0,
         _ => Other,
     };
 
@@ -112,30 +166,22 @@ internal static class AccentWeights
         for (var c = first; c <= last; ++c)
         {
             var weight = 0;
-            foreach (var part in c.ToString().Normalize(NormalizationForm.FormD))
+            var letters = 0;
+            foreach (var part in c.ToString().Normalize(NormalizationForm.FormKD))
             {
+                if (IsAccent(part))
+                    weight += GetWeightOfAccent(part);
+                else if (char.IsLetter(part))
+                    letters++;
+
                 // Unicode has no parts for the line of this letter.
                 if (part is 'ø' or 'Ø')
                     weight += GetWeightOfAccent('\u0338');
-                else if (IsAccent(part))
-                    weight += GetWeightOfAccent(part);
             }
 
-            weights[c - first] = (byte)weight;
+            weights[c - first] = letters == 1 ? (byte)weight : Unknown;
         }
 
         return weights;
-    }
-
-    private static SearchValues<char> CreateAccented()
-    {
-        var characters = new StringBuilder();
-        for (var c = '\0'; c < char.MaxValue; ++c)
-        {
-            if (GetWeight(c) > 0)
-                characters.Append(c);
-        }
-
-        return SearchValues.Create(characters.ToString());
     }
 }

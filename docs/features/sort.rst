@@ -48,8 +48,8 @@ not depend on the operating system:
   letter.
 * A soft hyphen does not matter.
 * The accents matter only if the letters are the same. They have the order of Excel for Windows, e.g. *a, á, à, â, ä, ă, ā,
-  ã, å, ą*. The first letter with a different accent decides, so *coté* is before *côte*. In the Nordic languages, Vietnamese
-  and Canadian French, the culture gives the order of the accents.
+  ã, å, ą*. The first letter with a different accent decides, so *coté* is before *côte*. In the Nordic languages, Vietnamese,
+  Canadian French, Turkish, Romanian and Hungarian, the culture gives the order of the accents.
 
 The operators ``=``, ``<`` and ``>`` in formulas use the same rules.
 
