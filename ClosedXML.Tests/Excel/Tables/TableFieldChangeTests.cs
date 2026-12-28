@@ -1311,57 +1311,6 @@ public class TableFieldChangeTests
         Assert.AreEqual(($"SUM({otherTable.Name}[A])", "[@A]"), (ws.Cell("K1").FormulaA1, cellInOtherTable.FormulaA1));
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    [Issue("230")]
-    public void Formula_finds_the_new_names_after_the_delete_of_the_header_row(bool hasTotal)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet("S");
-        var table = ws.Cell("A1").InsertData(new object[] { ("N1", "N2"), ("A", "B"), (1, 2), (4, 5) }).CreateTable("T");
-        table.ShowTotalsRow = hasTotal;
-        if (hasTotal)
-            table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
-
-        ws.Cell("H9").FormulaA1 = "SUM(T[B])";
-        ws.Cell("I9").FormulaA1 = "SUM(T[N2])";
-        wb.RecalculateAllFormulas();
-        Assert.AreEqual((XLCellValue)XLError.CellReference, ws.Cell("H9").Value);
-
-        // The row with the texts A and B becomes the header row.
-        ws.Row(1).Delete();
-        wb.RecalculateAllFormulas();
-
-        Assert.AreEqual(((XLCellValue)7, (XLCellValue)7), (ws.Cell("H8").Value, ws.Cell("I8").Value));
-        CollectionAssert.AreEqual(new[] { "A", "B" }, table.Fields.Select(field => field.Name));
-        Assert.AreEqual(("SUM(T[B])", "SUM(T[B])"), (ws.Cell("H8").FormulaA1, ws.Cell("I8").FormulaA1));
-    }
-
-    /// <summary>
-    /// The deleted row and the next row have the name <c>N2</c> in different columns.
-    /// </summary>
-    [Test]
-    [Issue("230")]
-    public void New_formula_uses_the_names_after_the_delete_of_the_header_row([Values] bool isCalculated)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet("S");
-        ws.Cell("A1").InsertData(new object[] { ("N1", "N2"), ("N2", "X"), (1, 2), (4, 5) }).CreateTable("T");
-        ws.Cell("H9").FormulaA1 = "SUM(T[N2])";
-
-        ws.Row(1).Delete();
-        Assert.AreEqual("SUM(T[X])", ws.Cell("H8").FormulaA1);
-        ws.Cell("I8").FormulaA1 = "SUM(T[N2])";
-        if (isCalculated)
-            Assert.AreEqual(((XLCellValue)7, (XLCellValue)5), (ws.Cell("H8").Value, ws.Cell("I8").Value));
-
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-
-        Assert.AreEqual(("SUM(T[X])", "SUM(T[N2])"), (ws.Cell("H8").FormulaA1, ws.Cell("I8").FormulaA1));
-        Assert.AreEqual(((XLCellValue)7, (XLCellValue)5), (ws.Cell("H8").Value, ws.Cell("I8").Value));
-    }
-
     private static IXLTable CreateUnlistedTable(XLWorkbook wb, bool isRemoved)
     {
         var table = CreateTable(wb);

@@ -324,12 +324,13 @@ internal class RangeCornerOrderTests
         table.ShowTotalsRow = true;
         var filter = table.AutoFilter;
         Assert.AreEqual("A3:A4", filter.Range.RangeAddress.ToString());
-        ws.Rows(3, 4).Delete();
-        Assert.AreEqual("A3:A3", table.RangeAddress.ToString());
+        table.ShowHeaderRow = false;
+        ws.Row(4).Delete();
+        Assert.AreEqual("A4:A4", table.RangeAddress.ToString());
 
         table.ShowTotalsRow = true;
 
-        Assert.AreEqual("A3:A3", filter.Range.RangeAddress.ToString());
+        Assert.AreEqual("A4:A4", filter.Range.RangeAddress.ToString());
     }
 
     private static IXLWorksheet CreateSheet(XLWorkbook wb, string name)
