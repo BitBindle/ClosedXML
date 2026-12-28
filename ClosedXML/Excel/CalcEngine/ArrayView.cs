@@ -5,6 +5,8 @@ namespace ClosedXML.Excel.CalcEngine;
 /// </summary>
 internal abstract class ArrayView(Array original) : Array
 {
+    protected Array Original => original;
+
     public override int Width => original.Width;
 
     public override int Height => original.Height;

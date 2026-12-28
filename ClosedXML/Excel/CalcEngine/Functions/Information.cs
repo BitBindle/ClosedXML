@@ -466,7 +466,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             if (coll.TryPickT0(out var array, out var reference))
-                return array.Apply(x => f(x, ctx), ctx);
+                return GroupItemResults.Create(ctx, array, array.Apply(x => f(x, ctx), ctx));
 
             if (!reference.TryGetSingleCellValue(out var cellValue, ctx))
                 return XLError.IncompatibleValue;

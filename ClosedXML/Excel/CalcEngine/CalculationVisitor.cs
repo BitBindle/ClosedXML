@@ -134,7 +134,7 @@ namespace ClosedXML.Excel.CalcEngine
                 // Excel has a different error for a range of sheets that is the result of a function.
                 return result.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, IsFunctionResult: false }
                     ? reference.ToFunctionResult()
-                    : result;
+                    : GroupItemResults.Select(functionNode.Name, result);
             }
             finally
             {
@@ -153,7 +153,7 @@ namespace ClosedXML.Excel.CalcEngine
                 foreach (var (name, value) in node.Names)
                     context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, value.Accept(context, this));
 
-                return node.Result.Accept(context, this);
+                return GroupItemResults.Select("LET", node.Result.Accept(context, this));
             }
             finally
             {

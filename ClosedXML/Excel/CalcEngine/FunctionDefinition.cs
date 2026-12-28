@@ -200,8 +200,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
-            if (HasGroupItemResults(args))
-                return XLError.IncompatibleValue;
+            ReadFirstValuesOfGroupResults(args);
 
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
@@ -226,9 +225,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup))
                 ReadFirstValuesOfGroups(args);
 
-            if (ctx.IsArrayFormula && HasGroupItemResults(args))
-                return XLError.IncompatibleValue;
-
+            ReadFirstValuesOfGroupResults(args);
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args);
@@ -236,21 +233,26 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Does a parameter of one value get the results of <c>N</c> or <c>T</c> for an array of a group? They have no single value.
+        /// Replace the results for the array of a group with the first result, e.g. for <c>IFERROR</c>.
         /// </summary>
-        private bool HasGroupItemResults(Span<AnyValue> args)
+        private void ReadFirstValuesOfGroupResults(Span<AnyValue> args)
         {
-            for (var i = 0; i < args.Length; ++i)
-            {
-                if (args[i].TryPickArray(out var array) && array is GroupItemResults && HasResultForEachItem(i, args.Length))
-                    return true;
-            }
+            if (!UsesFirstValueOfGroup)
+                return;
 
-            return false;
+            foreach (ref var arg in args)
+            {
+                if (arg.TryPickArray(out var array) && array is GroupItemResults)
+                    arg = array[0, 0].ToAnyValue();
+            }
         }
 
         private void ReadFirstValuesOfGroups(Span<AnyValue> args)
         {
+            // These functions have a result for each value of the array of a group, also in a normal formula.
+            if (RefusesRanges)
+                return;
+
             for (var i = 0; i < args.Length; ++i)
             {
                 if (IsItemParameter(i, args.Length))
@@ -415,7 +417,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return Invoke(ctx, args);
             }
 
-            ctx.HasArrayOperation = true;
+            var isGroupResult = HasGroupResult(args);
+            ctx.HasArrayOperation |= !HasOnlyArraysOfGroups(args);
 
             if (HasSingleResults && HasManyItems(args))
                 RejectLargeResults(ctx, args);
@@ -486,7 +489,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return new ReferencesArray(references);
             }
 
-            return Array.CreateRows(totalRows, totalColumns, GetDistinctHeight(), (result, row) =>
+            var results = Array.CreateRows(totalRows, totalColumns, GetDistinctHeight(), (result, row) =>
             {
                 for (var column = 0; column < totalColumns; ++column)
                 {
@@ -505,6 +508,7 @@ namespace ClosedXML.Excel.CalcEngine
                         : ReferencesArray.GetValueOrFirstCell(arrayResult, 0, 0, ctx);
                 }
             }, ctx);
+            return isGroupResult && !ctx.HasArrayOperation ? new GroupItemResults(results) : results;
 
             AnyValue InvokeForItem(int row, int column)
             {
@@ -577,11 +581,47 @@ namespace ClosedXML.Excel.CalcEngine
                 : result;
         }
 
+        private static bool IsArrayOfGroup(AnyValue value) => value.TryPickArray(out var array) && array is GroupResultArray;
+
+        /// <summary>
+        /// Is the result a <see cref="GroupItemResults"/>, if all arrays of the arguments are arrays of a group?
+        /// </summary>
+        private bool HasGroupResult(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (IsItemParameter(i, args.Length) && args[i].TryPickArray(out var array) && (array is GroupItemResults || (RefusesRanges && array is GroupResultArray)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Are all arguments with more than one value, for a parameter of one value, arrays of a group?
+        /// </summary>
+        private bool HasOnlyArraysOfGroups(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (!IsItemParameter(i, args.Length) || args[i].IsLambda || args[i].TryPickScalar(out _, out _))
+                    continue;
+
+                var isOneValue = args[i].TryPickArray(out var array)
+                    ? array == BlankArgument || array is GroupResultArray or GroupItemResults
+                    : args[i].TryPickReference(out var reference, out _) && reference.IsSingleCell();
+                if (!isOneValue)
+                    return false;
+            }
+
+            return true;
+        }
+
         private void IntersectArguments(CalcContext ctx, Span<AnyValue> args)
         {
             for (var i = 0; i < args.Length; ++i)
             {
-                if (IsParameterSingleValue(i, args.Length))
+                if (IsParameterSingleValue(i, args.Length) && !(RefusesRanges && IsArrayOfGroup(args[i])))
                     args[i] = args[i].ImplicitIntersection(ctx);
             }
         }

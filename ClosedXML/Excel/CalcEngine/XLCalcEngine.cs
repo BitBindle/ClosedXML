@@ -1426,9 +1426,9 @@ namespace ClosedXML.Excel.CalcEngine
             var formula = Parse(expression);
             var result = formula.AstRoot.Accept(ctx, _visitor);
 
-            // LET shows the values of this array, but a function has no single value for the cell.
-            if (formula.AstRoot is FunctionNode && result.TryPickArray(out var array) && array is GroupItemResults)
-                return XLError.IncompatibleValue;
+            // A normal formula shows the first value.
+            if (ctx.IsArrayFormula)
+                result = GroupItemResults.ToFormulaResult(result);
 
             // A cell can't have a lambda.
             return result.IsLambda ? XLError.Calculation : ReferencesArray.ToFirstInNormalFormula(result, ctx);

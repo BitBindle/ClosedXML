@@ -455,7 +455,6 @@ public class GroupedArrayFunctionTests
     [TestCase("SUMPRODUCT(@I*2)", "32")]
     [TestCase("LET(q,1,TYPE(@I))", "1")]
     [TestCase("TYPE(INDEX(GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,DROP(GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(y,{7,8}),0,0),0,1)),0,0),1,2))", "64")]
-    [TestCase("ISTEXT(T(@I))", "#VALUE!")]
     [TestCase("SUM(TYPE(@I))", "1")]
     [TestCase("LET(b,@I,SUMPRODUCT(TYPE(b)))", "64")]
     [TestCase("LET(b,@I,LET(c,1,SUMPRODUCT(TYPE(b))))", "64")]
@@ -472,8 +471,16 @@ public class GroupedArrayFunctionTests
 
     [TestCase("INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0,1)", "9")]
     [TestCase("COUNTA(INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0,1)+0)", "1")]
-    [TestCase("N(INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0,1))", "#VALUE!")]
     [TestCase("SUM(INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)+0,0,1))", "13")]
+
+    // The recorded formulas have @ in Excel and more rows with the same structure. The file has a normal formula without @.
+    [TestCase("COUNT(QUOTIENT(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),2))", "2")]
+    [TestCase("ISERROR(QUOTIENT(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),2))", "FALSE")]
+    [TestCase("QUOTIENT(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),2)", "4")]
+    [TestCase("EOMONTH(INDEX(GROUPBY({\"a\";\"a\"},{7;2},LAMBDA(x,x),0,0),1,2),0)", "31")]
+
+    // This result is not recorded. A similar formula with INDEX(5,0,0) is recorded.
+    [TestCase("N(@I)", "3")]
 
     // This result is not recorded. The operators in LET have the rule of the functions.
     [TestCase("SUMPRODUCT(LET(q,1,@I*2))", "6")]
@@ -522,6 +529,30 @@ public class GroupedArrayFunctionTests
     [TestCase("ROWS(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "2")]
     [TestCase("TYPE(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "64")]
     [TestCase("LET(b,@I,COUNT(N(b)+0))", "3")]
+    [TestCase("N(INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0,1))", "#VALUE!")]
+    [TestCase("ISEVEN(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))", "#VALUE!")]
+    [TestCase("QUOTIENT(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),1)", "#VALUE!")]
+    [TestCase("COUNTA(QUOTIENT(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),1))", "2")]
+    [TestCase("EDATE(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0)", "#VALUE!")]
+    [TestCase("ERF(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))", "#VALUE!")]
+    [TestCase("CONVERT(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),\"m\",\"m\")", "#VALUE!")]
+    [TestCase("SUM(EDATE(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),{0,0}))", "26")]
+    [TestCase("SUM(N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))+{1,2})", "32")]
+    [TestCase("IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))", "9")]
+    [TestCase("IF(N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))>5,\"y\",\"n\")", "y")]
+    [TestCase("N(IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))))", "#VALUE!")]
+    [TestCase("SWITCH(1,1,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))", "9;4")]
+    [TestCase("IFS(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))", "9;4")]
+    [TestCase("SUM(IFERROR(N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)),0))", "9")]
+    [TestCase("ISERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "#VALUE!")]
+    [TestCase("ERROR.TYPE(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "#VALUE!")]
+    [TestCase("ISERROR(ISERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2))))", "#VALUE!")]
+    [TestCase("ISERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2))&\"\")", "#VALUE!")]
+    [TestCase("SUM(--ISERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2))))", "0")]
+    [TestCase("IFERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)),\"x\")", "u")]
+    [TestCase("LET(b,@I,EDATE(b,1))", "34")]
+    [TestCase("LET(b,@I,z,A1:A2,N(b))", "3")]
+    [TestCase("LET(b,@I,z,A1:A2,COUNT(QUOTIENT(b,2)))", "3")]
 
     // These results are not recorded. They have the rule of the last formula for the other operations.
     [TestCase("N(INDEX(GROUPBY({\"a\";\"a\"},{1;3},LAMBDA(x,-x),0,0),1,2))", "-1;-3")]

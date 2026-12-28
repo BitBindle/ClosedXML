@@ -469,8 +469,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (value.TryPickSingleOrMultiValue(out var single, out var array, context))
                 return UnaryArithmeticOp(single, operatorFn, context).ToAnyValue();
 
-            context.HasArrayOperation = true;
-            return array.Apply(arrayConst => UnaryArithmeticOp(arrayConst, operatorFn, context), context);
+            return GroupItemResults.Create(context, array, null, array.Apply(arrayConst => UnaryArithmeticOp(arrayConst, operatorFn, context), context));
         }
 
         private static ScalarValue UnaryArithmeticOp(ScalarValue value, Func<double, double> op, CalcContext ctx)
@@ -642,14 +641,17 @@ namespace ClosedXML.Excel.CalcEngine
             // A single value has no array.
             left.TryPickSingleOrMultiValue(out var leftSingle, out var leftArray, context);
             right.TryPickSingleOrMultiValue(out var rightSingle, out var rightArray, context);
-            context.HasArrayOperation |= leftArray is not null || rightArray is not null;
+            if (leftArray is null && rightArray is null)
+                return func(in leftSingle, in rightSingle, context).ToAnyValue();
 
+            return GroupItemResults.Create(context, leftArray, rightArray, ApplyToArrays(in leftSingle, leftArray, in rightSingle, rightArray, func, context));
+        }
+
+        private static AnyValue ApplyToArrays(in ScalarValue leftSingle, Array? leftArray, in ScalarValue rightSingle, Array? rightArray, BinaryFunc func, CalcContext context)
+        {
             if (leftArray is null)
             {
-                if (rightArray is null)
-                    return func(in leftSingle, in rightSingle, context).ToAnyValue();
-
-                var broadcastedLeftArray = new ScalarArray(leftSingle, rightArray.Width, rightArray.Height);
+                var broadcastedLeftArray = new ScalarArray(leftSingle, rightArray!.Width, rightArray.Height);
                 return broadcastedLeftArray.Apply(rightArray, func, context);
             }
 
