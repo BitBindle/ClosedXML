@@ -156,21 +156,54 @@ public class FileReferenceTests
         Assert.AreEqual((XLCellValue)expected, ws.Evaluate(reference, "A2"));
     }
 
+    [TestCase("INDIRECT(\"T[@x]\")", 1)]
+    [TestCase("SUM(INDIRECT(\"T['@x]\"))", 30)]
+    [TestCase("SUM(INDIRECT(\"T[[@x]]\"))", 30)]
+    [Issue("481")]
+    public void Text_of_a_reference_has_the_operator(string formula, double expected)
+    {
+        using var wb = CreateTableWithOperatorInNames();
+
+        wb.Worksheet(1).Cell("E2").FormulaA1 = formula;
+
+        Assert.AreEqual((XLCellValue)expected, wb.Worksheet(1).Cell("E2").Value);
+    }
+
+    // FORMULATEXT gives the text that a user writes. The results of Excel are not recorded.
+    [TestCase("SUM(T['@x])")]
+    [TestCase("SUM(T[[x]:['@x]])")]
+    [TestCase("SUM(T[['@x]:[x]])")]
+    [TestCase("SUM(T[[#Data],['@x]])")]
+    [TestCase("SUM(T[a'@b])")]
+    [TestCase("T[@['@x]]")]
+    [TestCase("T[@x]")]
+    [Issue("481")]
+    public void Formula_text_has_an_apostrophe_before_the_operator_in_a_column_name(string formula)
+    {
+        using var wb = CreateTableWithOperatorInNames();
+        var ws = wb.Worksheet(1);
+        ws.Cell("E2").FormulaA1 = formula;
+        ws.Cell("F2").FormulaA1 = "FORMULATEXT(E2)";
+
+        Assert.AreEqual("=" + formula, ws.Cell("F2").Value);
+    }
+
     [Test]
     [Issue("481")]
     public void Column_in_a_file_can_start_with_the_operator([Values("T[@x]", "T['@x]", "T[[@x]]")] string reference)
     {
         // The specification reads the first text as the column @x. The text that Excel writes is not recorded.
         using var wb = CreateTableWithOperatorInNames();
-        wb.Worksheet(1).Cell("E2").FormulaA1 = "SUM(T[['@x]])";
+        wb.Worksheet(1).Cell("E2").FormulaA1 = "SUM(T[['@x]],F2#)";
+        wb.Worksheet(1).Cell("F2").SetDynamicFormulaA1("{1;2}");
         using var file = PackageEditor.Save(wb);
         using var changed = PackageEditor.Edit(file, "xl/worksheets/sheet1.xml", xml => xml.Replace("T[[@x]]", reference));
 
         using var loaded = new XLWorkbook(changed);
         loaded.RecalculateAllFormulas();
 
-        Assert.AreEqual("SUM(T[[@x]])", loaded.Worksheet(1).Cell("E2").FormulaA1);
-        Assert.AreEqual((XLCellValue)30, loaded.Worksheet(1).Cell("E2").Value);
+        Assert.AreEqual("SUM(T[[@x]],F2#)", loaded.Worksheet(1).Cell("E2").FormulaA1);
+        Assert.AreEqual((XLCellValue)33, loaded.Worksheet(1).Cell("E2").Value);
     }
 
     [TestCase("[@Number]*2", 4)]

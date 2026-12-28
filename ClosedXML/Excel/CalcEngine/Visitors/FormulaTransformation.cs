@@ -202,7 +202,7 @@ internal static partial class FormulaTransformation
     /// Get the formula for a text from a file. A formula from a user has the same form. In a file, <c>T[@Sales]</c> is a column with
     /// the name <c>@Sales</c>. See <see cref="ThisRowOperator"/>.
     /// </summary>
-    internal static string ReadFileText(string formula) => ThisRowOperator.AddColumnBrackets(RestoreSpillOperator(formula));
+    internal static string ReadFileText(string formula) => RestoreSpillOperator(ThisRowOperator.AddColumnBrackets(formula));
 
     /// <summary>
     /// Replace the function of the spill range operator with the operator (e.g. <c>SUM(_xlfn.ANCHORARRAY(D1))</c>
