@@ -126,14 +126,20 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Is a point the separator of a date in the culture? In Korean, .NET gives the separator with a space after the point.
-        /// The user can change the separator in Windows. Excel then still uses the separator that the culture has without the
-        /// change. A computer with English (Switzerland) and the separator <c>/</c> has the results of a point.
         /// </summary>
         public static bool HasPointInDate(CultureInfo culture)
         {
-            return culture.DateTimeFormat.DateSeparator == "." ||
-                   culture.TwoLetterISOLanguageName == "ko" ||
-                   CultureInfo.GetCultureInfo(culture.Name).DateTimeFormat.DateSeparator == ".";
+            return culture.DateTimeFormat.DateSeparator == "." || culture.TwoLetterISOLanguageName == "ko";
+        }
+
+        /// <summary>
+        /// Is a point in a time not a decimal separator, because a date can have points? The user can change the date separator in
+        /// Windows. A point as the default separator of the culture then still has this effect. The recorded computer has English
+        /// (Switzerland) and the changed separator <c>/</c>.
+        /// </summary>
+        public static bool HasPointOnlyInDate(CultureInfo culture)
+        {
+            return HasPointInDate(culture) || CultureInfo.GetCultureInfo(culture.Name).DateTimeFormat.DateSeparator == ".";
         }
 
         /// <summary>

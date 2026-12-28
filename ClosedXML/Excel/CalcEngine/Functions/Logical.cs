@@ -80,7 +80,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return error;
 
                 // An omitted value and the blank result of a function become 0, for example in IFS(TRUE,IFERROR(A1,1)). A blank
-                // cell stays blank, also as an item of a range.
+                // cell stays blank. An item of an array also stays blank, if the condition is an array.
                 if (isTrue)
                     return args[i + 1].IsBlank || FunctionDefinition.IsBlankResult(args[i + 1]) ? 0 : GetSelectedValue(args[i + 1]);
             }

@@ -671,7 +671,7 @@ namespace ClosedXML.Excel.CalcEngine
                                      text.AsSpan(0, point).Count(':') is 1 or 2 &&
                                      point + 1 < text.Length &&
                                      !text.AsSpan(point + 1).ContainsAnyExceptInRange('0', '9') &&
-                                     DateTimeParser.HasPointInDate(culture);
+                                     DateTimeParser.HasPointOnlyInDate(culture);
             return TryParseTime(hasIgnoredFraction ? text[..point] : text, culture, out serialTime);
         }
 

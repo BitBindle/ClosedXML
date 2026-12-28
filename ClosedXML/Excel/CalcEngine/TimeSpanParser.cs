@@ -33,7 +33,7 @@ namespace ClosedXML.Excel.CalcEngine
             var decimalSeparator = ci.NumberFormat.NumberDecimalSeparator;
 
             // If a date of the culture can have points, Excel does not read a point in a time, e.g. in de-CH.
-            var hasFraction = decimalSeparator != "." || !DateTimeParser.HasPointInDate(ci);
+            var hasFraction = decimalSeparator != "." || !DateTimeParser.HasPointOnlyInDate(ci);
             result = default;
             var i = 0;
             SkipWhitespace(ref i, s);

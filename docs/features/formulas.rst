@@ -445,6 +445,9 @@ The functions read their arguments as Excel does:
   ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``TEXTAFTER``, ``TEXTBEFORE``, ``TEXTSPLIT``, ``UNIQUE``, ``WRAPCOLS`` and
   ``WRAPROWS``. The numbers of ``CHOOSECOLS`` and ``CHOOSEROWS`` also give ``#REF!``. In an array formula, these functions
   give ``#VALUE!`` if a function returns the range of sheets, e.g. ``TEXTAFTER(1,IF(TRUE,Jan:Mar!A1))``.
+* A range of sheets in parentheses is not a reference. So ``AREAS((Jan:Mar!A1))`` is ``#NAME?``.
+* In ``Data!A1:B3:C5``, the reference ``C5`` is on the sheet of the formula. So ``SUM(Data!A1:B3:C5)`` is ``#VALUE!`` in a
+  different sheet. Write ``SUM(Data!A1:B3:Data!C5)``.
 * Functions such as ``SUM``, ``MAX``, ``NPV`` and ``AND`` read the single values before the arrays and the references. So
   ``SUM(B2,"a")`` is ``#VALUE!``, also if ``B2`` has a different error. ``MODE`` also reads a single cell before a larger
   range. If the single cell is blank, the result is ``#VALUE!``. A single cell with a text or a logical value has no effect.

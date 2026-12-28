@@ -386,7 +386,7 @@ internal sealed class CalcContext
     }
 
     /// <summary>
-    /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>.
+    /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>. For a normal formula, it is only the cell of the formula.
     /// </summary>
     /// <param name="value">A reference to the cell of the formula.</param>
     internal AnyValue GetSpillRange(AnyValue value)

@@ -4,7 +4,7 @@ using NUnit.Framework;
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
 /// <summary>
-/// Recorded results of Excel 16 for Windows. A comment marks each result that is not recorded.
+/// Recorded results of Excel 16 for Windows that were different in ClosedXML, and similar formulas. A comment marks each result that is not recorded.
 /// </summary>
 [TestFixture]
 public class WindowsResultTests
@@ -38,6 +38,7 @@ public class WindowsResultTests
         ws.Range("J1:J2").FormulaArrayA1 = "IFS({TRUE;TRUE},Z1:Z2)&\"|\"";
         Assert.AreEqual("|", ws.Cell("J1").Value);
         Assert.AreEqual("|", ws.Cell("J2").Value);
+        Assert.AreEqual("|", ws.Evaluate("IFS({TRUE;TRUE},IFERROR(Z1,1))&\"|\""));
         Assert.AreEqual(0, ws.Evaluate("COUNT(IFS({TRUE;TRUE},Z1:Z2))"));
         Assert.AreEqual("0|", ws.Evaluate("IFS(TRUE,)&\"|\""));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(Z1,1)"));
