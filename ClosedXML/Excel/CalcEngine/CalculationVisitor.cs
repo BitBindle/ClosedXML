@@ -95,9 +95,6 @@ namespace ClosedXML.Excel.CalcEngine
                 return CallLambda(context, new NameNode(functionNode.Prefix, functionNode.Name).GetValue(context, isCall: true), parameters);
             }
 
-            // A lambda that calls itself needs a condition that stops the calls. So a lambda evaluates only the used
-            // argument of IF.
-            var selectsArgument = context.LambdaDepth > 0 && XLHelper.FunctionComparer.Equals(functionNode.Name, "IF");
             int? selected = null;
             var pool = _argsPool.Rent(parameters.Count);
             var args = new Span<AnyValue>(pool, 0, parameters.Count);
@@ -123,8 +120,14 @@ namespace ClosedXML.Excel.CalcEngine
                     context.IsArrayCalculation = isArrayCalculation;
                     context.IsLetInArgument = isLetInArgument;
 
-                    if (selectsArgument && i == 0)
-                        selected = GetSelectedArgument(context, args[0]);
+                    // A lambda that calls itself needs a condition that stops the calls. And a recursion without an end stops the complete
+                    // formula. So the calculation evaluates only the used argument, as Excel does.
+                    if (i == 0 && fn.ArgumentSelector is not null)
+                    {
+                        // A single item is a condition of a recursion, e.g. IF({1}*n=0,0,n+F(n-1)).
+                        var acceptsItem = context.LambdaDepth > 0 && XLHelper.FunctionComparer.Equals(functionNode.Name, "IF");
+                        selected = GetSelectedArgument(context, fn.ArgumentSelector, args[0], acceptsItem);
+                    }
                 }
 
                 var result = !context.IsArrayCalculation
@@ -285,8 +288,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (!lambda.AcceptsArgumentCount(arguments.Count))
                 return XLError.IncompatibleValue;
 
-            var isArrayCalculation = context.IsArrayCalculation;
-            var isLetInArgument = context.IsLetInArgument;
+            // The filter of the exception runs before the inner calls restore the depth.
+            var isOutermost = context.LambdaDepth == 0;
             try
             {
                 var args = new AnyValue[arguments.Count];
@@ -295,12 +298,10 @@ namespace ClosedXML.Excel.CalcEngine
 
                 return FirstResultArray.Create(context, lambda.Call(context, args));
             }
-            catch (ExpressionParseException ex) when (ex.IsTooDeep && context.LambdaDepth == 0)
+            catch (ExpressionParseException ex) when (ex is { IsTooDeep: true, IsRecursion: false } && isOutermost)
             {
-                // An argument needs the full stack. The outermost call gets the error, as in the call itself.
-                context.IsArrayCalculation = isArrayCalculation;
-                context.IsLetInArgument = isLetInArgument;
-                return XLError.NumberInvalid;
+                // An argument needs the full stack.
+                throw ExpressionParseException.CreateForRecursion();
             }
         }
 
@@ -342,27 +343,36 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Get the index of the argument that is the result of <c>IF</c>. It is <c>0</c> if the condition is an error,
-        /// and <c>null</c> if the condition has more than one value.
+        /// Get the index of the only argument that the function uses after its first argument. It is <c>0</c> if the function uses no
+        /// other argument. It is <c>null</c> if the first argument is an array, because the size of the result comes from all arguments.
         /// </summary>
-        private static int? GetSelectedArgument(CalcContext context, AnyValue condition)
+        /// <param name="context">The context of the calculation.</param>
+        /// <param name="selector">Gets the index from the value of the first argument.</param>
+        /// <param name="value">The first argument.</param>
+        /// <param name="acceptsItem">
+        /// Is an array with one item a single value? Then <c>IF</c> in a lambda can stop a recursion, but the result does not have the
+        /// size of the unused argument.
+        /// </param>
+        private static int? GetSelectedArgument(CalcContext context, Func<CalcContext, ScalarValue, int> selector, AnyValue value, bool acceptsItem)
         {
-            condition = ReferencesArray.ToFirstInNormalFormula(condition, context);
-            if (!context.IsArrayCalculation)
-                condition = condition.ImplicitIntersection(context);
-
-            if (!condition.TryPickSingleOrMultiValue(out var single, out var array, context))
-            {
-                if (array.Width != 1 || array.Height != 1)
-                    return null;
-
-                single = array[0, 0];
-            }
-
-            if (!single.TryCoerceLogicalOrBlankOrNumberOrText(out var isTrue, out _))
+            // IFERROR and IFNA return the lambda, and the others give an error for it.
+            if (value.IsLambda)
                 return 0;
 
-            return isTrue ? 1 : 2;
+            value = ReferencesArray.ToFirstInNormalFormula(value, context);
+            if (!context.IsArrayCalculation)
+                value = value.ImplicitIntersection(context);
+
+            if (!value.TryPickSingleOrMultiValue(out var single, out var array, context))
+            {
+                if (!acceptsItem || array.Width != 1 || array.Height != 1)
+                    return null;
+
+                // The item can also be an array. A reference in an array is an error for IF.
+                single = NestedArray.GetFirstValue(array.GetItem(0, 0)).TryPickScalar(out var item, out _) ? item : XLError.IncompatibleValue;
+            }
+
+            return selector(context, single);
         }
 
         public AnyValue Visit(CalcContext context, PrefixNode node)

@@ -70,6 +70,12 @@ namespace ClosedXML.Excel.CalcEngine
         public bool HasOneResultForOperator { get; set; }
 
         /// <summary>
+        /// A method that gets the index of the only argument that the function uses, from the value of the first argument. It returns
+        /// <c>0</c> if the function uses no other argument. The value is <c>null</c> for a function that uses all arguments.
+        /// </summary>
+        public Func<CalcContext, ScalarValue, int>? ArgumentSelector { get; set; }
+
+        /// <summary>
         /// Does the function apply the implicit intersection to its argument itself? Then it gets a <see cref="FirstResultArray"/>, e.g.
         /// <c>SINGLE</c>, which is the operator <c>@</c> in a file.
         /// </summary>

@@ -1427,10 +1427,17 @@ namespace ClosedXML.Excel.CalcEngine
         private AnyValue EvaluateFormula(string expression, CalcContext ctx)
         {
             var formula = Parse(expression);
-            var result = GroupItemResults.ToFormulaResult(ctx, formula.AstRoot.Accept(ctx, _visitor));
+            try
+            {
+                var result = GroupItemResults.ToFormulaResult(ctx, formula.AstRoot.Accept(ctx, _visitor));
 
-            // A cell can't have a lambda.
-            return result.IsLambda ? XLError.Calculation : ReferencesArray.ToFirstInNormalFormula(result, ctx);
+                // A cell can't have a lambda.
+                return result.IsLambda ? XLError.Calculation : ReferencesArray.ToFirstInNormalFormula(result, ctx);
+            }
+            catch (ExpressionParseException ex) when (ex.IsRecursion)
+            {
+                return XLError.NumberInvalid;
+            }
         }
 
         /// <summary>

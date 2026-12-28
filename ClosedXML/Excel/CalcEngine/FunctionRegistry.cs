@@ -178,6 +178,12 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set <see cref="FunctionDefinition.ArgumentSelector"/> for a function.
+        /// </summary>
+        public void EvaluateOnlySelectedArgument(string functionName, Func<CalcContext, ScalarValue, int> selector) =>
+            _func[functionName].ArgumentSelector = selector;
+
+        /// <summary>
         /// Set <see cref="FunctionDefinition.IntersectsArgument"/> for a function.
         /// </summary>
         public void KeepFirstResult(string functionName) => _func[functionName].IntersectsArgument = true;
