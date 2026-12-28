@@ -380,6 +380,7 @@ The functions read their arguments as Excel does:
   rule: ``ADDRESS``, ``DATE``, ``DOLLAR``, ``FACT``, ``FIND``, ``FIXED``, ``HLOOKUP``, ``INDEX``, ``LEFT``, ``MAKEARRAY``,
   ``MUNIT``, ``RANDARRAY``, ``REPLACE``, ``RIGHT``, ``ROUND``, ``SEARCH``, ``SEQUENCE``, ``SUBSTITUTE``, ``TEXTAFTER``,
   ``TEXTBEFORE``, ``TIME``, ``VLOOKUP``, ``WEEKDAY``, ``WEEKNUM``, ``XLOOKUP``, ``XMATCH`` and the database functions.
+  ``SORT`` uses the next lower whole number for the index and the order, also if a number is negative.
   For a negative number, the limit of ``ADDRESS``, ``DATE``, ``TIME``, ``XLOOKUP`` and ``XMATCH`` is 2\ :sup:`-23`.
 * ``ISEVEN`` and ``ISODD`` use the next whole number, if a number is less than 1E-10 below it. For example,
   ``ISODD(2.99999999999)`` is ``TRUE``.
@@ -411,8 +412,10 @@ The functions read their arguments as Excel does:
   range.
 * ``AND``, ``OR`` and ``XOR`` skip a text that is not ``TRUE`` or ``FALSE``, e.g. in ``AND(TRUE,"x")``. If no argument has
   a logical value, the result is ``#VALUE!``.
+* A union is ``#VALUE!`` in ``MODE``, ``MODE.MULT``, ``MODE.SNGL``, ``COUNTBLANK`` and the functions with a criterion, e.g.
+  ``COUNTIF``. It is ``#N/A`` in ``XMATCH`` and ``XLOOKUP``.
+* ``WORKDAY.INTL`` reads a blank cell of the holidays as the first day of the calendar. The similar functions ignore the cell.
 * ``SERIESSUM`` skips a blank coefficient. So ``SERIESSUM(2,0,1,B1:B3)`` with a blank ``B2`` is ``B1+2*B3``.
-* A union is ``#VALUE!`` in ``MODE``, ``MODE.MULT`` and ``MODE.SNGL``.
 * ``CUMIPMT``, ``CUMPRINC``, ``FACTDOUBLE``, ``MROUND``, ``QUOTIENT``, ``RANDBETWEEN``, ``SERIESSUM``, ``SQRTPI``,
   ``WEEKNUM``, ``WORKDAY``, ``WORKDAY.INTL``, the rate of ``XNPV`` and the guess of ``XIRR`` don't accept a logical
   value. The result is ``#VALUE!``.

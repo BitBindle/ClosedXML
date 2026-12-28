@@ -29,7 +29,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("HYPERLINK", 1, 2, Adapt(Hyperlink), FunctionFlags.Scalar | FunctionFlags.SideEffect); // Creates a shortcut or jump that opens a document stored on a network server, an intranet, or the Internet
             ce.RegisterFunction("INDEX", 2, 4, AdaptIndex(Index), FunctionFlags.Range | FunctionFlags.UsesFirstItem | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Uses an index to choose a value from a reference or array
             ce.RegisterFunction("INDIRECT", 1, 2, AdaptLastOptional(Indirect, true), FunctionFlags.ReturnsReferences | FunctionFlags.Volatile); // Returns a reference indicated by a text value
-            ce.RegisterFunction("LOOKUP", 2, 3, AdaptLastOptional(LookupFunction), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0); // Looks up values in a vector or array
+            ce.RegisterFunction("LOOKUP", 2, 3, AdaptLastOptional(LookupFunction), FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue, AllowRange.Except, 0); // Looks up values in a vector or array
             ce.RegisterFunction("MATCH", 2, 3, AdaptMatch(Match), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Looks up values in a reference or array
             ce.RegisterFunction("OFFSET", 3, 5, AdaptOffset(Offset), FunctionFlags.Range | FunctionFlags.ReturnsReferences | FunctionFlags.ReturnsArray | FunctionFlags.Volatile | FunctionFlags.KeepsSingleValue, AllowRange.Only, 0); // Returns a reference offset from a given reference
             ce.RegisterFunction("ROW", 0, 1, Row, FunctionFlags.Range | FunctionFlags.ReturnsArray, AllowRange.All); // Returns the row number of a reference
@@ -167,13 +167,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 array = new ReferenceArray(reference.Areas[0], ctx);
             }
 
-            // The search goes before an error in the row number.
-            var rowIndex = rowNumber is not null ? (int)XLMath.ToWholeNumber(rowNumber.Value) - 1 : 0;
-            if (rowIndex < 0)
-                return XLError.IncompatibleValue;
-            if (rowIndex >= array.Height)
-                return XLError.CellReference;
-
             var transposedArray = new TransposedArray(array);
             var foundColumn = approximateSearchFlag
                 ? MatchAscending(ctx, lookupValue, transposedArray, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture))
@@ -181,7 +174,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (foundColumn == -1)
                 return XLError.NoValueAvailable;
 
-            return rowNumber is not null ? array[rowIndex, foundColumn].ToAnyValue() : XLError.CellReference;
+            // The search goes before an error in the row number.
+            return GetIndex(rowNumber, array.Height).TryPickT0(out var rowIndex, out var error) ? array[rowIndex, foundColumn].ToAnyValue() : error;
         }
 
         private static AnyValue Hyperlink(CalcContext ctx, string linkLocation, ScalarValue? friendlyName)
@@ -462,8 +456,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (lookupValues.IsError)
                 return lookupValues;
 
+            // An empty argument is not a blank cell.
+            if (lookupValues.IsBlank)
+                return XLError.IncompatibleValue;
+
             if (resultValues is { IsError: true })
                 return resultValues.Value;
+
+            if (resultValues is { IsBlank: true })
+                return XLError.IncompatibleValue;
 
             // Only the lookup value is converted to 0, not the values in the array.
             if (lookupValue.IsBlank)
@@ -777,20 +778,32 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 array = new ReferenceArray(reference.Areas[0], ctx);
             }
 
-            // The search goes before an error in the column number.
-            var columnIdx = columnNumber is not null ? (int)XLMath.ToWholeNumber(columnNumber.Value) - 1 : 0;
-            if (columnIdx < 0)
-                return XLError.IncompatibleValue;
-            if (columnIdx >= array.Width)
-                return XLError.CellReference;
-
             var foundRow = approximateSearchFlag
                 ? MatchAscending(ctx, lookupValue, array, ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture))
                 : ExactSearch(ctx, lookupValue, array);
             if (foundRow == -1)
                 return XLError.NoValueAvailable;
 
-            return columnNumber is not null ? array[foundRow, columnIdx].ToAnyValue() : XLError.CellReference;
+            // The search goes before an error in the column number.
+            return GetIndex(columnNumber, array.Width).TryPickT0(out var columnIndex, out var error) ? array[foundRow, columnIndex].ToAnyValue() : error;
+        }
+
+        /// <summary>
+        /// Get the 0-based index of a row or a column in the table of <c>HLOOKUP</c> or <c>VLOOKUP</c>.
+        /// </summary>
+        /// <param name="number">The 1-based number. It is null for a cell with an error.</param>
+        /// <param name="count">The number of rows or columns in the table.</param>
+        private static OneOf<int, XLError> GetIndex(double? number, int count)
+        {
+            if (number is null)
+                return XLError.CellReference;
+
+            // A number that is less than each whole number of 32 bits has the same error as a number that is too large.
+            var whole = XLMath.ToLowerWholeNumber(number.Value);
+            if (whole <= int.MinValue || whole > count)
+                return XLError.CellReference;
+
+            return whole >= 1 ? (int)whole - 1 : XLError.IncompatibleValue;
         }
 
         private static AnyValue RowsOrColumns(AnyValue value, bool rows)

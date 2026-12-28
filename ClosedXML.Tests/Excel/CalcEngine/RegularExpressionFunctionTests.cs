@@ -48,7 +48,8 @@ public class RegularExpressionFunctionTests
     [TestCase("REGEXEXTRACT(\"john@example\",\"(\\w+)@(\\w+)\",2)", "john,example")]
     [TestCase("REGEXEXTRACT(\"b\",\"(a)?(b)\",2)", ",b")] // A group without a match is an empty text
     [TestCase("REGEXEXTRACT(\"abc\",\"b\",2)", "#VALUE!")]
-    [TestCase("REGEXEXTRACT(\"abc\",\"x\",2)", "#N/A")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"x\",2)", "#VALUE!")]
+    [TestCase("REGEXEXTRACT(\"abc\",\"(x)\",2)", "#N/A")]
     [TestCase("REGEXEXTRACT(\"abc\",\"x\")", "#N/A")]
     [TestCase("REGEXEXTRACT(\"abc\",\"x\",1)", "#N/A")]
     [TestCase("REGEXEXTRACT(\"abc\",\"B\",0,1)", "b")]

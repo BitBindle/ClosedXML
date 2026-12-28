@@ -124,7 +124,7 @@ internal static class DynamicArrays
             if (!GetItem(indexes, i).ToNumber(ctx).TryPickT0(out var index, out error))
                 return error;
 
-            index = Math.Truncate(index);
+            index = XLMath.ToLowerWholeNumber(index);
             if (index < 1 || index > lines.Width)
                 return XLError.IncompatibleValue;
 
@@ -323,13 +323,21 @@ internal static class DynamicArrays
         if (!ToScalarValue(args[0], ctx).TryPickT0(out var target, out var error) || target.TryPickError(out error))
             return error;
 
-        if (!TryGetArray(args[1], ctx, out lookupArray, out error) ||
+        // Excel reads the arguments in their order. An empty argument is not a blank cell.
+        for (var i = 1; i < modeIndex && i < 3; ++i)
+        {
+            if (args[i].TryPickError(out error))
+                return error;
+
+            if (args[i].IsBlank)
+                return XLError.IncompatibleValue;
+        }
+
+        var isUnion = args[1].IsUnion;
+        if ((!isUnion && !TryGetArray(args[1], ctx, out lookupArray, out error)) ||
             !TryGetNumber(args, modeIndex, 0, ctx, out var matchNumber, out error) ||
             !TryGetNumber(args, modeIndex + 1, 1, ctx, out var searchNumber, out error))
             return error;
-
-        if (lookupArray.Width > 1 && lookupArray.Height > 1)
-            return XLError.IncompatibleValue;
 
         var matchMode = XLMath.ToLowerWholeNumber(matchNumber);
         var searchMode = XLMath.ToLowerWholeNumber(searchNumber);
@@ -341,6 +349,16 @@ internal static class DynamicArrays
         var isBinarySearch = searchMode is -2 or 2;
         if (matchMode >= 2 && isBinarySearch)
             return XLError.IncompatibleValue;
+
+        // Excel does not search in more than one area.
+        if (isUnion)
+            return XLError.NoValueAvailable;
+
+        if (lookupArray!.Width > 1 && lookupArray.Height > 1)
+            return XLError.IncompatibleValue;
+
+        if (modeIndex == 4 && args[2].IsUnion)
+            return XLError.NoValueAvailable;
 
         var items = lookupArray.Width == 1 ? lookupArray : new TransposedArray(lookupArray);
         if (matchMode == 3)
@@ -603,7 +621,7 @@ internal static class DynamicArrays
         if (!value.ToNumber(ctx).TryPickT0(out var order, out error))
             return false;
 
-        order = Math.Truncate(order);
+        order = XLMath.ToLowerWholeNumber(order);
         descending = order == -1;
         error = XLError.IncompatibleValue;
         return order is 1 or -1;

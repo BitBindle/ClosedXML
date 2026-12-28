@@ -298,7 +298,10 @@ namespace ClosedXML.Excel.CalcEngine
             //        4 '#,##0.00'
             //       11 '0.00E+00'
             //       48 '##0.0E+0'
-            if (TryParseNumber(text, NumberStyles.Float | NumberStyles.AllowThousands, culture, out var number))
+            // .NET also accepts a control character around the number, e.g. a tab. Excel accepts only spaces.
+            var numberText = text.AsSpan().Trim(' ');
+            if (numberText[0] is not (>= '\t' and <= '\r') && numberText[^1] is not (>= '\t' and <= '\r') &&
+                TryParseNumber(numberText, NumberStyles.Float | NumberStyles.AllowThousands, culture, out var number))
                 return LimitNumber(number, text);
 
             // Numbers with parentheses or the symbol of a currency, percents and fractions.

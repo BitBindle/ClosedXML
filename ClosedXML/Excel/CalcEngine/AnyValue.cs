@@ -208,6 +208,21 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Get the area of an argument for a function with a criterion, e.g. <c>SUMIF</c>. The error for more than one area is
+        /// <c>#VALUE!</c>.
+        /// </summary>
+        public bool TryPickSearchedArea(out XLRangeAddress area, out XLError error)
+        {
+            if (TryPickArea(out area, out error))
+                return true;
+
+            if (IsReference)
+                error = XLError.IncompatibleValue;
+
+            return false;
+        }
+
+        /// <summary>
         /// Return array from a single area reference or array. If value is scalar, return false.
         /// </summary>
         public bool TryPickCollectionArray([NotNullWhen(true)] out Array? array, CalcContext ctx)

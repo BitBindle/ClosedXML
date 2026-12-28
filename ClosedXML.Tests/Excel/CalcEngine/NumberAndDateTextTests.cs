@@ -284,11 +284,14 @@ public class NumberAndDateTextTests
     [TestCase("$-$5", null)]
     [TestCase("%%5", null)]
     [TestCase("$.5", 0.5)]
-    // The white space of .NET can be around each number.
-    [TestCase("5\n", 5)]
-    [TestCase("5%\n", 0.05)]
-    [TestCase("\t$5\r\n", 5)]
-    [TestCase("1 1/2\n", 1.5)]
+    // Excel accepts only spaces around a number.
+    [TestCase(" 5 ", 5)]
+    [TestCase("5\n", null)]
+    [TestCase("\t5", null)]
+    [TestCase("\r5\r", null)]
+    [TestCase("5%\n", null)]
+    [TestCase("\t$5\r\n", null)]
+    [TestCase("1 1/2\n", null)]
     public void Parts_of_a_number_text_have_the_rules_of_a_number(string text, double? expected)
     {
         AssertValue(text, CultureInfo.GetCultureInfo("en-US"), expected);
