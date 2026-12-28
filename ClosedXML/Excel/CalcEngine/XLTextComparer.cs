@@ -101,12 +101,13 @@ internal sealed class XLTextComparer : StringComparer
 
         // In Canadian French, the last different accent decides. The accents of Vietnamese are tones with a different order. In
         // the Nordic languages, letters without the same accents are variants of one letter of the alphabet, e.g. ä and æ. In Turkish,
-        // İ is the capital letter of i. In Romanian, ş is the same as ș. In Hungarian, ccs is the same as cscs, so the letters have no
-        // fixed position.
+        // İ is the capital letter of i. In Romanian, ş is the same as ș. In Lithuanian, an i with a dot and an acute is the same as í. In
+        // Hungarian, ccs is the same as cscs, so the letters have no fixed position.
         _hasOwnAccents = language is "vi" ||
                          _isHungarian ||
                          _compareInfo.Compare("\u0130", "i", CompareOptions.IgnoreCase) == 0 ||
                          _compareInfo.Compare("\u015F", "\u0219", CompareOptions.IgnoreCase) == 0 ||
+                         _compareInfo.Compare("i\u0307\u0301", "\u00ED", CompareOptions.IgnoreCase) == 0 ||
                          _compareInfo.Compare("cot\u00E9", "c\u00F4te", CompareOptions.IgnoreCase) > 0 ||
                          _compareInfo.Compare("\u00E4", "\u00E6", CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0;
 

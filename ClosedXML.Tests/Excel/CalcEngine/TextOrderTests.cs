@@ -235,7 +235,7 @@ internal class TextOrderTests
     [Test]
     [Issue("253")]
     public void Comparer_gives_one_order_for_all_texts(
-        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "fi-FI", "fr-CA", "vi-VN", "pl-PL", "es-ES", "is-IS", "ja-JP", "hu-HU", "ro-RO", "th-TH", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
+        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "fi-FI", "fr-CA", "vi-VN", "pl-PL", "es-ES", "is-IS", "ja-JP", "hu-HU", "ro-RO", "lt-LT", "th-TH", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
     {
         // The comparer does not have the order of all these texts, but the order must stay the same with each other text.
         string[] letters =
@@ -268,6 +268,7 @@ internal class TextOrderTests
             "\u33A1\u00E9", "m2\u00E9", "m2\u00E8", "m\u00E92", "\u200E\u00E4", "\u200E\u00E1", "\u2060\u00E1", "a\u034F", "a\u034F\u0301", "\u01C6", "d\u017E",
             "d\u017A", "ccs\u00E9", "cscs\u00E9", "cscs\u00E8", "\uD835\uDC00\u00E9", "A\u00EA", "a\u00E9", "\uD83C\uDD30\u00E9", "\u02A3\u00E9", "dz\u00E9", "dz\u00EA", "dz\u00E8",
             "\u0111\u00EA", "\u00B4a", "a\u00B4", "\u212B", "a\u0341", "a\u0344", "a\u0308\u0301", "\u0130\u00E9", "i\u00EA", "i\u00E9", "\u015F", "\u0219", "s\u0327", "\u03AC", "\u03B1", "\uFFFE\u00E9", "\uD83C\u00E9",
+            "\u33AE", "\u33AF", "rad\u2215s", "\u33AE\u0301", "\u2177", "viii\u0301", "i\u0307\u0301", "\u00ED", "i\u0307",
             "\u00F1", "\u0148", "\u00E1a\u0308", "\u00E4\u00E1", "a\u00E4", "a\u0001\u0301", "a\u0323\u0308", "\u0142\u00F3", "l\u00F2", "\u00FC", "\u0171",
         ];
         var texts = Groups.SelectMany(group => group).Concat(letters).Concat(accents).Concat(digits).Concat(japanese).Concat(others).ToArray();
@@ -333,6 +334,16 @@ internal class TextOrderTests
         Assert.AreEqual(expected == 0, comparer.Equals(left, right));
         if (expected == 0)
             Assert.AreEqual(comparer.GetHashCode(left), comparer.GetHashCode(right));
+    }
+
+    [Test]
+    [Issue("453")]
+    public void Long_texts_have_the_order_of_the_first_different_accent()
+    {
+        var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo("en-US"));
+        var letters = new string('\u00E9', 1000);
+        Assert.That(comparer.Compare(letters + "\u00E1e", letters + "a\u00E9"), Is.GreaterThan(0));
+        Assert.That(comparer.Compare(letters + "\u00E1", letters + "\u00E0"), Is.LessThan(0));
     }
 
     [Test]
@@ -438,6 +449,10 @@ internal class TextOrderTests
     [TestCase("ro-RO", "\u015F", "\u0219", 0)]
     [TestCase("tr-TR", "\u0130\u00E9", "i\u00E9", 0)]
     [TestCase("hu-HU", "ccs\u00E9", "cscs\u00E9", 0)]
+    [TestCase("lt-LT", "i\u0307\u0301", "\u00ED", 0)]
+    [TestCase("en-US", "\u33AE\u0301", "\u33AE", 1)]
+    [TestCase("en-US", "\u2177\u0301", "\u2177", 1)]
+    [TestCase("en-US", "rad\u2215s\u0301", "rad\u2215s\u0300", -1)]
     [Issue("453")]
     public void Accents_have_the_order_of_the_alphabet(string culture, string left, string right, int expected)
     {

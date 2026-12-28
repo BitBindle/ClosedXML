@@ -8,17 +8,23 @@ namespace ClosedXML.Excel.CalcEngine;
 /// The order of the accents in Excel. The first letter with a different accent decides, e.g. <c>coté</c> is before <c>côte</c>.
 /// </summary>
 /// <remarks>
-/// A check workbook with Excel for Windows has the order of these accents: acute, grave, dot above, circumflex, diaeresis, caron,
-/// breve, macron, tilde, ring, ogonek, cedilla, comma below, and the line of <c>ø</c>. The double acute is after the cedilla. Its
-/// order with the comma below is not recorded. The order of all other accents is also not recorded. They have the same weight here,
-/// so the language decides.
+/// <para>A check workbook with Excel for Windows has the order of these accents:</para>
+/// <list type="number">
+///   <item>acute, grave, dot above, circumflex, diaeresis</item>
+///   <item>caron, breve, macron, tilde, ring</item>
+///   <item>ogonek, cedilla, comma below, line of <c>ø</c></item>
+/// </list>
+/// <para>
+/// The double acute is after the cedilla. Its order with the comma below is not recorded. The order of all other accents is also not
+/// recorded. They have the same weight here, so the language decides.
+/// </para>
 /// </remarks>
 internal static class AccentWeights
 {
     /// <summary>
-    /// The maximum number of letters that one character can have, e.g. <c>㏕</c>.
+    /// The maximum number of letters that one character can have, e.g. <c>㎮</c>.
     /// </summary>
-    private const int MaxLetters = 3;
+    private const int MaxLetters = 4;
 
     private const byte Other = 64;
 
@@ -52,8 +58,9 @@ internal static class AccentWeights
         byte[]? rented = null;
         var length = MaxLetters * (x.Length + y.Length);
         var buffer = length <= 512 ? stackalloc byte[length] : rented = ArrayPool<byte>.Shared.Rent(length);
-        var weightsY = buffer[(MaxLetters * x.Length)..];
-        var weightsX = buffer[..WriteWeights(x, buffer)];
+        var weightsX = buffer[..(MaxLetters * x.Length)];
+        var weightsY = buffer[weightsX.Length..];
+        weightsX = weightsX[..WriteWeights(x, weightsX)];
         weightsY = weightsY[..WriteWeights(y, weightsY)];
         var result = weightsX.SequenceCompareTo(weightsY);
         if (rented is not null)
