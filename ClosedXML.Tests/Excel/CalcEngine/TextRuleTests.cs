@@ -1008,8 +1008,7 @@ public class TextRuleTests
         Assert.AreEqual(expected, Evaluate(culture, formula));
     }
 
-    // Excel shows the long date or the time for the first four formats, and an error for a negative number. The other formats are
-    // not recorded.
+    // Excel shows the long date or the time for the first four formats. The other formats are not recorded.
     [TestCase("TEXT(45000.75,\"[$-1F800]dddd\")", "Wednesday, March 15, 2023")]
     [TestCase("TEXT(45000.75,\"[$-F800]0\")", "Wednesday, March 15, 2023")]
     [TestCase("TEXT(45000.75,\"\"\"a\"\"[$-F800]dddd\")", "Wednesday, March 15, 2023")]
