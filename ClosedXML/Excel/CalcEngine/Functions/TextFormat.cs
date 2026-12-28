@@ -19,6 +19,18 @@ internal sealed class TextFormat
     /// </summary>
     private const string LiteralLetters = "cfijklopqrtuvwxzCFIJKLOPQRTUVWXZ";
 
+    /// <summary>
+    /// The Chinese form of <c>AM/PM</c>.
+    /// </summary>
+    internal const string ChineseHalfOfDay = "上午/下午";
+
+    /// <summary>
+    /// The additional text at the end of a section. It shows that the library uses the section.
+    /// </summary>
+    private const char EndOfSection = '|';
+
+    private static readonly NumberFormat General = new("General");
+
     private NumberFormat _format;
 
     /// <summary>
@@ -34,9 +46,7 @@ internal sealed class TextFormat
     private char _literalSlash;
     private char _endOfText;
     private readonly LocaleCultureResolver? _resolver;
-    private readonly bool _isLiteral;
     private readonly bool _showsSignOfSmallNumber;
-    private readonly bool _hasSections;
 
     private bool _showsSystemTime;
 
@@ -46,22 +56,19 @@ internal sealed class TextFormat
     private IReadOnlyList<(LocalFormatCode.DatePart Part, NumberFormat Format)> _dateParts = [];
 
     /// <summary>
-    /// Has the format only one section, and has this section a fraction?
+    /// The condition of a format that has one section and shows no part of the number. It is empty, if the section has no condition,
+    /// and <c>null</c> for the other formats.
     /// </summary>
-    private bool _isFraction;
+    private string? _literalCondition;
 
-    /// <summary>
-    /// Is the denominator of the fraction a number, e.g. in <c>?/8</c>?
-    /// </summary>
-    private bool _hasFixedDenominator;
+    private bool _hasFraction;
+    private bool _hasConditions;
 
-    private TextFormat(NumberFormat format, LocaleCultureResolver? resolver, bool isDate, bool isLiteral, bool hasSections, bool showsSignOfSmallNumber)
+    private TextFormat(NumberFormat format, LocaleCultureResolver? resolver, bool isDate, bool showsSignOfSmallNumber)
     {
         _resolver = resolver;
-        _isLiteral = isLiteral;
         _format = format;
         _showsSignOfSmallNumber = showsSignOfSmallNumber;
-        _hasSections = hasSections;
         IsDate = isDate || format.IsDateTimeFormat || format.IsTimeSpanFormat;
     }
 
@@ -77,27 +84,37 @@ internal sealed class TextFormat
         if (value is not double number)
             return _format.Format(value, culture, use1904DateSystem, _resolver);
 
-        // The library adds a minus sign only to digits.
-        if (_isLiteral && number < 0)
-            return "-" + _format.Format(-number, culture, use1904DateSystem, _resolver);
-
-        var text = Math.Abs(number) >= maxExact
-            ? FormatLargeNumber(number, culture, use1904DateSystem)
-            : _format.Format(IsDate ? number : SignificantDigits.Limit(LimitSmallNumber(number)), culture, use1904DateSystem, _resolver);
-
-        if (IsDate && IsEndOfLastDay(Math.Abs(number), use1904DateSystem) && text == ToText(number))
+        var isLarge = Math.Abs(number) >= maxExact;
+        var shownNumber = isLarge || IsDate ? number : SignificantDigits.Limit(LimitSmallNumber(number));
+        if (_literalCondition is not null && number < 0)
         {
-            // The library gives the text of the number for a time that rounds to a day after the last day. A section with a number can
-            // also give this text. But only that section gives the text of an earlier time.
-            var earlier = number - Math.CopySign(0.01, number);
-            if (_format.Format(earlier, culture, use1904DateSystem, _resolver) != ToText(earlier))
-                throw new FormatException("The time rounds to a day after the last day.");
+            // Digits show if the section has the number, and if it shows the sign.
+            var sign = new NumberFormat($"{_literalCondition}0.0E+0\"{EndOfSection}\"").Format(number, CultureInfo.InvariantCulture, use1904DateSystem);
+            if (!sign.EndsWith(EndOfSection))
+                return General.Format(shownNumber, culture, use1904DateSystem, _resolver);
+
+            // The library adds a minus sign only to digits.
+            var literal = new NumberFormat(RemoveCondition(_format.FormatString)).Format(-number, culture, use1904DateSystem, _resolver);
+            return sign[0] == '-' ? "-" + literal : literal;
         }
 
-        if (_isFraction)
-            text = LimitFraction(text, number < 0);
-        else if (number < 0 && !_hasSections && !IsDate)
-            text = RemoveSignOfZero(text, culture, use1904DateSystem);
+        var text = isLarge
+            ? FormatLargeNumber(number, culture, use1904DateSystem, out shownNumber)
+            : _format.Format(shownNumber, culture, use1904DateSystem, _resolver);
+
+        // The library gives the text of the number, if no section shows the number. For example, the section has a negative date, or
+        // the numerator of a fraction is too large. A valid section can also give this text, e.g. General. But only a valid section
+        // shows the additional text of the second format.
+        if ((IsDate || _hasFraction || _hasConditions) && _format.IsValid && IsTextOfNumber(text, shownNumber, culture) &&
+            GetFormatWithEnd(hasParts: true, out _).Format(shownNumber, culture, use1904DateSystem, _resolver) == text)
+        {
+            // Without its parts, each section is valid. So this format gives the text of the number only if no condition is true.
+            var hasSection = GetFormatWithEnd(hasParts: false, out var usesGeneral).Format(shownNumber, culture, use1904DateSystem, _resolver) != text;
+            if (hasSection || !usesGeneral)
+                throw new FormatException("The format can't show the number.");
+
+            return General.Format(shownNumber, culture, use1904DateSystem, _resolver);
+        }
 
         if (_fractionFormat is not null && text.Contains('/'))
             text = ReplaceNumerator(_fractionFormat.Format(number, culture, use1904DateSystem));
@@ -115,22 +132,79 @@ internal sealed class TextFormat
         // The section that shows the number does not have each part.
         foreach (var (part, format) in _dateParts)
         {
-            if (text.Contains(part.Placeholder))
-                text = text.Replace(part.Placeholder.ToString(), FormatDatePart(format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
+            if (!text.Contains(part.Placeholder))
+                continue;
+
+            // The library does not see this part of the date.
+            if (number < 0 && !use1904DateSystem)
+                throw new FormatException("A negative number is not a date.");
+
+            text = text.Replace(part.Placeholder.ToString(), FormatDatePart(format, Math.Abs(number), culture, use1904DateSystem), StringComparison.Ordinal);
         }
 
         return _literalSlash == default ? text : text.Replace(_literalSlash, '/');
+    }
 
-        string ToText(double value) => value.ToString("G15", culture);
+    private static bool IsTextOfNumber(string text, double number, CultureInfo culture)
+    {
+        const int maxLength = 64;
+        Span<char> buffer = stackalloc char[maxLength];
+        return number.TryFormat(buffer, out var length, "G15", culture) && text.AsSpan().SequenceEqual(buffer[..length]);
     }
 
     /// <summary>
-    /// Is the time in the last seconds of 9999-12-31?
+    /// Get the format with an additional text at the end of each section for numbers.
     /// </summary>
-    private static bool IsEndOfLastDay(double number, bool use1904DateSystem)
+    /// <param name="hasParts">Do the sections have all parts? If not, they have only their conditions.</param>
+    /// <param name="usesGeneral">
+    /// Is <c>General</c> the format for a number that meets no condition? Excel uses it if the format has only one section. It is not
+    /// known what Excel shows for a format that also has a section for text. ClosedXML uses <c>General</c> there too.
+    /// </param>
+    private NumberFormat GetFormatWithEnd(bool hasParts, out bool usesGeneral)
     {
-        const double lastSeconds = 0.0001;
-        return number >= (use1904DateSystem ? XLHelper.Calendar1904UpperLimit : XLHelper.Calendar1900UpperLimit) - lastSeconds;
+        var end = $"\"{EndOfSection}\"";
+        var text = _format.FormatString.AsSpan();
+        var result = new StringBuilder(text.Length + 16);
+        var hasOneSection = true;
+        var isText = false;
+        var sectionStart = 0;
+        for (int i = 0, length; i < text.Length; i += length)
+        {
+            length = GetTokenLength(text[i..]);
+            var token = text.Slice(i, length);
+            isText |= token[0] == '@';
+            if (token[0] == ';')
+            {
+                result.Append(end);
+                sectionStart = result.Length;
+                hasOneSection = false;
+            }
+
+            if (hasParts || token[0] == ';' || IsCondition(token))
+                result.Append(token);
+        }
+
+        // Only the last section can have the text of the value.
+        if (isText)
+            result.Length = sectionStart;
+        else
+            result.Append(end);
+
+        usesGeneral = hasOneSection || isText;
+        return new NumberFormat(result.ToString());
+    }
+
+    private static string RemoveCondition(ReadOnlySpan<char> format)
+    {
+        var result = new StringBuilder(format.Length);
+        for (int i = 0, length; i < format.Length; i += length)
+        {
+            length = GetTokenLength(format[i..]);
+            if (!IsCondition(format.Slice(i, length)))
+                result.Append(format.Slice(i, length));
+        }
+
+        return result.ToString();
     }
 
     private string FormatDatePart(NumberFormat format, double number, CultureInfo culture, bool use1904DateSystem)
@@ -138,35 +212,6 @@ internal sealed class TextFormat
         var text = format.Format(number, culture, use1904DateSystem, _resolver);
         var start = text.IndexOf(LocalFormatCode.PartMark) + 1;
         return text[start..text.LastIndexOf(LocalFormatCode.PartMark)];
-    }
-
-    /// <summary>
-    /// Excel does not show a numerator above 32767 for a fixed denominator. A fraction of 0 has no sign, but the format can have a
-    /// hyphen as text.
-    /// </summary>
-    private string LimitFraction(string text, bool isNegative)
-    {
-        var (start, end) = GetNumerator(text);
-        if (end <= start)
-            return text;
-
-        if (_hasFixedDenominator && (!int.TryParse(text.AsSpan(start, end - start), NumberStyles.None, CultureInfo.InvariantCulture, out var numerator) || numerator > short.MaxValue))
-            throw new FormatException("The numerator is too large.");
-
-        var isZero = text.AsSpan(0, end).IndexOfAnyInRange('1', '9') < 0;
-        return isNegative && isZero && text.StartsWith('-') ? text[1..] : text;
-    }
-
-    /// <summary>
-    /// Excel does not show the sign of a negative number that rounds to zero.
-    /// </summary>
-    private string RemoveSignOfZero(string text, CultureInfo culture, bool use1904DateSystem)
-    {
-        if (!text.StartsWith('-'))
-            return text;
-
-        var zero = _format.Format(0d, culture, use1904DateSystem, _resolver);
-        return text.AsSpan(1).SequenceEqual(zero) ? zero : text;
     }
 
     private static (int Start, int End) GetNumerator(string text)
@@ -203,8 +248,9 @@ internal sealed class TextFormat
     /// Format a number of which Excel shows only the first 15 digits. The other digits are zeros. The library writes all digits of
     /// the binary number.
     /// </summary>
-    private string FormatLargeNumber(double number, CultureInfo culture, bool use1904DateSystem)
+    private string FormatLargeNumber(double number, CultureInfo culture, bool use1904DateSystem, out double shownNumber)
     {
+        shownNumber = number;
         var significant = SignificantDigits.Read(Math.Abs(number));
         var digits = significant.ToWholeNumber();
         var rounded = significant.ToDouble();
@@ -216,7 +262,8 @@ internal sealed class TextFormat
             rounded = Math.BitIncrement(rounded);
 
         var binaryDigits = new BigInteger(rounded);
-        var text = _format.Format(Math.CopySign(rounded, number), culture, use1904DateSystem, _resolver);
+        shownNumber = Math.CopySign(rounded, number);
+        var text = _format.Format(shownNumber, culture, use1904DateSystem, _resolver);
         return ReplaceDigits(text, binaryDigits.ToString(CultureInfo.InvariantCulture), digits.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -269,10 +316,11 @@ internal sealed class TextFormat
         var hasSections = false;
         var hasFraction = false;
         var hasExponent = false;
+        var hasConditions = false;
+        var hasOnlyCalendar = false;
         var names = TextFormatNames.Get(culture);
         var isJapanese = culture.TwoLetterISOLanguageName == "ja";
         var numerator = default(Range);
-        var hasFixedDenominator = false;
         var slashIndex = 0;
         var result = new StringBuilder(text.Length + 8);
         var section = new FormatSection();
@@ -355,6 +403,7 @@ internal sealed class TextFormat
                     else if (ReadCondition(token, '.') is { } sectionCondition)
                     {
                         condition = sectionCondition;
+                        hasConditions = true;
                         result.Append(sectionCondition);
                     }
                     else
@@ -387,12 +436,12 @@ internal sealed class TextFormat
 
                     hasFraction = true;
                     numerator = GetFixedNumerator(result);
-                    hasFixedDenominator = IsFixedDenominator(text.AsSpan(i + 1).TrimStart(' '));
                     slashIndex = result.Length;
                     result.Append('/');
                     break;
 
-                case >= '\u0080':
+                // The library does not know these characters.
+                case < ' ' or '`' or ']' or >= '\u007F' when token is not ChineseHalfOfDay:
                     result.Append('"').Append(token).Append('"');
                     break;
 
@@ -431,7 +480,10 @@ internal sealed class TextFormat
 
         var showsSignOfSmallNumber = (hasSections || hasFraction) && !hasExponent;
         var formatText = result.ToString();
-        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate, isLiteral, hasSections, showsSignOfSmallNumber);
+        var format = new TextFormat(new NumberFormat(formatText), LanguageNames.GetResolver(text), isFormatDate, showsSignOfSmallNumber);
+        if (!format._format.IsValid && !hasOnlyCalendar)
+            return null;
+
         format._showsSystemTime = showsSystemTime;
         if (dateParts.Count > 0)
         {
@@ -439,9 +491,12 @@ internal sealed class TextFormat
             format._dateParts = [.. dateParts.Select(part => (part, new NumberFormat(part.Format)))];
         }
 
-        format._isFraction = !hasSections && !format.IsDate && section.HasOneSlash;
-        format._hasFixedDenominator = hasFixedDenominator;
-        if (format._isFraction)
+        format._hasFraction = hasFraction;
+        format._hasConditions = hasConditions;
+        if (isLiteral)
+            format._literalCondition = condition;
+
+        if (!hasSections && !format.IsDate && section.HasOneSlash)
             format.SetFraction(formatText, slashIndex, numerator);
 
         return format;
@@ -449,9 +504,15 @@ internal sealed class TextFormat
         void EndSection()
         {
             isFormatDate |= section.IsDate;
+            hasOnlyCalendar |= section.HasOnlyCalendar;
 
             if (dateParts.Count > 0 && section.IsDate)
                 AddEndOfText();
+
+            // The library ignores a condition without a text or a code in its section. With an empty text, the section shows only the
+            // minus sign of a negative number, if the section does not hide it. The result of Excel is not recorded.
+            if (condition.Length > 0)
+                result.Append("\"\"");
 
             if (system == SystemPattern.None || section.IsText)
                 return;
@@ -464,12 +525,11 @@ internal sealed class TextFormat
         }
 
         // The library does not know the marks. For it, a section with only marks is a text, so it has no minus sign, and it can't have
-        // the code of a calendar. A section with the mark of a minute and without a different time does not round to a second.
+        // the code of a calendar.
         void AddEndOfText()
         {
-            var needsTime = !section.HasTime && dateParts.Any(part => part.IsMinute && result.ToString(resultStart, result.Length - resultStart).Contains(part.Placeholder));
-            if (needsTime || section.HasOnlyMarksOfDate)
-                result.Append('"').Append(endOfText).Append(needsTime ? "\"d s" : "\"d");
+            if (section.HasOnlyMarksOfDate)
+                result.Append('"').Append(endOfText).Append("\"d");
         }
     }
 
@@ -507,16 +567,6 @@ internal sealed class TextFormat
         return language.Equals("x-sysdate", StringComparison.OrdinalIgnoreCase) ? SystemPattern.LongDate
             : language.Equals("x-systime", StringComparison.OrdinalIgnoreCase) ? SystemPattern.Time
             : SystemPattern.None;
-    }
-
-    /// <summary>
-    /// Has the denominator only digits, and one of them from 1 to 9?
-    /// </summary>
-    private static bool IsFixedDenominator(ReadOnlySpan<char> text)
-    {
-        var end = text.IndexOfAnyExceptInRange('0', '9');
-        var digits = end < 0 ? text : text[..end];
-        return digits.ContainsAnyInRange('1', '9') && (end < 0 || text[end] is not ('?' or '#'));
     }
 
     /// <summary>
@@ -621,7 +671,7 @@ internal sealed class TextFormat
                 return 2;
         }
 
-        foreach (var token in (ReadOnlySpan<string>)["General", "AM/PM", "A/P"])
+        foreach (var token in (ReadOnlySpan<string>)["General", "AM/PM", "A/P", ChineseHalfOfDay])
         {
             if (text.StartsWith(token, StringComparison.OrdinalIgnoreCase))
                 return token.Length;
@@ -674,6 +724,9 @@ internal sealed class TextFormat
                 return !IsRepeated(token) || IsDateLetterA(token, culture);
 
             case >= '\u0080':
+                if (token is ChineseHalfOfDay)
+                    return true;
+
                 foreach (var part in dateParts)
                 {
                     if (part.Placeholder == token[0])
@@ -687,7 +740,7 @@ internal sealed class TextFormat
         }
     }
 
-    internal static bool IsCondition(ReadOnlySpan<char> token) => token.Length > 1 && token[1] is '<' or '>' or '=';
+    internal static bool IsCondition(ReadOnlySpan<char> token) => token.Length > 1 && token[0] == '[' && token[1] is '<' or '>' or '=';
 
     /// <summary>
     /// Read a condition in brackets. Excel reads the longest number after the sign, and it ignores the other characters. The

@@ -861,9 +861,10 @@ namespace ClosedXML.Excel.CalcEngine
             var numberFormat = TextFormat.TryCreate(format, ctx.Culture);
 
             // Values formated as date/time must be in the limit for dates. Other formats accept each number.
-            // The 1904 date system has negative dates. The text has a minus sign and the date of the positive number.
+            // The 1904 date system has negative dates. The text has a minus sign and the date of the positive number. In the 1900
+            // date system, only an elapsed time without other parts can be negative, e.g. [h].
             var date = ctx.Use1904DateSystem ? Math.Abs(number) : number;
-            if (numberFormat is { IsDate: true } && (date < 0 || date >= ctx.DateSystemUpperLimit))
+            if (numberFormat is { IsDate: true } && date >= ctx.DateSystemUpperLimit)
                 return XLError.IncompatibleValue;
 
             var result = FormatValue(numberFormat, number);

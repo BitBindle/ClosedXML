@@ -22,13 +22,11 @@ internal struct FormatSection
     private bool _hasDigit;
     private bool _hasDecimalPoint;
     private bool _hasExponent;
-    private bool _hasFraction;
     private bool _hasOtherSlash;
     private bool _hasNumberPart;
     private bool _needsDigit;
     private bool _isAfterSecondPoint;
     private bool _hasDateLetter;
-    private bool _hasTimeLetter;
     private bool _hasCalendar;
     private bool _isInCalendar;
 
@@ -76,11 +74,6 @@ internal struct FormatSection
     internal readonly bool HasOnlyMarksOfDate => IsDate && !_hasDateLetter && !_brackets.HasFlag(Bracket.ElapsedTime);
 
     /// <summary>
-    /// Has the section an hour, a second or an elapsed time?
-    /// </summary>
-    internal readonly bool HasTime => _hasTimeLetter || _brackets.HasFlag(Bracket.ElapsedTime);
-
-    /// <summary>
     /// Has the section the text of the value?
     /// </summary>
     internal readonly bool IsText => _kind == Kind.Text;
@@ -91,6 +84,11 @@ internal struct FormatSection
     internal readonly bool IsLiteral => _kind != Kind.Date && _kind != Kind.Text && !_hasNumberPart && _slashes == 0;
 
     internal readonly bool HasOneSlash => _slashes == 1;
+
+    /// <summary>
+    /// Has the section the code of a calendar, but no date? Excel accepts it, e.g. <c>b1%</c>.
+    /// </summary>
+    internal readonly bool HasOnlyCalendar => _hasCalendar && !IsDate;
 
     /// <summary>
     /// Has the section the language of Japan, e.g. <c>[$-411]</c>?
@@ -112,8 +110,8 @@ internal struct FormatSection
         if (_brackets.HasFlag(Bracket.Condition) && (index >= maxConditions || _kind == Kind.Text))
             return false;
 
-        // The library can't write a fraction with a decimal point or with a text beside the slash.
-        if (_kind == Kind.Number && (_hasOtherSlash || (_hasFraction && _hasDecimalPoint)))
+        // The library can't write a fraction with a text beside the slash or with a decimal point before it.
+        if (_kind == Kind.Number && _hasOtherSlash)
             return false;
 
         // Only the last section can have the text of the value. The fourth section has no number and no date.
@@ -151,8 +149,7 @@ internal struct FormatSection
         if (isDate)
         {
             // The era of a year is only a part of a date in Japanese.
-            _hasDateLetter |= token[0] is < '\u0080' and not ('g' or 'G');
-            _hasTimeLetter |= token[0] is 'h' or 'H' or 's' or 'S';
+            _hasDateLetter |= token is TextFormat.ChineseHalfOfDay || token[0] is < '\u0080' and not ('g' or 'G');
             AddItems(1, Item.Other);
             return TrySetKind(Kind.Date);
         }
@@ -233,10 +230,7 @@ internal struct FormatSection
 
         AddItems(1, Item.Other);
         _needsDigit = true;
-        if (IsPlaceholder(before.TrimEnd(' '), ^1) && IsPlaceholder(after.TrimStart(' '), 0))
-            _hasFraction = true;
-        else
-            _hasOtherSlash = true;
+        _hasOtherSlash |= _hasDecimalPoint || !IsPlaceholder(before.TrimEnd(' '), ^1) || !IsPlaceholder(after.TrimStart(' '), 0);
 
         return _kind == Kind.Number && (_hasDigit || _hasDecimalPoint);
 

@@ -175,6 +175,9 @@ internal sealed class LocalFormatCode
         var previousLetter = default(char?);
         var hasLetter = false;
         var hasTime = false;
+        var elapsedTime = default(char?);
+        var hasMinutePart = false;
+        var hasElapsedMinute = false;
         var fractionDigits = 0;
         var firstPart = _parts.Count;
         var language = "";
@@ -206,6 +209,12 @@ internal sealed class LocalFormatCode
                     language = token.ToString();
 
                 hasTime |= isPart;
+                elapsedTime ??= GetElapsedLetter(token);
+
+                // Excel does not accept a minute before an elapsed time with an equal or a smaller unit.
+                if (hasMinutePart && GetElapsedLetter(token) is 'm' or 's')
+                    return false;
+
                 if (!TryAddBracket(token))
                     return false;
             }
@@ -216,8 +225,17 @@ internal sealed class LocalFormatCode
             else if (GetLetter(token[0]) is { } letter)
             {
                 hasTime |= letter is 'h' or 's' or Minute;
-                if (letter is Month or Minute)
+                if (letter == Minute && !hasElapsedMinute && length <= maxMinuteLetters && elapsedTime is 'h' or 's')
+                {
+                    // The library reads the first m after these brackets as the minute, and it can show the elapsed minutes.
+                    _result.Append('m', length);
+                    hasElapsedMinute = true;
+                }
+                else if (letter is Month or Minute)
+                {
                     AddPart(letter, length);
+                    hasMinutePart |= letter == Minute;
+                }
                 else if (letter == 'm' && length <= maxMinuteLetters && hasMinute)
                     AddPart(previousLetter == 'h' || GetNextPartLetter(section[(i + length)..]) == 's' ? Minute : Month, length);
                 else
@@ -279,7 +297,7 @@ internal sealed class LocalFormatCode
         // is on the next day. For the library, an m after an hour is the minute. A part does not need the symbol of a currency
         // before the language.
         var second = fractionDigits == 0 ? "s" : "s." + new string('0', fractionDigits);
-        var monthEnd = hasTime ? "h " + second : string.Empty;
+        var monthEnd = hasTime || fractionDigits > 0 ? "h " + second : string.Empty;
         var languageStart = language.IndexOf('-');
         language = languageStart < 0 ? string.Empty : "[$" + language[languageStart..];
         for (var i = firstPart; i < _parts.Count; ++i)
@@ -368,13 +386,13 @@ internal sealed class LocalFormatCode
     /// </summary>
     private static bool IsSign(ReadOnlySpan<char> token)
     {
-        return token[0] is '"' or '\\' or '_' or '*' || (token.Length > 1 && token[1] is '/' or 'M' or 'm' or '+' or '-' && token[0] != token[1]);
+        return token[0] is '"' or '\\' or '_' or '*' || token is TextFormat.ChineseHalfOfDay || (token.Length > 1 && token[1] is '/' or 'M' or 'm' or '+' or '-' && token[0] != token[1]);
     }
 
     /// <summary>
     /// Is the token <c>AM/PM</c> or <c>A/P</c>? These parts are the same in each language.
     /// </summary>
-    private static bool IsHalfOfDay(ReadOnlySpan<char> token) => token.Length > 1 && token[0] is 'a' or 'A' && token[^1] is 'm' or 'M' or 'p' or 'P';
+    private static bool IsHalfOfDay(ReadOnlySpan<char> token) => token is TextFormat.ChineseHalfOfDay || (token.Length > 1 && token[0] is 'a' or 'A' && token[^1] is 'm' or 'M' or 'p' or 'P');
 
     /// <summary>
     /// Get the English letter for a part of a date or of a time. It is null for a part with the same meaning in each language.

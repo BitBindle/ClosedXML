@@ -579,8 +579,11 @@ The number format of ``TEXT`` has these rules:
   ``[$-x-systime]`` select the time.
 * A condition reads the longest number after its sign, e.g. ``[>1,5]`` is ``[>1]`` in English. It is valid in the first two
   sections.
+* If a format has two conditions and no other section, a number that meets none of them is ``#VALUE!``. With one section, the
+  result has the format ``General``.
 * An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
-* A slash without digits or a part of a date and a fraction with a decimal point also give ``#VALUE!``.
+* A slash without digits or a part of a date gives ``#VALUE!``. The function also refuses a fraction after a decimal point,
+  e.g. ``0.0 ?/?``.
 * The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
@@ -590,7 +593,14 @@ The number format of ``TEXT`` has these rules:
   ``TEXT(DATE(2019,5,1),"[$-411]ggge")`` gives ``令和1``.
 * A fraction of ``0`` has no sign, if the format has no whole number, e.g. ``0/0``.
 * A fraction with a fixed denominator, e.g. ``?/8``, and a numerator above 32,767 is ``#VALUE!``.
-* ``bb`` and ``bbbb`` (the Buddhist year) and the digits of ``[DBNum1]`` are not supported.
+  Without a whole number and a fixed denominator, e.g. ``?/?``, the number must be below 2,147,483,647.
+* A date rounds to the next day, if its time is less than half a second before midnight. After 9999-12-31, the result
+  is ``#VALUE!``.
+* A negative number is valid for an elapsed time without other parts, e.g. ``TEXT(-1.75,"[h]")`` is ``-42``. Other formats of
+  a date give ``#VALUE!``, except in the 1904 date system.
+* ``bb`` and ``bbbb`` are the Buddhist year, e.g. ``TEXT(45000.5,"bbbb")`` is ``2566``. ``上午/下午`` is the Chinese form of
+  ``AM/PM``.
+* The digits of ``[DBNum1]`` are not supported.
 
 Forecasts with exponential smoothing
 ====================================
