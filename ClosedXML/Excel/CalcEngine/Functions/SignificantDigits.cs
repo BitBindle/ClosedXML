@@ -251,6 +251,12 @@ internal readonly struct SignificantDigits
     internal double ToDouble() => ToDouble(_digits);
 
     /// <summary>
+    /// Get the number in the same way as <see cref="ToDouble()"/> from the first digits, also if they have zeros at the end.
+    /// </summary>
+    /// <param name="count">The number of digits, from 1 to <see cref="Count"/>. The other digits must be zeros.</param>
+    internal double ToDouble(int count) => Scale(_digits / PowersOf10[Count - count], Magnitude - count + 1);
+
+    /// <summary>
     /// Get the number in the same way as <see cref="ToDouble()"/>, but do not remove the zeros at the end first.
     /// </summary>
     internal double ToDoubleWithZeros() => Scale(_digits, Magnitude - Count + 1);

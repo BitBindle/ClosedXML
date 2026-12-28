@@ -279,7 +279,8 @@ internal sealed class PcreTranslator
     }
 
     /// <summary>
-    /// Is the brace the start of a quantifier, e.g. <c>{2}</c>, <c>{2,}</c> or <c>{2,5}</c>? If not, it is a character.
+    /// Is the brace the start of a quantifier, e.g. <c>{2}</c>, <c>{2,}</c>, <c>{,5}</c> or <c>{2,5}</c>? If not, it is a
+    /// character. Spaces and tabs can be before and after a number.
     /// </summary>
     private bool IsQuantifier()
     {
@@ -287,22 +288,30 @@ internal sealed class PcreTranslator
             return false;
 
         var i = _position + 1;
-        var start = i;
-        SkipDigits();
-        if (i == start)
-            return false;
-
+        var hasNumber = SkipNumber();
         if (i < _pattern.Length && _pattern[i] == ',')
         {
             i++;
-            SkipDigits();
+            hasNumber |= SkipNumber();
         }
 
-        return i < _pattern.Length && _pattern[i] == '}';
+        return hasNumber && i < _pattern.Length && _pattern[i] == '}';
 
-        void SkipDigits()
+        bool SkipNumber()
         {
+            SkipSpaces();
+            var start = i;
             while (i < _pattern.Length && char.IsAsciiDigit(_pattern[i]))
+                i++;
+
+            var isNumber = i > start;
+            SkipSpaces();
+            return isNumber;
+        }
+
+        void SkipSpaces()
+        {
+            while (i < _pattern.Length && _pattern[i] is ' ' or '\t')
                 i++;
         }
     }
@@ -315,7 +324,10 @@ internal sealed class PcreTranslator
         var quantifier = _pattern[_position++];
         if (quantifier == '{')
         {
-            var limits = ReadUntil('}').Split(',');
+            var limits = ReadUntil('}').Split(',', StringSplitOptions.TrimEntries);
+            if (limits[0].Length == 0)
+                limits[0] = "0";
+
             var minimum = ParseLimit(limits[0]);
             if (limits.Length > 1 && limits[1].Length > 0 && ParseLimit(limits[1]) < minimum)
                 throw new FormatException("The maximum of a quantifier is less than its minimum.");

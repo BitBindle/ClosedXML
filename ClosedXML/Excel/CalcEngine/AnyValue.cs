@@ -539,7 +539,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return BinaryOperation(in left, in right, static (in ScalarValue leftItem, in ScalarValue rightItem, CalcContext ctx) =>
             {
-                return BinaryArithmeticOp(in leftItem, in rightItem, Functions.XLMath.Pow, ctx);
+                return BinaryArithmeticOp(in leftItem, in rightItem, Functions.XLMath.Power, ctx);
             }, context);
         }
 

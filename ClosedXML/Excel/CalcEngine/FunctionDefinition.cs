@@ -106,6 +106,25 @@ namespace ClosedXML.Excel.CalcEngine
         public int? IntersectedParameter { get; set; }
 
         /// <summary>
+        /// The index of a parameter of a single value that keeps an array, e.g. the column number of <c>VLOOKUP</c>. The array
+        /// does not cause a calculation for each item. The function reads all items of the array. In a normal formula, a
+        /// reference still has implicit intersection.
+        /// </summary>
+        public int? WholeArrayParameter { get; set; }
+
+        /// <summary>
+        /// The index of a parameter that reads a range with implicit intersection, also in an array formula, e.g. the match
+        /// type of <c>MATCH</c>. A range without an intersection and a cell without a number are <c>#REF!</c>.
+        /// </summary>
+        public int? IntersectedRangeParameter { get; set; }
+
+        /// <summary>
+        /// Do ranges have implicit intersection in the normal formula of a cell, e.g. in <c>SUMPRODUCT(TRANSPOSE(A1:A3*1))</c>?
+        /// An array of constants does not change. A formula without a cell has no implicit intersection.
+        /// </summary>
+        public bool IntersectsInNormalFormula { get; set; }
+
+        /// <summary>
         /// The error that replaces a range of sheets in a parameter that accepts a range, e.g. <c>N(Jan:Mar!A1)</c>. It is
         /// <c>null</c>, if the function reads the range of sheets or finds the error.
         /// </summary>
@@ -133,6 +152,12 @@ namespace ClosedXML.Excel.CalcEngine
         public bool IsLambdaParameter(int paramIndex, int argCount) => paramIndex == (LambdaParameter == LastParameter ? argCount - 1 : LambdaParameter);
 
         /// <summary>
+        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>. Excel calculates
+        /// the body of a <c>LAMBDA</c> as an array formula, also in a normal formula.
+        /// </summary>
+        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula && ctx.LambdaDepth == 0;
+
+        /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
         /// </summary>
         public bool IsArrayParameter(int paramIndex, int argCount) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex, argCount);
@@ -156,6 +181,7 @@ namespace ClosedXML.Excel.CalcEngine
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(args);
+            IntersectRange(ctx, args);
             if (HasLargeCellArgument(args))
                 return XLError.IncompatibleValue;
 
@@ -174,6 +200,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(args);
+            IntersectRange(ctx, args);
             return Call(ctx, args, callItems: true);
         }
 
@@ -260,6 +287,13 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
+
+                // Each item reads the complete array, e.g. the column numbers of VLOOKUP({1,2},A1:C3,E1:E2).
+                if (i == WholeArrayParameter && !arg.TryPickSingleOrMultiValue(out _, out var wholeArray, ctx))
+                {
+                    arg = new CheckedArray(wholeArray);
+                    continue;
+                }
 
                 // A range parameter keeps a reference, e.g. the range of COUNTIF(A1:A3,A1:A3).
                 if (!IsItemParameter(i, args.Length) && arg.IsReference)
@@ -404,6 +438,36 @@ namespace ClosedXML.Excel.CalcEngine
             }
         }
 
+        /// <summary>
+        /// Replace the ranges of <see cref="IntersectsInNormalFormula"/> and <see cref="IntersectedRangeParameter"/> with a cell.
+        /// </summary>
+        private void IntersectRange(CalcContext ctx, Span<AnyValue> args)
+        {
+            if (HasIntersectedArguments(ctx))
+            {
+                foreach (ref var item in args)
+                    item = item.ImplicitIntersection(ctx);
+            }
+
+            if (!(IntersectedRangeParameter < args.Length))
+                return;
+
+            ref var arg = ref args[IntersectedRangeParameter.Value];
+            if (!arg.TryPickReference(out var reference, out _))
+                return;
+
+            if (!reference.IsSingleCell())
+            {
+                if (!ctx.HasFormulaAddress)
+                    return;
+
+                arg = arg.ImplicitIntersection(ctx);
+            }
+
+            if (arg.TryPickSingleOrMultiValue(out var value, out _, ctx) && !value.ToNumber(ctx).TryPickT0(out _, out _))
+                arg = XLError.CellReference;
+        }
+
         private void ReplaceRefusedReferences(Span<AnyValue> args)
         {
             if (!RefusesRanges && !RefusesExternalReferences && SheetRangeError is null)
@@ -454,7 +518,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             for (var i = 0; i < args.Length; ++i)
             {
-                if (IsParameterSingleValue(i, args.Length) && !IsResultParameter(i) && args[i].GetArraySize() != (1, 1))
+                if (HasResultForEachItem(i, args.Length) && !IsResultParameter(i) && args[i].GetArraySize() != (1, 1))
                     return true;
             }
 
@@ -496,7 +560,7 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (IsParameterSingleValue(i, args.Length) || (countResults && IsResultParameter(i)) || HasResultForEachReference(i, args))
+                if (HasResultForEachItem(i, args.Length) || (countResults && IsResultParameter(i)) || HasResultForEachReference(i, args))
                 {
                     var (argRows, argColumns) = arg.GetArraySize();
                     maxRows = Math.Max(maxRows, argRows);
@@ -513,7 +577,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ref var arg = ref args[i];
                 var isMultiValue = (arg.TryPickArray(out var array) && array != BlankArgument && array is not LambdaArray and not LambdaVector) || (arg.TryPickReference(out var reference, out _) && !reference.IsSingleCell());
-                if (isMultiValue && (IsParameterSingleValue(i, args.Length) || HasResultForEachReference(i, args)))
+                if (isMultiValue && (HasResultForEachItem(i, args.Length) || HasResultForEachReference(i, args)))
                     return true;
             }
 
@@ -523,7 +587,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Does the parameter get one value for each item, when the function is calculated for each item?
         /// </summary>
-        private bool IsItemParameter(int paramIndex, int argCount) => IsParameterSingleValue(paramIndex, argCount) || IsResultParameter(paramIndex);
+        private bool IsItemParameter(int paramIndex, int argCount) => HasResultForEachItem(paramIndex, argCount) || IsResultParameter(paramIndex);
+
+        /// <summary>
+        /// Does the function calculate a result for each item of an array in the parameter?
+        /// </summary>
+        private bool HasResultForEachItem(int paramIndex, int argCount) => IsParameterSingleValue(paramIndex, argCount) && paramIndex != WholeArrayParameter;
 
         private bool IsResultParameter(int paramIndex) => paramIndex >= ResultParameters?.First && paramIndex <= ResultParameters?.Last;
 

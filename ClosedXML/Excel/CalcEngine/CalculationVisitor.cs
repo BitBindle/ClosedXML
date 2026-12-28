@@ -112,13 +112,13 @@ namespace ClosedXML.Excel.CalcEngine
                     }
 
                     // Arguments of array parameters are evaluated as an array formula, e.g. SUMPRODUCT(A1:A3*B1:B3).
-                    var isArrayArgument = !context.IsArrayCalculation && fn.IsArrayParameter(i, parameters.Count);
-                    context.IsArrayCalculation |= isArrayArgument;
+                    // But SUMPRODUCT(TRANSPOSE(A1:A3*1)) has implicit intersection.
+                    var isArrayCalculation = context.IsArrayCalculation;
+                    context.IsArrayCalculation = !fn.HasIntersectedArguments(context) && (isArrayCalculation || fn.IsArrayParameter(i, parameters.Count));
                     var isOmitted = parameters[i] is ScalarNode { Value.IsBlank: true };
                     var arg = fn.IsLambdaParameter(i, parameters.Count) ? GetFunctions(context, parameters[i]) : parameters[i].Accept(context, this);
                     args[i] = fn.GetArgument(arg, isOmitted);
-                    if (isArrayArgument)
-                        context.IsArrayCalculation = false;
+                    context.IsArrayCalculation = isArrayCalculation;
 
                     if (selectsArgument && i == 0)
                         selected = GetSelectedArgument(context, args[0]);

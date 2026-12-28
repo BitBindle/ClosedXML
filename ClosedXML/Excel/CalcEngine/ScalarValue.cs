@@ -386,9 +386,39 @@ namespace ClosedXML.Excel.CalcEngine
                     return false;
             }
 
-            // Excel does not always read the nearest number, e.g. 4022800.8089835998 for 4022800.8089836.
-            number = Functions.SignificantDigits.Limit(number);
+            number = ConvertDigits(text, number);
             return true;
+        }
+
+        /// <summary>
+        /// Convert a number as Excel does. Excel does not always read the nearest number, e.g. 4022800.8089835998 for
+        /// <c>4022800.8089836</c>. The zeros at the end also have an effect, e.g. 538.9231957760001 for <c>538.9231957760</c>.
+        /// </summary>
+        /// <param name="text">The text of the number.</param>
+        /// <param name="number">The nearest double of the first <see cref="MaxNumberDigits"/> digits.</param>
+        internal static double ConvertDigits(ReadOnlySpan<char> text, double number)
+        {
+            return double.IsNormal(number)
+                ? Functions.SignificantDigits.Read(number).ToDouble(Math.Min(CountDigits(text), MaxNumberDigits))
+                : number;
+        }
+
+        /// <summary>
+        /// Count the significant digits in the text of a number, also the zeros at the end. An exponent has no significant digits.
+        /// </summary>
+        private static int CountDigits(ReadOnlySpan<char> text)
+        {
+            var digits = 0;
+            foreach (var c in text)
+            {
+                if (digits > 0 && c is 'e' or 'E')
+                    break;
+
+                if (char.IsAsciiDigit(c) && (digits > 0 || c != '0'))
+                    digits++;
+            }
+
+            return digits;
         }
 
         /// <summary>

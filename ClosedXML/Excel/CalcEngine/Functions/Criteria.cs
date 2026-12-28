@@ -140,10 +140,14 @@ internal class Criteria
 
     /// <summary>
     /// Create a criteria for a cell of a criteria range of a database function. A text without a comparison
-    /// matches each text that starts with it, e.g. <c>Dav</c> matches <c>Davis</c>.
+    /// matches each text that starts with it, e.g. <c>Dav</c> matches <c>Davis</c>. So an empty text matches each text, but
+    /// not a blank cell or a number.
     /// </summary>
     internal static Criteria CreateForDatabase(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
     {
+        if (criteria.IsText && criteria.GetText().Length == 0)
+            return new Criteria(Comparison.Equal, "*", culture, timeProvider, use1904DateSystem);
+
         var result = Create(criteria, culture, timeProvider, use1904DateSystem);
         if (result._comparison != Comparison.None || !result._value.IsText)
             return result;
@@ -228,10 +232,10 @@ internal class Criteria
 
     private bool CompareText(ScalarValue value, string actual)
     {
-        // A text criterion can be the name of a logical or an error value in another language. The order of two
-        // texts depends on the language. EqualsText records the equality of two texts.
+        // A text criterion can be the name of a logical or an error value in another language, but the pattern * is not. The order
+        // of two texts depends on the language. EqualsText records the equality of two texts.
         if (CalculationRecorder.Current is { } recorder &&
-            (value.IsLogical || value.IsError || (value.IsText && _comparison is not (Comparison.Equal or Comparison.None or Comparison.NotEqual))))
+            (((value.IsLogical || value.IsError) && actual != "*") || (value.IsText && _comparison is not (Comparison.Equal or Comparison.None or Comparison.NotEqual))))
             recorder.Locale();
 
         if (!value.IsText)

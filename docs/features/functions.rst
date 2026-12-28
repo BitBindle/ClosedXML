@@ -54,7 +54,11 @@ ClosedXML can evaluate formula functions.
 .. note::
    The database functions, for example ``DSUM``, do not calculate a criterion that is a formula.
    Below a label that the database does not have, the result is then ``#VALUE!``. Excel calculates such a criterion
-   for each record. A text without a formula below such a label matches no record, as in Excel.
+   for each record.
+
+   A value without a formula below such a label is a condition, as in Excel. A number that is not 0,
+   ``TRUE`` and the text ``TRUE`` select each record. All other values select no record. A blank cell is not a condition.
+   An empty text below a label of the database selects the records with a text in this column.
 
 .. note::
    A hide of a row does not mark ``SUBTOTAL`` with the numbers 101 to 111 as dirty. The same

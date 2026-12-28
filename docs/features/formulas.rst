@@ -276,7 +276,11 @@ uses repeated squares, a different power uses a logarithm, and a negative power 
 A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
 power that uses a logarithm can be smaller. A number below this limit in the text of a formula is also ``0``.
 The operator ``/`` gives ``#DIV/0!`` for a divisor below this limit, and ``QUOTIENT`` gives ``#NUM!``.
+``CEILING.MATH``, ``FLOOR.MATH``, ``CEILING.PRECISE``, ``FLOOR.PRECISE`` and ``ISO.CEILING`` give ``#DIV/0!`` for such a
+significance.
+
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
+``^`` and ``POWER`` also do this for the exponent 0, so the result is ``#NUM!``.
 
 Functions with the steps of Excel
 =================================
@@ -342,8 +346,27 @@ result of a function or an operator. The other functions then read all these res
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
-Only ``INDEX`` still uses the first item of an array. A range in an argument of one value is still the cell in the same row or
-column.
+Only ``INDEX`` still uses the first item of an array.
+
+``INDEX`` of a range with more than one row and more than one column needs two indexes. So ``INDEX(A1:C3,2)`` is ``#REF!``,
+and ``INDEX(A1:C3,2,0)`` is the second row. An array needs only one index, e.g. ``INDEX({1,2;3,4},2)``.
+
+The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an additional rule:
+
+* If the lookup value is an array, each item of the result uses only the first number. So
+  ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
+* If one of the numbers is not valid, the complete result is the error of the first such number, e.g. ``#REF!`` for
+  ``VLOOKUP(2,A1:B9,{1,3},FALSE)``.
+
+The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
+has no such cell or the cell has no number, the result is ``#REF!``.
+
+A range in an argument of one value is still the cell in the same row or column.
+
+``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
+Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.
+The same applies to a range with an operator, e.g. ``A1:A3*1``, in ``FVSCHEDULE``, ``Z.TEST``, ``ZTEST``, ``TEXTBEFORE``,
+``TEXTAFTER`` and ``TEXTSPLIT``.
 
 All rows after the last used row of the sheet have the same result. The calculation of a full column needs only one of them.
 For example, ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` only for the used rows and for one more row.
@@ -409,7 +432,7 @@ The functions read their arguments as Excel does:
   ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``UNIQUE``, ``WRAPCOLS`` and ``WRAPROWS``.
 * Functions such as ``SUM``, ``MAX``, ``NPV`` and ``AND`` read the single values before the arrays and the references. So
   ``SUM(B2,"a")`` is ``#VALUE!``, also if ``B2`` has a different error. ``MODE`` also reads a single cell before a larger
-  range.
+  range. If the single cell is blank, the result is ``#VALUE!``. A single cell with a text or a logical value has no effect.
 * ``AND``, ``OR`` and ``XOR`` skip a text that is not ``TRUE`` or ``FALSE``, e.g. in ``AND(TRUE,"x")``. If no argument has
   a logical value, the result is ``#VALUE!``.
 * A union is ``#VALUE!`` in ``MODE``, ``MODE.MULT``, ``MODE.SNGL``, ``COUNTBLANK`` and the functions with a criterion, e.g.
@@ -433,7 +456,8 @@ The functions read their arguments as Excel does:
   a formula converts to a number, and to the parts of a complex number. A cell with a number keeps all digits.
 * A number in a formula is not always the nearest number of its text. For example, ``=4022800.8089836`` is
   ``4022800.8089835998``, as in Excel. The same applies to a text that a formula or a method such as
-  ``GetValue<double>()`` converts to a number.
+  ``GetValue<double>()`` converts to a number. The zeros at the end have an effect, e.g. ``VALUE("538.9231957760")`` is
+  ``538.9231957760001``.
 * A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
   zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
@@ -728,6 +752,7 @@ the pattern to a pattern of .NET.
 * The pattern of .NET is longer than the pattern of the formula. If it has more than 500,000 characters, the result is
   ``#VALUE!``. The limit for a usual text is approximately 2,800 times ``\S`` or 12,000 times ``\w``. For a text with an
   emoji, it is 2,700 times ``\b``.
+* The quantifier ``{,2}`` is the same as ``{0,2}``. Spaces and tabs can be before and after its numbers.
 * The language of the workbook does not change the result.
 
 References to a different workbook

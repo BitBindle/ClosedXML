@@ -1126,9 +1126,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 var arg2 = 1.0;
                 if (args.Length > 2 && !ToNumber(args[2], ctx).TryPickT0(out arg2, out var typeError))
-                {
-                    return IsCellWithError(args[2], ctx) ? XLError.CellReference : typeError;
-                }
+                    return typeError;
 
                 // Only the sign has an effect, so 0.5 is an approximate match.
                 return f(ctx, arg0, arg1, Math.Sign(arg2)).ToAnyValue();
@@ -1190,8 +1188,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return err2;
 
                 // A text without a digit, e.g. ",,", is 0 or an error. This depends on the separators of the culture. A text with a
-                // letter is an error in each culture.
-                if (args.Length < 3 && !string.IsNullOrWhiteSpace(arg0) && !arg0.Any(char.IsLetter))
+                // letter is an error in each culture. A space such as U+00A0 can be the group separator of the culture.
+                if (args.Length < 3 && arg0.AsSpan().ContainsAnyExcept(" \t\r\n") && !arg0.Any(char.IsLetter))
                     CalculationRecorder.Current?.Locale();
 
                 return f(ctx, arg0, arg1, arg2).ToAnyValue();
@@ -1301,10 +1299,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         }
 
         /// <summary>
-        /// Adapt a function that looks for a value in a table. The third parameter of <paramref name="f"/> is <c>null</c>, if
-        /// the number of the row or column of the result is a cell with an error.
+        /// Adapt a function that looks for a value in a table. The third parameter of <paramref name="f"/> has the numbers of
+        /// the rows or columns of the result. It is a number, a reference or an array.
         /// </summary>
-        public static CalcEngineFunction AdaptLookupInTable(Func<CalcContext, ScalarValue, AnyValue, double?, bool, AnyValue> f)
+        public static CalcEngineFunction AdaptLookupInTable(Func<CalcContext, ScalarValue, AnyValue, AnyValue, bool, AnyValue> f)
         {
             return (ctx, args) =>
             {
@@ -1315,23 +1313,23 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 if (args[1].IsError)
                     return args[1];
 
-                var isNumber = ToNumber(args[2], ctx).TryPickT0(out var number, out error);
-                if (!isNumber && !IsCellWithError(args[2], ctx))
-                    return error;
+                // The function converts a cell or an array only if it finds the value.
+                var index = args[2];
+                if (index.TryPickScalar(out var scalar, out _))
+                {
+                    if (!scalar.ToNumber(ctx).TryPickT0(out var number, out error))
+                        return error;
+
+                    index = number;
+                }
 
                 var isApproximate = true;
                 if (args.Length >= 4 && !CoerceToLogical(args[3], ctx).TryPickT0(out isApproximate, out error))
                     return error;
 
-                return f(ctx, lookupValue, args[1], isNumber ? number : null, isApproximate);
+                return f(ctx, lookupValue, args[1], index, isApproximate);
             };
         }
-
-        /// <summary>
-        /// Is the argument a cell with an error? Some functions change the error of a cell, but they return an error value, for
-        /// example the <c>#N/A</c> of <c>MATCH</c> in <c>VLOOKUP("b",A1:C9,MATCH("x",A1:C1,0),FALSE)</c>.
-        /// </summary>
-        private static bool IsCellWithError(in AnyValue argument, CalcContext ctx) => !argument.IsError && argument.TryPickSingleError(ctx, out _);
 
         /// <summary>
         /// Adapt a function that returns the error of an argument before other errors, for example before the error of a

@@ -39,6 +39,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("TRANSPOSE", 1, 1, Adapt(Transpose), FunctionFlags.Range | FunctionFlags.ReturnsArray | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the transpose of an array
             ce.RegisterFunction("VLOOKUP", 3, 4, AdaptLookupInTable(Vlookup), FunctionFlags.Range | FunctionFlags.KeepsSingleValue, AllowRange.Only, 1); // Looks in the first column of an array and moves across the row to return the value of a cell
 
+            ce.KeepWholeArray(2, "HLOOKUP", "VLOOKUP");
+            ce.IntersectInNormalFormula("TRANSPOSE");
+            ce.IntersectRange(2, "MATCH");
             ce.RefuseSheetRanges(XLError.IncompatibleValue, "HLOOKUP", "LOOKUP", "MATCH", "VLOOKUP");
             ce.RefuseExternalReferences("OFFSET");
         }
@@ -144,7 +147,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return RowsOrColumns(value, false);
         }
 
-        private static AnyValue Hlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, double? rowNumber, bool approximateSearchFlag)
+        private static AnyValue Hlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, AnyValue rowNumber, bool approximateSearchFlag)
         {
             if (lookupValue.IsError)
                 return lookupValue.ToAnyValue();
@@ -175,7 +178,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NoValueAvailable;
 
             // The search goes before an error in the row number.
-            return GetIndex(rowNumber, array.Height).TryPickT0(out var rowIndex, out var error) ? array[rowIndex, foundColumn].ToAnyValue() : error;
+            return GetItems(ctx, rowNumber, array, foundColumn, isRowNumber: true);
         }
 
         private static AnyValue Hyperlink(CalcContext ctx, string linkLocation, ScalarValue? friendlyName)
@@ -247,6 +250,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.IncompatibleValue;
 
             if (rowNumber > height || colNumber > width)
+                return XLError.CellReference;
+
+            // A range with rows and columns needs two indexes. An array gives its row.
+            if (p.Count == 1 && width > 1 && height > 1 && data.TryPickT0(out _, out _))
                 return XLError.CellReference;
 
             // The only item of a lambda is the lambda.
@@ -755,7 +762,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return new TransposedArray(multi);
         }
 
-        private static AnyValue Vlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, double? columnNumber, bool approximateSearchFlag)
+        private static AnyValue Vlookup(CalcContext ctx, ScalarValue lookupValue, AnyValue rangeValue, AnyValue columnNumber, bool approximateSearchFlag)
         {
             if (lookupValue.IsError)
                 return lookupValue.ToAnyValue();
@@ -785,21 +792,84 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return XLError.NoValueAvailable;
 
             // The search goes before an error in the column number.
-            return GetIndex(columnNumber, array.Width).TryPickT0(out var columnIndex, out var error) ? array[foundRow, columnIndex].ToAnyValue() : error;
+            return GetItems(ctx, columnNumber, array, foundRow, isRowNumber: false);
+        }
+
+        /// <summary>
+        /// Get the items of the table for the row number of <c>HLOOKUP</c> or for the column number of <c>VLOOKUP</c>. An array
+        /// of numbers has an array of items. If one number has an error, the error is the complete result.
+        /// </summary>
+        /// <param name="ctx">The context of the calculation.</param>
+        /// <param name="numbers">The 1-based numbers.</param>
+        /// <param name="table">The table.</param>
+        /// <param name="found">The 0-based index of the column that <c>HLOOKUP</c> found, or of the row that <c>VLOOKUP</c> found.</param>
+        /// <param name="isRowNumber">Are the numbers rows of the table? If not, they are columns.</param>
+        private static AnyValue GetItems(CalcContext ctx, in AnyValue numbers, Array table, int found, bool isRowNumber)
+        {
+            var count = isRowNumber ? table.Height : table.Width;
+            if (numbers.TryPickSingleOrMultiValue(out var number, out var array, ctx))
+                return GetIndex(ctx, number, count).TryPickT0(out var singleIndex, out var singleError) ? GetItem(singleIndex).ToAnyValue() : singleError;
+
+            if (array is CheckedArray checkedArray)
+            {
+                // Each item of the lookup values uses only the first number.
+                if (!checkedArray.TryGetError(count, out var firstError))
+                {
+                    firstError = FindIndexError(ctx, array, count);
+                    checkedArray.SaveError(count, firstError);
+                }
+
+                return firstError is not null ? firstError.Value : GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
+            }
+
+            // A large range needs no memory for the items if one number has an error.
+            if (FindIndexError(ctx, array, count) is { } error)
+                return error;
+
+            var items = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
+            for (var row = 0; row < array.Height; ++row)
+            {
+                for (var column = 0; column < array.Width; ++column)
+                {
+                    ctx.ThrowIfCancelled();
+                    GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out _);
+                    items[row, column] = GetItem(index);
+                }
+            }
+
+            return new ConstArray(items);
+
+            ScalarValue GetItem(int index) => isRowNumber ? table[index, found] : table[found, index];
+        }
+
+        /// <summary>
+        /// Get the error of the first number that is not valid, or null.
+        /// </summary>
+        private static XLError? FindIndexError(CalcContext ctx, Array numbers, int count)
+        {
+            foreach (var number in numbers)
+            {
+                ctx.ThrowIfCancelled();
+                if (!GetIndex(ctx, number, count).TryPickT0(out _, out var error))
+                    return error;
+            }
+
+            return null;
         }
 
         /// <summary>
         /// Get the 0-based index of a row or a column in the table of <c>HLOOKUP</c> or <c>VLOOKUP</c>.
         /// </summary>
-        /// <param name="number">The 1-based number. It is null for a cell with an error.</param>
+        /// <param name="ctx">The context of the calculation.</param>
+        /// <param name="value">The 1-based number. An error or a text that is not a number is <c>#REF!</c>.</param>
         /// <param name="count">The number of rows or columns in the table.</param>
-        private static OneOf<int, XLError> GetIndex(double? number, int count)
+        private static OneOf<int, XLError> GetIndex(CalcContext ctx, in ScalarValue value, int count)
         {
-            if (number is null)
+            if (!value.ToNumber(ctx).TryPickT0(out var number, out _))
                 return XLError.CellReference;
 
             // A number that is less than each whole number of 32 bits has the same error as a number that is too large.
-            var whole = XLMath.ToLowerWholeNumber(number.Value);
+            var whole = XLMath.ToLowerWholeNumber(number);
             if (whole <= int.MinValue || whole > count)
                 return XLError.CellReference;
 

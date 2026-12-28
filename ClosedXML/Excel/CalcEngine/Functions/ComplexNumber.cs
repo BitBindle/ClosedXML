@@ -250,7 +250,7 @@ internal readonly struct ComplexNumber
         // The parts have the same limits and the same steps as the text of a number. The caller refuses a number that is not
         // finite.
         number = ScalarValue.LimitNumber(number, digits).Match(static x => x, static _ => double.NaN);
-        number = SignificantDigits.Limit(number);
+        number = ScalarValue.ConvertDigits(digits, number);
         if (isNegative)
             number = 0 - number;
 

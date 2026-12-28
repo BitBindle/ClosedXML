@@ -685,6 +685,50 @@ internal class ScalarArray : Array
     }
 }
 
+/// <summary>
+/// The array of <see cref="FunctionDefinition.WholeArrayParameter"/> in a calculation for each item of a different argument. All
+/// calls get the same array, so the first call checks its items for all calls.
+/// </summary>
+internal sealed class CheckedArray : Array
+{
+    private readonly Array _original;
+    private int? _checkedCount;
+    private XLError? _error;
+
+    public CheckedArray(Array original)
+    {
+        _original = original;
+    }
+
+    public override int Width => _original.Width;
+
+    public override int Height => _original.Height;
+
+    public override int ViewDepth => _original.ViewDepth;
+
+    public override ScalarValue this[int y, int x] => _original[y, x];
+
+    public override IEnumerator<ScalarValue> GetEnumerator() => _original.GetEnumerator();
+
+    /// <summary>
+    /// Get the result of an earlier check.
+    /// </summary>
+    /// <param name="count">The limit of the items. A different limit needs a new check.</param>
+    /// <param name="error">The error of the first item that is not valid, or null if each item is valid.</param>
+    /// <returns><c>false</c> if there was no check for this limit.</returns>
+    public bool TryGetError(int count, out XLError? error)
+    {
+        error = _error;
+        return _checkedCount == count;
+    }
+
+    public void SaveError(int count, XLError? error)
+    {
+        _checkedCount = count;
+        _error = error;
+    }
+}
+
 internal class TransposedArray : Array
 {
     private readonly Array _original;

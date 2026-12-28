@@ -39,7 +39,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal const int MaxTextLength = 32767;
 
-        private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue | FunctionFlags.ArrayParameters;
+        private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue;
 
         public static void Register(FunctionRegistry ce)
         {
@@ -1187,13 +1187,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (groupSeparator.Length == 0)
                 return XLError.IncompatibleValue;
 
-            if (text.Length == 0)
-                return 0;
-
             var decimalSep = decimalSeparator[0];
             var groupSep = groupSeparator[0];
             if (decimalSep == groupSep)
                 return XLError.IncompatibleValue;
+
+            if (text.Length == 0)
+                return 0;
 
             // Protect against taking up too much stack in stackalloc
             if (text.Length > ScalarValue.MaxNumberTextLength)
@@ -1207,19 +1207,32 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var c in text)
             {
                 ctx.ThrowIfCancelled();
-                if (c == decimalSep)
+                if (c is ' ' or '\t' or '\n' or '\r')
                 {
-                    // Only the first decimal separator is the separator of the culture
-                    textSpan[newLength++] = !decimalSeen ? cultureDecimalSeparator : c;
+                    // Excel ignores these characters, also if one of them is a separator.
+                }
+                else if (c == decimalSep)
+                {
+                    textSpan[newLength++] = cultureDecimalSeparator;
                     decimalSeen = true;
                 }
                 else if (c == groupSep && !decimalSeen)
                 {
                     // Do nothing. Skip all group separators before first encounter of decimal one
                 }
-                else if (c is not (' ' or '\t' or '\n' or '\r'))
+                else if (char.IsWhiteSpace(c) || char.IsControl(c))
                 {
                     // Excel does not ignore the other spaces, e.g. a no-break space.
+                    return XLError.IncompatibleValue;
+                }
+                else if (char.GetUnicodeCategory(c) == UnicodeCategory.Format && !ctx.Culture.NumberFormat.NegativeSign.Contains(c))
+                {
+                    // The minus sign of some cultures has a mark for the direction, e.g. in Hebrew.
+                    CalculationRecorder.Current?.Locale();
+                    return XLError.IncompatibleValue;
+                }
+                else
+                {
                     textSpan[newLength++] = c;
                 }
             }

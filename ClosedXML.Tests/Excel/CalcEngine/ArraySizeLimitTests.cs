@@ -129,7 +129,7 @@ public class ArraySizeLimitTests
         ws.Cell("A1048576").FormulaA1 = "E5=5";
         ws.Cell("A7").Value = "text";
         var cell = wb.AddWorksheet().Cell("A1");
-        cell.FormulaA1 = formula;
+        cell.AsRange().FormulaArrayA1 = formula;
 
         Assert.AreEqual(expected, cell.Value);
     }
