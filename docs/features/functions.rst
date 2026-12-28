@@ -106,9 +106,11 @@ ClosedXML can evaluate formula functions.
      file or a URL.
    * The expression can use the prefixes that the XML declares. A name without a prefix also selects the elements of
      the default namespace, and ``namespace-uri()`` of such an element is an empty text. So a prefix with the same
-     namespace does not select such an element.
-   * A text that a formula can read as a number, a date or a time in the current culture is a number. The other texts
-     stay texts, for example ``TRUE``.
+     namespace does not select such an element. A prefix with two different namespaces in the XML gives ``#VALUE!``.
+   * A text that a formula can read as a number, a date or a time in the current culture is a number. The texts ``TRUE``
+     and ``FALSE`` are logical values. The other texts stay texts.
+   * The value of a namespace node is the name of the namespace. The namespace of the prefix ``xml`` is the first one of each
+     element.
    * The value of an element is its own text, without the text of its child elements. An element without its own text
      has the value ``#VALUE!``.
    * The result is ``#VALUE!`` if the expression reads more than 16 777 216 characters of long texts. A cancellation

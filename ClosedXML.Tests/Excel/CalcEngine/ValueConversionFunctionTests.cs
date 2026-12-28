@@ -123,7 +123,8 @@ public class ValueConversionFunctionTests
     [TestCase("TRIMRANGE((A1,A2))", "#VALUE!")]
     [TestCase("TRIMRANGE(5)", "5")]
     [TestCase("TRIMRANGE(VSTACK(Z1:AA1,D2:E3,Z1:AA1))", "1,0;3,4")]
-    [TestCase("TRIMRANGE(IF({1},Z1:Z9))", "#REF!")]
+    [TestCase("TRIMRANGE(VSTACK(Z1:Z4,Z5:Z9))", "#REF!")]
+    [TestCase("TRIMRANGE(IF({1},Z1:Z2))", "0;0")] // Not recorded. Excel 16 for Windows gives no blank items for IF.
     [TestCase("TRIMRANGE(HSTACK(\"\",1,\"\"))", ",1,")] // An empty text is not a blank value
     [TestCase("ROWS(TRIMRANGE(D:D))", "2")]
     [TestCase("TRIMRANGE(TRANSPOSE(D:E))", "1,3;0,4")] // The array has more columns than a sheet

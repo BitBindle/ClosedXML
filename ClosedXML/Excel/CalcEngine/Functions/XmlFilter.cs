@@ -54,8 +54,26 @@ internal static class XmlFilter
             // The limit of the stored nodes also limits the count of the values.
             var nodes = navigator.Select(expression);
             var values = new List<ScalarValue>();
+            var firstNamespace = 0;
+            XPathNavigator? element = null;
             while (nodes.MoveNext())
-                values.Add(GetValue(ctx, nodes.Current!));
+            {
+                var node = nodes.Current!;
+                var value = GetValue(ctx, node);
+                if (node.NodeType != XPathNodeType.Namespace)
+                {
+                    values.Add(value);
+                    continue;
+                }
+
+                // The navigator has the namespace of the prefix xml after the other namespaces of an element. Excel has it before them.
+                var parent = node.Clone();
+                parent.MoveToParent();
+                if (element is null || !parent.IsSamePosition(element))
+                    (element, firstNamespace) = (parent, values.Count);
+
+                values.Insert(node.LocalName == "xml" ? firstNamespace : values.Count, value);
+            }
 
             if (values.Count <= 1)
                 return values.Count == 0 ? XLError.IncompatibleValue : values[0].ToAnyValue();
@@ -97,13 +115,14 @@ internal static class XmlFilter
     }
 
     /// <summary>
-    /// Get the value of an element or an attribute. Excel gives an error for the other nodes and for a node without a text.
+    /// Get the value of an element, an attribute or a namespace. Excel gives an error for the other nodes and for a node
+    /// without a text.
     /// </summary>
     private static ScalarValue GetValue(CalcContext ctx, XPathNavigator node)
     {
         var text = node.NodeType switch
         {
-            XPathNodeType.Attribute => node.Value,
+            XPathNodeType.Attribute or XPathNodeType.Namespace => node.Value,
             XPathNodeType.Element => GetOwnText(node),
             _ => string.Empty,
         };
@@ -111,6 +130,12 @@ internal static class XmlFilter
         text = text.Trim(' ', '\t', '\r', '\n');
         if (text.Length == 0)
             return XLError.IncompatibleValue;
+
+        if (text.Equals("TRUE", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (text.Equals("FALSE", StringComparison.OrdinalIgnoreCase))
+            return false;
 
         return ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, ctx.Use1904DateSystem).TryPickT0(out var number, out _) ? number : text;
     }
@@ -143,8 +168,7 @@ internal static class XmlFilter
     }
 
     /// <summary>
-    /// Get the prefixes that the document declares. If the document declares a prefix more than one time, the expression
-    /// uses the first declaration.
+    /// Get the prefixes that the document declares. If a prefix has more than one namespace, the expression can't use it.
     /// </summary>
     private static XmlNamespaceManager GetNamespaces(XPathNavigator document, string xpath)
     {
@@ -152,15 +176,29 @@ internal static class XmlFilter
         if (!xpath.Contains(':'))
             return namespaces;
 
+        HashSet<string>? ambiguousPrefixes = null;
         var element = document.Clone();
         while (element.MoveToFollowing(XPathNodeType.Element))
         {
             var declaration = element.Clone();
             for (var hasNext = declaration.MoveToFirstNamespace(XPathNamespaceScope.Local); hasNext; hasNext = declaration.MoveToNextNamespace(XPathNamespaceScope.Local))
             {
-                if (declaration.LocalName.Length > 0 && !namespaces.HasNamespace(declaration.LocalName))
-                    namespaces.AddNamespace(declaration.LocalName, declaration.Value);
+                var prefix = declaration.LocalName;
+                if (prefix.Length == 0)
+                    continue;
+
+                if (!namespaces.HasNamespace(prefix))
+                    namespaces.AddNamespace(prefix, declaration.Value);
+                else if (namespaces.LookupNamespace(prefix) != declaration.Value)
+                    (ambiguousPrefixes ??= []).Add(prefix);
             }
+        }
+
+        // The evaluation refuses a prefix without a namespace.
+        if (ambiguousPrefixes is not null)
+        {
+            foreach (var prefix in ambiguousPrefixes)
+                namespaces.RemoveNamespace(prefix, namespaces.LookupNamespace(prefix)!);
         }
 
         return namespaces;
