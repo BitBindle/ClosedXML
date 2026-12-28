@@ -199,8 +199,8 @@ internal static partial class FormulaTransformation
     }
 
     /// <summary>
-    /// Get the formula for a text from a file. A formula from a user has the same form. In a file, <c>T[@Sales]</c> is a column with
-    /// the name <c>@Sales</c>. See <see cref="ThisRowOperator"/>.
+    /// Get the formula for a text from a file. The result has the same form as a formula that a user sets. In a file,
+    /// <c>T[@Sales]</c> is a column with the name <c>@Sales</c>. See <see cref="ThisRowOperator"/>.
     /// </summary>
     internal static string ReadFileText(string formula) => RestoreSpillOperator(ThisRowOperator.AddColumnBrackets(formula));
 
