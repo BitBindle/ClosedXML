@@ -498,6 +498,7 @@ public class DeleteOfUsedRangeTests
         var ws = wb.AddWorksheet("Sheet1");
         var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) });
         table.ShowTotalsRow = true;
+        table.ShowHeaderRow = false;
         for (var i = 0; i < 3; ++i)
             ws.Row(1).Delete();
 
@@ -1057,16 +1058,17 @@ public class DeleteOfUsedRangeTests
         Assert.AreEqual(6, ws.Cell("B4").Value);
     }
 
-    private static readonly TestCaseData[] DeletesAfterHeaderRow = new (string Name, Action<IXLWorksheet> Delete, int[] Expected)[]
+    // The table has the rows 1 to 3 and no header row.
+    private static readonly TestCaseData[] DeletesWithoutHeaderRow = new (string Name, Action<IXLWorksheet> Delete, int[] Expected)[]
     {
         ("all rows", ws => { ws.Row(1).Delete(); ws.Row(1).Delete(); ws.Row(1).Delete(); }, []),
         ("totals row", ws => ws.Row(3).Delete(), [1, 1, 2, 3]),
         ("cells of the table", ws => ws.Range("A1:B3").Delete(XLShiftDeletedCells.ShiftCellsUp), [])
     }.Select(x => new TestCaseData(x.Delete, x.Expected).SetArgDisplayNames(x.Name)).ToArray();
 
-    [TestCaseSource(nameof(DeletesAfterHeaderRow))]
+    [TestCaseSource(nameof(DeletesWithoutHeaderRow))]
     [Issue("209")]
-    public void Delete_of_the_totals_row_does_not_use_the_names_of_the_header_row(Action<IXLWorksheet> delete, int[] expected)
+    public void Delete_of_the_totals_row_does_not_use_the_cells_of_the_first_data_row(Action<IXLWorksheet> delete, int[] expected)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
@@ -1075,12 +1077,12 @@ public class DeleteOfUsedRangeTests
         table.Field(0).TotalsRowLabel = "-";
         table.Field(1).TotalsRowFormulaA1 = "SUM(B2:B3)";
 
-        // The first data row is now the header row. Its two cells have the same value.
+        // The two cells of the first data row have the same value.
+        table.ShowHeaderRow = false;
         ws.Row(1).Delete();
 
         Assert.DoesNotThrow(() => delete(ws));
 
-        // The header cells still have numbers.
         CollectionAssert.AreEqual(expected.Select(value => (XLCellValue)value), ws.CellsUsed().Select(cell => cell.Value));
         Assert.AreEqual(expected.Length > 0, ws.Tables.Any());
     }
@@ -1094,6 +1096,7 @@ public class DeleteOfUsedRangeTests
         var table = ws.Cell("A1").InsertTable(new[] { (1, 2), (3, 4) }, "T");
         table.ShowTotalsRow = true;
         table.Fields.ForEach(field => field.TotalsRowLabel = "-");
+        table.ShowHeaderRow = false;
 
         for (var row = 0; row < 4; ++row)
             Assert.DoesNotThrow(() => ws.Row(1).Delete());

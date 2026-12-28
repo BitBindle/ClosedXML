@@ -390,8 +390,9 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="shiftDeleteCells">How to shift the surrounding cells.</param>
         /// <exception cref="InvalidOperationException">
-        /// The change would move only some cells of a table, an array formula or a data table. Or it would put a table on cells of a
-        /// different table or of the autofilter of the sheet. The method does not change the sheet.
+        /// The change would move only some cells of a table, an array formula or a data table. Or it would delete the header row of
+        /// a table, but not the full table. Or it would put a table on cells of a different table or of the autofilter of the
+        /// sheet. The method does not change the sheet.
         /// </exception>
         void Delete(XLShiftDeletedCells shiftDeleteCells);
 
@@ -406,7 +407,8 @@ namespace ClosedXML.Excel
         /// <exception cref="InvalidOperationException">
         /// The method would move a table over a different table or over the autofilter of the sheet. Or it would move an array
         /// formula or a data table with more than one cell into a table. Or a table would lose its last data row. Or the method would
-        /// move only some cells of a table. Or the range has cells of an array formula. The method does not change the sheet.
+        /// move only some cells of a table. Or it would delete the header row of a table, but not the full table. Or the range has
+        /// cells of an array formula. The method does not change the sheet.
         /// </exception>
         void Transpose(XLTransposeOptions transposeOption);
 

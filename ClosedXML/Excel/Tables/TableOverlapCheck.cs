@@ -5,8 +5,9 @@ using System.Linq;
 namespace ClosedXML.Excel;
 
 /// <summary>
-/// Stops an insert or a delete of cells that moves only some cells of a table, as in Excel. Also stops a shift that puts a table
-/// on cells of a different table or of the autofilter of the sheet. ClosedXML can't load a file with such tables.
+/// Stops an insert or a delete of cells that moves only some cells of a table, as in Excel. Also stops a delete of a header row
+/// without the rest of its table. Also stops a shift that puts a table on cells of a different table or of the autofilter of
+/// the sheet. ClosedXML can't load a file with such tables.
 /// </summary>
 internal static class TableOverlapCheck
 {
@@ -24,17 +25,20 @@ internal static class TableOverlapCheck
     /// <param name="newArea">The new area of <paramref name="changedTable"/>. Without an area, a resize gives a new area to the table. The
     /// check then ignores the table, and <see cref="TableResizeCheck"/> finds the tables with only some moved cells.</param>
     /// <exception cref="InvalidOperationException">
-    /// The operation moves only some cells of a table. Or it puts a table on cells of a different table or of the autofilter of
-    /// the sheet.
+    /// The operation moves only some cells of a table. Or it deletes the header row, but not the full table. Or it puts a table on
+    /// cells of a different table or of the autofilter of the sheet.
     /// </exception>
     internal static void ThrowIfShiftBreaksTables(XLWorksheet sheet, IReadOnlyList<XLCellShift> shifts, XLTable? changedTable = null, Area? newArea = null)
     {
+        // The delete and the insert of a resize can move only some cells of a table to a different row and back.
+        var isResize = changedTable is not null && newArea is null;
+        if (!isResize)
+            ThrowIfDeletesHeaderRow(sheet, shifts);
+
         // A shift of full rows or full columns moves each table with all its cells.
         if (newArea is null && shifts.All(static shift => shift.IsRowShift ? shift.Area.HasFullRowWidth : shift.Area.HasFullColumnHeight))
             return;
 
-        // The delete and the insert of a resize can move only some cells of a table to a different row and back.
-        var isResize = changedTable is not null && newArea is null;
         var tables = new List<MovedTable>();
         if (newArea is { } area)
             tables.Add(new MovedTable(changedTable is null ? $"new table {area}" : GetDescription(changedTable), changedTable?.Area ?? area.SliceFromTop(1), area));
@@ -61,6 +65,32 @@ internal static class TableOverlapCheck
                 if (other != moved && moved.NewArea.Intersects(other.NewArea) && !moved.OldArea.Intersects(other.OldArea))
                     throw new InvalidOperationException($"The operation would put the {moved.Description} on cells of the {other.Description}.");
             }
+        }
+    }
+
+    /// <summary>
+    /// In Excel, the command "Delete" is not available for the header row of a table. A delete of the full table removes the table.
+    /// </summary>
+    private static void ThrowIfDeletesHeaderRow(XLWorksheet sheet, IReadOnlyList<XLCellShift> shifts)
+    {
+        if (!shifts.Any(static shift => !shift.IsInsert && shift.IsRowShift))
+            return;
+
+        foreach (var table in sheet.Tables.Cast<XLTable>())
+        {
+            if (!table.ShowHeaderRow || !table.RangeAddress.IsValid)
+                continue;
+
+            Area? tableArea = table.Area;
+            Area? headerArea = table.Area.SliceFromTop(1);
+            foreach (var shift in shifts)
+            {
+                tableArea = tableArea is { } currentTable ? shift.MoveRange(currentTable) : null;
+                headerArea = headerArea is { } currentHeader ? shift.MoveRange(currentHeader) : null;
+            }
+
+            if (tableArea is not null && headerArea is null)
+                throw new InvalidOperationException($"The operation would delete the header row of the {GetDescription(table)}, but not the full table. Hide the header row or delete the full table.");
         }
     }
 

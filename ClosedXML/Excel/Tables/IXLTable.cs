@@ -117,7 +117,10 @@ namespace ClosedXML.Excel
         /// Appends the IEnumerable data elements and returns the range of the new rows.
         /// </summary>
         /// <param name="data">The IEnumerable data.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. If <c>true</c>, their new rows get the
+        /// values and the formulas of the last data row. If <c>false</c>, a new row gets only the calculated column formula, as
+        /// in Excel. This is the formula that all data cells of the column have, or the formula of the column in the file. A
+        /// column without such a formula has blank cells in the new rows.</param>
         /// <returns>
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
@@ -144,7 +147,8 @@ namespace ClosedXML.Excel
         /// <param name="data">The IEnumerable data.</param>
         /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting. The number of
         /// data rows is then the number of items of the longest record.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. See
+        /// <see cref="AppendData(IEnumerable, Boolean)"/>.</param>
         /// <returns>
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
@@ -169,7 +173,8 @@ namespace ClosedXML.Excel
         /// Appends the data of a data table and returns the range of the new rows.
         /// </summary>
         /// <param name="dataTable">The data table.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. See
+        /// <see cref="AppendData(IEnumerable, Boolean)"/>.</param>
         /// <returns>
         /// The range of the new rows, or <c>null</c> if the data table has no rows.
         /// </returns>
@@ -195,7 +200,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="data">The table data.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. See
+        /// <see cref="AppendData(IEnumerable, Boolean)"/>.</param>
         /// <returns>
         /// The range of the new rows, or <c>null</c> if <paramref name="data"/> is <c>null</c>, empty or a string.
         /// </returns>
@@ -220,7 +226,8 @@ namespace ClosedXML.Excel
         /// Replaces the IEnumerable data elements and returns the table's data range.
         /// </summary>
         /// <param name="data">The IEnumerable data.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. See
+        /// <see cref="AppendData(IEnumerable, Boolean)"/>.</param>
         /// <returns>
         /// The table's data range.
         /// </returns>
@@ -247,7 +254,8 @@ namespace ClosedXML.Excel
         /// <param name="data">The IEnumerable data.</param>
         /// <param name="transpose">if set to <c>true</c> the data will be transposed before inserting. The number of
         /// data rows is then the number of items of the longest record.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. See
+        /// <see cref="AppendData(IEnumerable, Boolean)"/>.</param>
         /// <returns>
         /// The table's data range.
         /// </returns>
@@ -272,7 +280,8 @@ namespace ClosedXML.Excel
         /// Replaces the data from the records of a data table and returns the table's data range.
         /// </summary>
         /// <param name="dataTable">The data table.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. See
+        /// <see cref="AppendData(IEnumerable, Boolean)"/>.</param>
         /// <returns>
         /// The table's data range.
         /// </returns>
@@ -298,7 +307,8 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="data">The table data.</param>
-        /// <param name="propagateExtraColumns">if set to <c>true</c> propagate extra columns' values and formulas.</param>
+        /// <param name="propagateExtraColumns">Applies to the columns without new data. See
+        /// <see cref="AppendData(IEnumerable, Boolean)"/>.</param>
         /// <returns>
         /// The table's data range.
         /// </returns>

@@ -16,6 +16,10 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Deletes all rows and shifts the rows below them accordingly.
         /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The change would delete only a part of an array formula or a data table. Or it would delete the header row of a table,
+        /// but not the full table. The method does not change the sheet.
+        /// </exception>
         void Delete();
 
         /// <summary>

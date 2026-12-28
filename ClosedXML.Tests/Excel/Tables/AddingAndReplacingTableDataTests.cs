@@ -672,7 +672,7 @@ namespace ClosedXML.Tests.Excel.Tables
                         .Concat(NewData)
                         .OrderBy(p => p.FirstName);
 
-                    var addedRange = table.AppendData(personEnumerable);
+                    var addedRange = table.AppendData(personEnumerable, propagateExtraColumns: true);
 
                     Assert.AreEqual("B6:G11", addedRange.RangeAddress.ToString());
                     ws.Columns().AdjustToContents();
