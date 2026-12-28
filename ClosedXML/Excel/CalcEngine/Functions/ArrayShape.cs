@@ -330,7 +330,10 @@ internal static class ArrayShape
         return Stack(ctx, args, isVertical: true);
     }
 
-    private static AnyValue Stack(CalcContext ctx, Span<AnyValue> args, bool isVertical)
+    /// <summary>
+    /// Put arrays below each other or next to each other in one array. An array without an item in a row or column has <c>#N/A</c> there.
+    /// </summary>
+    internal static AnyValue Stack(CalcContext ctx, Span<AnyValue> args, bool isVertical)
     {
         if (args.Length == 1 && args[0].IsLambda)
             return args[0];

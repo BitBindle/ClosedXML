@@ -763,8 +763,14 @@ The argument ``function`` accepts the name of a function or a lambda.
   ``_xlfn.GROUPBY(A1:A9,B1:B9,_xleta.SUM)``. A set of a cell formula or of a defined name adds the prefix. If a
   defined name has the same name as a function, the formula uses the function.
 * ``HSTACK(SUM,COUNT)`` calculates several functions. ``VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})`` also gives the
-  texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, and a function with
-  another value next to it, e.g. ``HSTACK(SUM,1)``, give ``#VALUE!``.
+  texts above the results.
+* Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give one row for each group and function. A column after the row
+  fields has the names of the functions. ``HSTACK(VSTACK(SUM,COUNT),{"Sum";"Count"})`` gives other texts in this column.
+  If the result has headers and there are several columns with values, the next column has the headers of the values.
+* The functions must be the complete first row or the complete first column. So ``HSTACK(1,SUM)`` gives ``#VALUE!``.
+* The name of a ``LAMBDA`` is ``CUSTOM``. Several of them have the names ``CUSTOM1``, ``CUSTOM2`` and so on.
+* If ``PIVOTBY`` shows the headers, the names of the column fields are one text, e.g. ``Year, Month``. The text is above the group
+  that is the first one in the order of the keys. A sort by a total can move this group.
 * If one function calculates several columns with values, the totals and subtotals of the columns in ``PIVOTBY`` are empty
   texts. With one function for each column with values, they have results.
 * A formula can omit the row fields, the column fields or the values, e.g. ``PIVOTBY(A1:A9,,B1:B9,SUM)``. The result has no rows or
