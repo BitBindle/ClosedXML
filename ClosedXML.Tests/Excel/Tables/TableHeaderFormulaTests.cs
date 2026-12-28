@@ -187,9 +187,15 @@ internal class TableHeaderFormulaTests
 
             var fields = GetFields(table);
 
+            // A range that ends above the totals row ends with the last data row.
+            var newRange = ws.Range(range);
+            var expectedRange = hasTotalsRow && newRange.RowCount() < table.RowCount()
+                ? ws.Range(newRange.FirstCell(), newRange.LastCell().CellBelow()).RangeAddress.ToString()
+                : range;
+
             table.Resize(range);
 
-            Assert.AreEqual(range, table.RangeAddress.ToString());
+            Assert.AreEqual(expectedRange, table.RangeAddress.ToString());
             Assert.AreEqual(names, GetNames(table));
             CollectionAssert.AreEqual(keptFields.Select(index => fields[index]), GetFields(table).Take(keptFields.Length));
             Assert.IsTrue(ws.Cell("B1").HasFormula);

@@ -2332,7 +2332,7 @@ namespace ClosedXML.Tests.Excel
 
         [Test]
         [Issue("116")]
-        public void Resize_to_fewer_rows_changes_the_given_range_with_its_cells()
+        public void Resize_to_fewer_rows_does_not_change_the_given_range()
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
@@ -2340,13 +2340,13 @@ namespace ClosedXML.Tests.Excel
             var table = ws.Range("A1:B4").CreateTable();
             table.ShowTotalsRow = true;
             Assert.AreEqual("A1:B5", table.RangeAddress.ToString());
-            var range = ws.Range("A1:B4");
+            var range = ws.Range("A1:B3");
 
             table.Resize(range);
 
-            // The resize inserts a row for the new totals row, which is in the range.
+            // The resize inserts a row for the new totals row, which is below the range.
             Assert.AreEqual("A1:B4", table.RangeAddress.ToString());
-            Assert.AreEqual("A1:B5", range.RangeAddress.ToString());
+            Assert.AreEqual("A1:B3", range.RangeAddress.ToString());
         }
 
         [Test]

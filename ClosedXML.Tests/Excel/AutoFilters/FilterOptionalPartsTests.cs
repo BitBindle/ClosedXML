@@ -47,6 +47,38 @@ public class FilterOptionalPartsTests
         AssertFilter(content, target, isInTable);
     }
 
+    [TestCase("""<top10 val="2" filterVal="5" />""")]
+    [TestCase("""<dynamicFilter type="aboveAverage" val="2.5" maxVal="5" />""")]
+    [Issue("280")]
+    public void Delete_of_a_different_column_with_a_condition_keeps_the_optional_value(string filter)
+    {
+        using var file = CreateFile($"""<filterColumn colId="0"><filters><filter val="1" /></filters></filterColumn><filterColumn colId="1">{filter}</filterColumn>""", isInTable: false);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Column(1).Delete();
+
+        AssertFilter($"""<filterColumn colId="0">{filter}</filterColumn>""", wb, isInTable: false);
+    }
+
+    [Test]
+    [Issue("280")]
+    public void Delete_of_a_different_column_does_not_write_a_new_average()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { new object[] { "x", "Number" }, new object[] { "a", 1 }, new object[] { "a", 2 }, new object[] { "b", 9 } });
+        var filter = ws.Range("A1:B4").SetAutoFilter();
+        filter.Column(1).AddFilter("a");
+        filter.Column(2).AboveAverage();
+        ws.Cell("B2").Value = 3;
+
+        ws.Column(1).Delete();
+
+        AssertFilter("""<filterColumn colId="0"><dynamicFilter type="aboveAverage" /></filterColumn>""", wb, isInTable: false);
+        Assert.AreEqual(4, ws.AutoFilter.Column(1).DynamicValue);
+        Assert.IsFalse(ws.Row(4).IsHidden);
+    }
+
     [TestCase(TopItems)]
     [TestCase(Average)]
     [Issue("280")]

@@ -1629,6 +1629,56 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the hidden rows that a delete of cells shows. The delete removes a condition of their filter, and they match the
+        /// other conditions. A filter that loses its last condition is not part of the result.
+        /// </summary>
+        /// <param name="deletedArea">The deleted area. The delete shifts cells to the left.</param>
+        /// <returns>The filters with their rows. Give them to <see cref="ShowFilteredRows"/> after the delete.</returns>
+        internal List<(XLAutoFilter Filter, IReadOnlyList<XLRow> Rows)> GetFilteredRowsShownByDelete(Area deletedArea)
+        {
+            var shownRows = new List<(XLAutoFilter, IReadOnlyList<XLRow>)>();
+            AddShownRows(AutoFilter);
+            foreach (var table in Tables.Cast<XLTable>())
+            {
+                // A table without a header row has no active filter, so its rows stay hidden.
+                if (table.HasFilterCondition)
+                    AddShownRows(table.AutoFilter);
+            }
+
+            return shownRows;
+
+            void AddShownRows(XLAutoFilter filter)
+            {
+                var rows = filter.GetRowsShownByDelete(deletedArea);
+                if (rows.Count > 0)
+                    shownRows.Add((filter, rows));
+            }
+        }
+
+        /// <summary>
+        /// Show the rows that no filter hides after a delete of cells.
+        /// </summary>
+        /// <param name="shownRows">The result of <see cref="GetFilteredRowsShownByDelete"/> from before the delete.</param>
+        internal void ShowFilteredRows(List<(XLAutoFilter Filter, IReadOnlyList<XLRow> Rows)> shownRows)
+        {
+            if (shownRows.Count == 0)
+                return;
+
+            foreach (var (filter, rows) in shownRows)
+            {
+                // The filter of a table in the same rows can also hide a row. The delete can have removed this filter.
+                var otherFilteredRows = GetFilteredRows(except: filter);
+                foreach (var row in rows)
+                {
+                    if (!IsInRows(otherFilteredRows, row.RowNumber()))
+                        row.Unhide();
+                }
+            }
+
+            Workbook.CalcEngine.OnFilterChanged();
+        }
+
+        /// <summary>
         /// Move the references of the sort states. The ranges of the filters have not been shifted yet.
         /// </summary>
         private void ShiftSortStates(XLCellShift shift)
@@ -1916,12 +1966,18 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the data rows of each filter with a condition. Only these rows can be hidden by a filter.
         /// </summary>
-        private List<Area> GetFilteredRows()
+        /// <param name="except">A filter that is not part of the result.</param>
+        private List<Area> GetFilteredRows(XLAutoFilter? except = null)
         {
             var filteredRows = new List<Area>();
-            AddFilteredRows(filteredRows, AutoFilter);
+            if (AutoFilter != except)
+                AddFilteredRows(filteredRows, AutoFilter);
+
             foreach (var table in Tables.Cast<XLTable>())
-                AddFilteredRows(filteredRows, table);
+            {
+                if (except is null || table.ExistingAutoFilter != except)
+                    AddFilteredRows(filteredRows, table);
+            }
 
             return filteredRows;
         }

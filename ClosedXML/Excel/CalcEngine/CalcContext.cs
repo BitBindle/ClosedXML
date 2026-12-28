@@ -386,7 +386,7 @@ internal sealed class CalcContext
     }
 
     /// <summary>
-    /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>.
+    /// Get the spill range of a dynamic array formula, e.g. <c>D1#</c>. For a normal formula, it is only the cell of the formula.
     /// </summary>
     /// <param name="value">A reference to the cell of the formula.</param>
     internal AnyValue GetSpillRange(AnyValue value)
@@ -399,7 +399,13 @@ internal sealed class CalcContext
 
         var sheet = reference.Areas[0].Worksheet ?? Worksheet;
         var point = Area.FromRangeAddress(reference.Areas[0]).FirstPoint;
-        if (sheet.Internals.CellsCollection.FormulaSlice.Get(point) is not { IsDynamic: true } formula)
+        var formula = sheet.Internals.CellsCollection.FormulaSlice.Get(point);
+
+        // The range of a normal formula is its cell.
+        if (formula is { Type: FormulaType.Normal, IsDynamic: false })
+            return reference;
+
+        if (formula is not { IsDynamic: true })
             return XLError.CellReference;
 
         // The calculation finds the size of the range, so calculate a dirty formula first.
@@ -630,6 +636,21 @@ internal sealed class CalcContext
             return array;
 
         return GetAllCellValues(reference);
+    }
+
+    /// <summary>
+    /// Is the last value of <see cref="GetAllValues(AnyValue)"/> blank? The method reads only this value.
+    /// </summary>
+    internal bool IsLastValueBlank(AnyValue value)
+    {
+        if (value.TryPickScalar(out var scalar, out var collection))
+            return scalar.IsBlank;
+
+        if (collection.TryPickT0(out var array, out var reference))
+            return array[array.Height - 1, array.Width - 1].IsBlank;
+
+        var area = reference.Areas[^1];
+        return GetCellValue(area.Worksheet, area.LastAddress.RowNumber, area.LastAddress.ColumnNumber).IsBlank;
     }
 
     internal IEnumerable<ScalarValue> GetAllCellValues(Reference reference)

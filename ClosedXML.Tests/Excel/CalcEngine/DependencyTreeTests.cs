@@ -125,7 +125,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Issue("197")]
         public void Spill_range_of_another_sheet_gives_its_sheet_to_the_range()
         {
-            var dependencies = GetDependencies("Other!F2#:A7", init: wb => wb.AddWorksheet("Other"));
+            var dependencies = GetDependencies("Other!F2#:Other!A7", init: wb => wb.AddWorksheet("Other"));
             CollectionAssert.AreEquivalent(new SheetArea[] { new("Other", Area.Parse("A2:XFD1048576")) }, dependencies.Areas);
         }
 
@@ -695,16 +695,22 @@ namespace ClosedXML.Tests.Excel.CalcEngine
                         new SheetArea("Sheet", Area.Parse("H3")),
 
                         // Largest possible area in each sheet, based on references in the sheet. The
-                        // reference C5 has no sheet, so it can also be on the sheet of the left operand
+                        // reference C5 has no sheet, so it is on the sheet of the formula
                         new SheetArea("Sheet", Area.Parse("A1:C5")),
-                        new SheetArea("Other", Area.Parse("A2:C5"))
+                        new SheetArea("Other", Area.Parse("A2:C4"))
                     }
                 };
 
-                // Range operator uses the sheet of the left operand for a right operand without a sheet
+                // A right operand without a sheet does not use the sheet of the left operand
                 yield return new object[]
                 {
                     "INDEX(Other!B1:B3,2):D5",
+                    System.Array.Empty<SheetArea>()
+                };
+
+                yield return new object[]
+                {
+                    "INDEX(Other!B1:B3,2):Other!D5",
                     new[]
                     {
                         new SheetArea("Other", Area.Parse("B1:D5"))
@@ -713,7 +719,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
                 yield return new object[]
                 {
-                    "(Other!B1:B3,Other!C4):A7:IF(A1,B9,E2)",
+                    "(Other!B1:B3,Other!C4):Other!A7:IF(A1,Other!B9,Other!E2)",
                     new[]
                     {
                         new SheetArea("Sheet", Area.Parse("A1")),

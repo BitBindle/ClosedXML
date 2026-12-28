@@ -213,9 +213,12 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [TestCase("Sheet1!A1:C5")]
-        [TestCase("Sheet1!A1:B3:C5")]
-        [TestCase("Sheet1!A1:B3:C4:Sheet1!B5:C5")]
-        public void Range_LeftSideDeterminesSheetIfRightOmitted(string formula)
+        [TestCase("Sheet1!A1:B3:Sheet1!C5")]
+        [TestCase("Sheet1!A1:B3:Sheet1!C4:Sheet1!B5:C5")]
+        [TestCase("Sheet1!A1:INDEX(Sheet1!A1:C5,5,3)")]
+        [TestCase("INDEX(Sheet1!A1:C5,1,1):OFFSET(Sheet1!A1,4,2)")]
+        [TestCase("Sheet1!A1:INDIRECT(\"Sheet1!C5\")")]
+        public void Range_OfOneOtherSheetHasTheCellsOfThisSheet(string formula)
         {
             using var wb = new XLWorkbook();
             var firstSheet = wb.AddWorksheet("Sheet1");
@@ -229,10 +232,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("Current!A1:Other!B2")]
         [TestCase("A1:Other!B2")]
         [TestCase("A1:(Other!B2,C3)")]
-        [TestCase("Other!A1:(Other!B2,C3)")] // C3 is taken from current worksheet since multiple areas on rhs
-        [TestCase("(Other!A1,A5):Other!B2")] // A5 is taken from current worksheet since multiple areas on lhs
+        [TestCase("Other!A1:(Other!B2,C3)")]
+        [TestCase("(Other!A1,A5):Other!B2")]
         [TestCase("(Current!A1):Other!B2")]
-        // [TestCase("Other!A5:(B5)")] This causes #VALUE! in Excel, but it shouldn't. It's likely there is a "Fast parser for simple sheet areas" and "Full path" for complicated operands and they behave inconsistenly
+        [TestCase("Other!A5:(B5)")]
+        [TestCase("Other!A:A:B2")]
+        [TestCase("Other!A1:B3:C5")]
+        [TestCase("INDEX(Other!B1:B3,2):B3")]
+        [TestCase("IF(TRUE,Other!B2,B1):INDEX(B1:B3,3)")]
+        [Issue("366")]
         public void Range_UnificationAcrossSheetsResultsInValueError(string referenceFormula)
         {
             using var wb = new XLWorkbook();
@@ -360,9 +368,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(XLError.CellReference, wb.Worksheet("Current").Evaluate("SUM(A1:B2 #REF!)"));
         }
 
-        [TestCase("SUM(INDEX(Other!B1:B3,2):B3)", 50, 120)]
-        [TestCase("SUM(IF(TRUE,Other!B2,B1):INDEX(B1:B3,3))", 50, 120)]
-        [TestCase("SUM((Other!B1,Other!B2):B2:B3)", 60, 130)]
+        [TestCase("SUM(INDEX(Other!B1:B3,2):Other!B3)", 50, 120)]
+        [TestCase("SUM(IF(TRUE,Other!B2,B1):INDEX(Other!B1:B3,3))", 50, 120)]
+        [TestCase("SUM((Other!B1,Other!B2):Other!B2:Other!B3)", 60, 130)]
         [Issue("197")]
         public void Range_ChangeOnSheetOfLeftOperandRecalculatesFormula(string formula, double expected, double expectedAfterChange)
         {

@@ -797,7 +797,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         /// <summary>
         /// Get the items of the table for the row number of <c>HLOOKUP</c> or for the column number of <c>VLOOKUP</c>. An array
-        /// of numbers has an array of items. If one number has an error, the error is the complete result.
+        /// of numbers has an array of items. If one number has an error, the error is the complete result of an array formula.
         /// </summary>
         /// <param name="ctx">The context of the calculation.</param>
         /// <param name="numbers">The 1-based numbers.</param>
@@ -822,8 +822,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return firstError is not null ? firstError.Value : GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
             }
 
+            // A normal formula gives the error only for its number. So a cell can show the first item.
             // A large range needs no memory for the items if one number has an error.
-            if (FindIndexError(ctx, array, count) is { } error)
+            var isNormalFormula = ctx.UseImplicitIntersection && !ctx.IsArrayCalculation;
+            if (!isNormalFormula && FindIndexError(ctx, array, count) is { } error)
                 return error;
 
             var items = ctx.AllocateArray<ScalarValue>(array.Height, array.Width);
@@ -832,8 +834,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 for (var column = 0; column < array.Width; ++column)
                 {
                     ctx.ThrowIfCancelled();
-                    GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out _);
-                    items[row, column] = GetItem(index);
+                    items[row, column] = GetIndex(ctx, array[row, column], count).TryPickT0(out var index, out var indexError) ? GetItem(index) : indexError;
                 }
             }
 

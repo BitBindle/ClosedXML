@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using ClosedXML.Excel;
 using ClosedXML.Excel.Drawings;
 using ClosedXML.Graphics;
 using NUnit.Framework;
@@ -142,6 +143,25 @@ namespace ClosedXML.Tests.Graphics
             Assert.AreEqual(new Size(2540, 1270), info.SizePhys);
         }
 
+        // Excel 16 for Windows has 952500 x 955040 EMU for a file with 100 units and 96 units per inch. This is 100 pixels.
+        // The other results are not recorded.
+        [TestCase(100, 96, 100)]
+        [TestCase(99, 96, 99)]
+        [TestCase(150, 144, 100)]
+        [TestCase(1, 1440, 1)]
+        [Issue("415")]
+        public void Size_of_a_vector_picture_is_the_nearest_number_of_pixels(int units, int unitsPerInch, int pixels)
+        {
+            var size = $"{units & 0xFF:X2}{units >> 8:X2}";
+            var inch = $"{unitsPerInch & 0xFF:X2}{unitsPerInch >> 8:X2}";
+            using var stream = new MemoryStream(Convert.FromHexString($"D7CDC69A000000000000{size}{size}{inch}0000000000000100090000030C000000000000000000 0000".Replace(" ", "")));
+            using var wb = new XLWorkbook();
+
+            var picture = wb.AddWorksheet().AddPicture(stream);
+
+            Assert.AreEqual((pixels, pixels), (picture.OriginalWidth, picture.OriginalHeight));
+        }
+
         [Test]
         public void CanReadEmf()
         {
@@ -201,6 +221,23 @@ namespace ClosedXML.Tests.Graphics
             using var memoryStream = new MemoryStream();
             resourceStream.CopyTo(memoryStream);
             return memoryStream.ToArray();
+        }
+
+        [Test]
+        public void Wmf_with_a_mirrored_box_has_a_positive_size()
+        {
+            using var resourceStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.SampleImagePlaceableWmf.wmf");
+            using var stream = new MemoryStream();
+            resourceStream.CopyTo(stream);
+            var data = stream.GetBuffer();
+
+            // The bytes 6 to 13 have the left, the top, the right and the bottom edge.
+            for (var i = 6; i < 10; i++)
+                (data[i], data[i + 4]) = (data[i + 4], data[i]);
+
+            var info = DefaultGraphicEngine.Instance.Value.GetPictureInfo(stream, XLPictureFormat.Unknown);
+
+            Assert.AreEqual(new Size(9997, 4997), info.SizePhys);
         }
 
         /// <summary>

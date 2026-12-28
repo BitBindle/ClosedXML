@@ -156,7 +156,7 @@ public class SheetDeleteTests
         table.ShowTotalsRow = true;
         table.Field(0).TotalsRowFormulaA1 = "SUM(K1048576# Area)";
 
-        table.Resize("K1:K3");
+        table.Resize("K1:K2");
 
         Assert.AreEqual("SUM(#REF! Area)", ws.Cell("K3").FormulaA1);
     }

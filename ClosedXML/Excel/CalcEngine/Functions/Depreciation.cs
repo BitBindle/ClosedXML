@@ -558,10 +558,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var days = dayCount.GetDays(GetDepreciationDate(start), GetDepreciationDate(end));
             return RegisterMath.Divide(days, dayCount.GetYearLength(ctx, start, start));
 
-            // The actual days of Excel don't have February 29.
+            // The actual days of Excel don't have February 29, but they have the day 60, 1900-02-29.
             DateParts GetDepreciationDate(DateParts date)
             {
-                return dayCount.IsActual && date is { Month: 2, Day: 29 } ? date with { Day = 28 } : date;
+                return dayCount.IsActual && date is { Year: not 1900, Month: 2, Day: 29 } ? date with { Day = 28 } : date;
             }
         }
     }

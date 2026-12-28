@@ -78,16 +78,19 @@ internal static partial class LocalNumberText
     }
 
     /// <summary>
-    /// Can the text be a date or a time? Excel ignores a full-width space at the end, but not at the start. A tab can be only around the
-    /// text. Between the parts of a text, only the East Asian languages accept a full-width space.
+    /// Can the text be a date or a time? Excel ignores a full-width space at the end, but not at the start.
+    /// Between the parts of a text, only the East Asian languages accept a full-width space. Excel does not ignore a tab or an end
+    /// of a line, but .NET does.
     /// </summary>
     internal static bool HasDateSpaces(ReadOnlySpan<char> text, CultureInfo culture)
     {
         if (text.TrimStart(' ') is [WideSpace, ..])
             return false;
 
-        text = text.Trim(" \t\n\v\f\r\u3000");
-        return text.IndexOfAny("\t\n\v\f\r") < 0 && (!text.Contains(WideSpace) || IsEastAsian(culture));
+        if (text.ContainsAnyInRange('\t', '\r'))
+            return false;
+
+        return !text.Trim(" \u3000").Contains(WideSpace) || IsEastAsian(culture);
     }
 
     /// <summary>

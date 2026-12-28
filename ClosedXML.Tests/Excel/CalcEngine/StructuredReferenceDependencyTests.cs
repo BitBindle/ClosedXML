@@ -131,20 +131,20 @@ internal class StructuredReferenceDependencyTests
     }
 
     [Test]
-    public void Range_operator_joins_table_with_cells_without_sheet()
+    public void Range_operator_joins_table_with_cells_of_the_same_sheet()
     {
-        // The right operand has no sheet, so it uses the sheet of the left operand. This can be the sheet of the table.
+        // The two operands can be on the sheet of the table or on the other sheet.
         using var wb = CreateWorkbook(out _, out var formulas);
         var other = wb.AddWorksheet("Other");
         other.Cell("B1").Value = 7;
         formulas.Cell("A1").Value = true;
         formulas.Cell("A2").Value = false;
         var cell = (XLCell)formulas.Cell("G6");
-        cell.FormulaA1 = "SUM(IF(A1,Data[Second],Other!B1):IF(A2,C1,C5))";
+        cell.FormulaA1 = "SUM(IF(A1,Data[Second],Other!B1):IF(A2,Other!C5,Table!C5))";
         var cellFormula = cell.Formula!;
         var dependencies = new DependencyTree().AddFormula(new SheetArea("Formulas", new Area(cell.Point)), cellFormula, wb);
         CollectionAssert.AreEquivalent(
-            new[] { "Formulas!A1", "Formulas!A2", "Table!C1:D7", "Other!B1:C5" },
+            new[] { "Formulas!A1", "Formulas!A2", "Table!C5:D7", "Other!B1:C5" },
             dependencies.Areas.Select(x => x.Name + "!" + x.Area));
 
         Assert.AreEqual(66, cell.Value);
@@ -152,6 +152,8 @@ internal class StructuredReferenceDependencyTests
         Assert.AreEqual(76, cell.Value);
 
         formulas.Cell("A1").Value = false;
+        Assert.AreEqual(XLError.IncompatibleValue, cell.Value);
+        formulas.Cell("A2").Value = true;
         Assert.AreEqual(7, cell.Value);
         other.Cell("C3").Value = 1;
         Assert.AreEqual(8, cell.Value);
@@ -203,7 +205,7 @@ internal class StructuredReferenceDependencyTests
     {
         get
         {
-            yield return Change("Resize", (_, table) => table.Resize(table.Worksheet.Range("C4:E6")), 10);
+            yield return Change("Resize", (_, table) => table.Resize(table.Worksheet.Range("C4:E5")), 10);
             yield return Change("Remove", (_, table) => table.Worksheet.Tables.Remove("Data"), XLError.CellReference);
             yield return Change("Header cell", (_, table) =>
             {

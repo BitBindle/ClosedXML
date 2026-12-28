@@ -136,7 +136,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * ``IXLCell.FormulaReference`` of the cell of the formula is the spill range of
   the last calculation. You can't set it.
 * The operator ``#`` after a reference to the cell of the formula gives the spill
-  range, e.g. ``SUM(C1#)``. For each other cell, the result is ``#REF!``.
+  range, e.g. ``SUM(C1#)``. After a cell with a normal formula, it gives only this cell. For each other cell, the
+  result is ``#REF!``.
 * A file has functions for the operators ``#`` and ``@``. The save writes
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
   The load puts the operator ``#`` back if the
@@ -356,7 +357,8 @@ The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an addit
 * If the lookup value is an array, each item of the result uses only the first number. So
   ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
 * If one of the numbers is not valid, the complete result is the error of the first such number, e.g. ``#REF!`` for
-  ``VLOOKUP(2,A1:B9,{1,3},FALSE)``.
+  ``SUM(VLOOKUP(2,A1:B9,{1,3},FALSE))``. If the lookup is the complete normal formula, it uses only the first number. So
+  ``VLOOKUP(2,A1:B9,{1,3},FALSE)`` gives the value of the first column in a cell.
 
 The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
 has no such cell or the cell has no number, the result is ``#REF!``.
@@ -428,7 +430,7 @@ The functions read their arguments as Excel does:
   ``XIRR``.
 * The delimiter of ``TEXTJOIN`` can be a range, a range of sheets or an array. The function uses the delimiters one after the other, and then
   it starts again with the first one. For example, ``TEXTJOIN({",",";"},TRUE,"a","b","c","d")`` is ``a,b;c,d``.
-* ``CONCAT`` and ``TEXTJOIN`` give ``#CALC!`` if the result has more than 32,767 characters.
+* If the result has more than 32,767 characters, ``TEXTJOIN`` gives ``#VALUE!`` and ``CONCAT`` gives ``#CALC!``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``. An error in an earlier argument comes first. For example, ``MROUND(#REF!,)`` is ``#REF!``.
 * ``GCD``, ``IMPRODUCT``, ``IMSUM``, ``LCM`` and ``MULTINOMIAL`` ignore an argument without a value after the first one. For
@@ -441,7 +443,11 @@ The functions read their arguments as Excel does:
   ``IRR``, ``ISFORMULA``, ``LOOKUP``, ``MATCH``, ``N``, ``PHONETIC``, ``SUBTOTAL``, ``T``, ``VLOOKUP`` and the functions that Excel had
   in the Analysis ToolPak. The result is ``#REF!`` in ``ARRAYTOTEXT``, ``EXPAND``, ``F.TEST``, ``FTEST``, ``MODE``,
   ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``TEXTAFTER``, ``TEXTBEFORE``, ``TEXTSPLIT``, ``UNIQUE``, ``WRAPCOLS`` and
-  ``WRAPROWS``. The numbers of ``CHOOSECOLS`` and ``CHOOSEROWS`` also give ``#REF!``.
+  ``WRAPROWS``. The numbers of ``CHOOSECOLS`` and ``CHOOSEROWS`` also give ``#REF!``. In an array formula, these functions
+  give ``#VALUE!`` if a function returns the range of sheets, e.g. ``TEXTAFTER(1,IF(TRUE,Jan:Mar!A1))``.
+* A range of sheets in parentheses is not a reference. So ``AREAS((Jan:Mar!A1))`` is ``#NAME?``.
+* In ``Data!A1:B3:C5``, the reference ``C5`` is on the sheet of the formula. So ``SUM(Data!A1:B3:C5)`` is ``#VALUE!`` in a
+  different sheet. Write ``SUM(Data!A1:B3:Data!C5)``.
 * Functions such as ``SUM``, ``MAX``, ``NPV`` and ``AND`` read the single values before the arrays and the references. So
   ``SUM(B2,"a")`` is ``#VALUE!``, also if ``B2`` has a different error. ``MODE`` also reads a single cell before a larger
   range. If the single cell is blank, the result is ``#VALUE!``. A single cell with a text or a logical value has no effect.
@@ -489,6 +495,7 @@ The functions read their arguments as Excel does:
   ``#VALUE!``. A day and the name of a month is the exception, e.g. ``MONTH(" 5 Mar")`` is ``3``. The functions
   ``VALUE``, ``DATEVALUE`` and ``TIMEVALUE`` ignore the space. Excel accepts ``" 3 jan 12:00"*1``, but it gives a wrong date.
   ClosedXML gives ``#VALUE!``.
+* A text with a tab or an end of a line is not a number, a date or a time. So ``VALUE("5"&CHAR(10))`` is ``#VALUE!``.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.
@@ -498,8 +505,9 @@ The functions read their arguments as Excel does:
   5 in the cultures ``en-US`` and ``de-DE``. Excel has this result for ``"€5"``. Its results for other criteria are not
   recorded.
 * In some cultures, the separator of a date is a point. There, and in Korean, a time can't have a point after its minutes or
-  seconds. For example, ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. Beside a date, the point and the digits
-  after the seconds have no effect.
+  seconds. For example, ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. After a date, the point and the digits
+  after it have no effect. Before a date, the time is ``#VALUE!``. The rule also
+  applies if the culture has a point and the user changes the separator in Windows.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.

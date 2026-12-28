@@ -14,7 +14,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterResultFunction("IF", 2, 3, AdaptLastOptional(If, false), FunctionFlags.Range, (1, 2), AllowRange.Only, 1, 2);
             ce.RegisterFunction("IFERROR", 2, 2, IfError, FunctionFlags.Scalar);
             ce.RegisterFunction("IFNA", 2, 2, IfNa, FunctionFlags.Scalar | FunctionFlags.Future);
-            ce.RegisterResultFunction("IFS", 2, 254, Ifs, FunctionFlags.Range | FunctionFlags.Future, (1, 253), AllowRange.Only, Enumerable.Range(0, 127).Select(x => x * 2 + 1).ToArray());
+            ce.RegisterResultFunction("IFS", 2, 254, Ifs, FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue, (1, 253), AllowRange.Only, Enumerable.Range(0, 127).Select(x => x * 2 + 1).ToArray());
             ce.RegisterFunction("LAMBDA", 1, 254, NotCalled, FunctionFlags.Scalar);
             ce.RegisterFunction("LET", 3, 253, NotCalled, FunctionFlags.Scalar);
             ce.RegisterFunction("NOT", 1, 1, AdaptCoerced(Not), FunctionFlags.Scalar);
@@ -79,8 +79,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!CoerceToLogical(args[i], ctx).TryPickT0(out var isTrue, out var error))
                     return error;
 
+                // An omitted value and the blank result of a function become 0, for example in IFS(TRUE,IFERROR(A1,1)). A blank
+                // cell stays blank. An item of an array also stays blank, if the condition is an array.
                 if (isTrue)
-                    return GetSelectedValue(args[i + 1]);
+                    return args[i + 1].IsBlank || FunctionDefinition.IsBlankResult(args[i + 1]) ? 0 : GetSelectedValue(args[i + 1]);
             }
 
             return XLError.NoValueAvailable;

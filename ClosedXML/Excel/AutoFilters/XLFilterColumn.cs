@@ -544,6 +544,29 @@ namespace ClosedXML.Excel
             }
         }
 
+        /// <summary>
+        /// Get the column with the current average or the current top items. The method does not change this column.
+        /// </summary>
+        internal XLFilterColumn GetRefreshed()
+        {
+            // The condition of an average filter and of a top filter reads the value from the column.
+            if (FilterType is not (XLFilterType.Dynamic or XLFilterType.TopBottom))
+                return this;
+
+            var column = new XLFilterColumn(_autoFilter, _column)
+            {
+                // The property reports a change of the hidden rows, but no row changes.
+                _filterType = FilterType,
+                DynamicType = DynamicType,
+                TopBottomType = TopBottomType,
+                TopBottomPart = TopBottomPart,
+                TopBottomValue = TopBottomValue
+            };
+            column._filters.AddRange(_filters.Select(static filter => filter.GetCopy()));
+            column.Refresh();
+            return column;
+        }
+
         internal bool Check(IXLCell cell)
         {
             if (_filters.Count == 0)

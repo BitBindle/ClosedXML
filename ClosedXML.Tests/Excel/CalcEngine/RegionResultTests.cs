@@ -266,15 +266,43 @@ public class RegionResultTests
     [TestCase("fr-FR", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
     // These results are not recorded.
     [TestCase("de-CH", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
-    [TestCase("de-DE", "VALUE(\"1:30:00.5 2026/1/2\")", 46024.0625)]
+    [TestCase("de-CH", "VALUE(\"2026/1/2 1:30.5\")", 46024.0625)]
+    [TestCase("de-CH", "IFERROR(VALUE(\"1:30:00.5 2026/1/2\"),-1)", -1)]
+    [TestCase("de-CH", "VALUE(\"1:30:00 2026/1/2\")", 46024.0625)]
     [TestCase("sk-SK", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
-    [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30.5\"),-1)", -1)]
     [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30:00.\"),-1)", -1)]
     [Issue("453")]
     public void Point_after_a_time_beside_a_date_is_not_a_decimal_separator(string culture, string formula, double expected)
     {
         var current = CultureInfo.CurrentCulture;
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        try
+        {
+            using var wb = new XLWorkbook();
+            Assert.AreEqual(expected, (double)wb.AddWorksheet().Evaluate(formula), 1E-9);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = current;
+        }
+    }
+
+    // Excel 16 for Windows gave the results on a Swiss computer. It has English names, the decimal separator "." and the date
+    // separator "/". English (Switzerland) has the date separator "." without the change of the user.
+    [TestCase("IFERROR(VALUE(\"22:30:15.5\"),-1)", -1)]
+    [TestCase("IFERROR(VALUE(\"22:30:15,5\"),-1)", -1)]
+    [TestCase("VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("IFERROR(VALUE(\"1:30:00.5 2026/1/2\"),-1)", -1)]
+    [TestCase("VALUE(\"2026/1/2 1:30.5\")", 46024.0625)]
+    [Issue("453")]
+    public void Changed_separator_of_a_date_does_not_change_the_reading_of_a_time(string formula, double expected)
+    {
+        var swiss = (CultureInfo)CultureInfo.GetCultureInfo("en-CH").Clone();
+        Assert.AreEqual(".", swiss.DateTimeFormat.DateSeparator);
+        swiss.DateTimeFormat.ShortDatePattern = "dd/MM/yyyy";
+        swiss.DateTimeFormat.DateSeparator = "/";
+        var current = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = swiss;
         try
         {
             using var wb = new XLWorkbook();

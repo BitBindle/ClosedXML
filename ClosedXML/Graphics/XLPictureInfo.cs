@@ -68,7 +68,11 @@ namespace ClosedXML.Graphics
             if (!SizePx.IsEmpty)
                 return SizePx;
 
-            return new Size((int)Math.Ceiling(SizePhys.Width / 1000d / 2.54d * dpiX), (int)Math.Ceiling(SizePhys.Height / 1000d / 2.54d * dpiY));
+            return new Size(GetPixels(SizePhys.Width, dpiX), GetPixels(SizePhys.Height, dpiY));
+
+            // The physical size is a rounded value. So the next larger number of pixels can be one pixel too many.
+            static int GetPixels(int size, double dpi) =>
+                (int)Math.Max(1, Math.Round(size / 2540d * dpi, MidpointRounding.AwayFromZero));
         }
     }
 }

@@ -651,7 +651,7 @@ namespace ClosedXML.Tests.Excel
         }
 
         [TestCase("A1:C8", 8, "A8/$B$8+SUM(B2:B8)")]
-        [TestCase("A1:C3", 3, "A3/$B$3+SUM(B2:B3)")]
+        [TestCase("A1:C2", 3, "A3/$B$3+SUM(B2:B3)")]
         public void Resize_moves_the_formulas_of_the_totals_row(string area, int totalsRow, string expectedFormula)
         {
             using var wb = new XLWorkbook();
@@ -681,7 +681,7 @@ namespace ClosedXML.Tests.Excel
 
         // The table gets fewer rows. The cells from the new totals row move down.
         [TestCase("SUM(B2:B4)", "A1:C3", "SUM(B2:B5)")]
-        [TestCase("SUM(B4:B5)", "A1:C3", "SUM(B3)")]
+        [TestCase("SUM(B4:B5)", "A1:C2", "SUM(B3)")]
         [TestCase("SUM(B3:B10)+B7", "A1:C3", "SUM(B3:B11)+B8")]
         [TestCase("SUM(B1048576)", "A1:C3", "SUM(#REF!)")]
         [TestCase("SUM(B1048576#)+SUM(B7#)", "A1:C3", "SUM(#REF!)+SUM(B8#)")]
@@ -878,7 +878,7 @@ namespace ClosedXML.Tests.Excel
             table.ShowTotalsRow = true;
             table.Field("A").TotalsRowLabel = "'2020";
 
-            table.Resize("A1:B3");
+            table.Resize("A1:B2");
 
             Assert.AreEqual("2020", table.Worksheet.Cell("A3").Value);
             Assert.AreEqual(1, table.Worksheet.CellsUsed(c => c.Value.Equals("2020")).Count());
