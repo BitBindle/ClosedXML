@@ -281,6 +281,11 @@ fields. Table field consists of data cells in a single column of the table.
 Whether the header row is displayed or not is determined by the
 `IXLTable.ShowHeaderRow` property.
 
+As in Excel, a delete can't remove only the header row. For example, `IXLRow.Delete` throws
+`InvalidOperationException` and does not change the sheet. ClosedXML also refuses a delete of the header row
+together with a part of the data rows. Set
+`IXLTable.ShowHeaderRow` to `false`, or delete all rows of the table.
+
 ClosedXML table creation methods will use first values to deterine field names
 and will always display header by default (though it can be hidden).
 

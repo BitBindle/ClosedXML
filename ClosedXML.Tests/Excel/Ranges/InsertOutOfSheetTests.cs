@@ -398,20 +398,24 @@ namespace ClosedXML.Tests.Excel.Ranges
         {
             using var wb = new XLWorkbook();
             var ws = wb.AddWorksheet();
-            ws.Cell("A1048572").InsertData(new object[] { ("a", "b"), (1, 1), (2, 3) });
-            var table = ws.Range("A1048572:B1048574").CreateTable("T");
+            ws.Cell("A1048572").InsertData(new object[] { ("a", "b"), (2, 3) });
+            var table = ws.Range("A1048572:B1048573").CreateTable("T");
             table.ShowTotalsRow = true;
             if (hasCustomFormula)
-                table.Field("a").TotalsRowFormulaA1 = "SUM(A1048573:A1048574)";
+                table.Field("a").TotalsRowFormulaA1 = "SUM(A1048573:A1048573)";
 
-            // The first data row is now the header row.
-            ws.Row(1048572).Delete();
+            // The calculation can give the header cells the same text.
+            ws.Cell("D1048572").Value = 1;
+            ws.Cell("A1048572").FormulaA1 = "\"n\"&D1048572";
+            ws.Cell("B1048572").FormulaA1 = "\"n\"&D1048573";
+            wb.RecalculateAllFormulas();
+            ws.Cell("D1048573").Value = 1;
 
             Assert.DoesNotThrow(() => ws.Row(1).InsertRowsAbove(3));
 
             Assert.AreEqual("A1048575:B1048576", GetAddress(table));
             Assert.IsFalse(table.ShowTotalsRow);
-            CollectionAssert.AreEqual(new XLCellValue[] { 1, 1, 2, 3 }, ws.CellsUsed().Select(cell => cell.Value));
+            CollectionAssert.AreEqual(new XLCellValue[] { "n1", "n1", 1, 2, 3, 1 }, ws.CellsUsed().Select(cell => cell.Value));
         }
 
         [Test]

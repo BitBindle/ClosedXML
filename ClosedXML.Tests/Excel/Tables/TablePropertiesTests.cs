@@ -195,23 +195,6 @@ public class TablePropertiesTests
         Assert.AreEqual(formula.Replace("$E$8", "$E$5"), GetColumnFormula(wb));
     }
 
-    [Test]
-    [Issue("243")]
-    public void Delete_of_the_header_row_does_not_change_the_formula_of_the_column()
-    {
-        using var file = CreateFile("A2*4", "A2*2", "A3*3", "A4*3");
-        using var wb = new XLWorkbook(file);
-        var ws = wb.Worksheet("S");
-        ws.Cell("C2").Value = "c";
-        ws.Cell("A2").Value = "x";
-        ws.Cell("B2").Value = "y";
-        ws.Cell("C3").FormulaA1 = "A3*2";
-
-        ws.Row(1).Delete();
-
-        Assert.AreEqual("A2*4", GetColumnFormula(wb));
-    }
-
     [TestCase("A2+$A$1&\"A2\"&A1", "A3+$A$1&\"A2\"&A2", "A4+$A$1&\"A2\"&A3", true)]
     [TestCase("LOG10(A2)+Sheet2!B2+2", "LOG10(A3)+Sheet2!B3+2", "LOG10(A4)+Sheet2!B4+2", true)]
     [TestCase("A2*2", "a3*2", "A4*2", true)]

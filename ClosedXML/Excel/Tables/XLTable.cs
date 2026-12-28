@@ -1210,8 +1210,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Does the table in the file have no data row? The save writes such a table back. The value is <c>false</c> after
-        /// the table gets a data row. It is also <c>false</c> after a delete of the header row, if the table still shows that
-        /// row.
+        /// the table gets a data row.
         /// </summary>
         internal Boolean IsLoadedWithoutData
         {

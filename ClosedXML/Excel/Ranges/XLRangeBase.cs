@@ -1366,7 +1366,8 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Throw when a delete of this range changes only part of an array formula or a data table. A move of only some cells of a table also throws.
+        /// Throw when a delete of this range changes only part of an array formula or a data table. A move of only some cells of a table
+        /// also throws, and a delete of the header row of a table without the full table.
         /// </summary>
         internal void ThrowIfDeleteSplitsArrayFormula(XLShiftDeletedCells shiftDeleteCells)
         {
