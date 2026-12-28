@@ -759,8 +759,9 @@ The argument ``function`` accepts the name of a function or a lambda.
   array formula and a dynamic array formula, they use all values. Excel saves ``INDEX(GROUPBY(...),1,2)*10`` as a normal formula.
   They also use all values in an argument of e.g. ``SUMPRODUCT``, and in a ``LAMBDA``. ``IFERROR``, ``IFNA``, the last argument of
   ``FILTER`` and a ``LET`` in the argument are exceptions. They use only the first value.
-* ``N``, ``T``, ``ISEVEN``, ``ISODD`` and the functions of the former Analysis ToolPak, e.g. ``EDATE``, give ``#VALUE!`` for such an
-  array as a complete dynamic array formula. ``SUM(N(...))`` uses all values. A normal formula shows the first value.
+* ``N``, ``T``, ``ISEVEN``, ``ISODD`` and the functions of the former Analysis ToolPak, e.g. ``EDATE``, are different. As a complete
+  dynamic array formula, they give ``#VALUE!`` for such an array. ``SUM(N(...))`` uses all values. A normal formula shows the first
+  value.
 * A sort by a column with these arrays compares the items of the arrays, e.g. ``{5}`` is before ``{5,1}``. The arrays are after the
   logical values and before the errors.
 * A total sorts the rows of ``PIVOTBY`` only if the result has the column with the totals. The totals sort the outer groups of the
