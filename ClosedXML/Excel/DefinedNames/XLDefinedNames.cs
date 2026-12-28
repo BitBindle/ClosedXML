@@ -260,41 +260,31 @@ namespace ClosedXML.Excel
 
         void ISheetListener.OnInsertAreaAndShiftDown(XLWorksheet sheet, Area insertedArea)
         {
-            var insertedBookArea = new SheetArea(sheet.Name, insertedArea);
-            var refMod = new ReferenceShiftOnInsertRefModVisitor(insertedBookArea, true);
-            ShiftReferences(refMod);
+            ShiftReferences(new NameShiftRefModVisitor(new SheetArea(sheet.Name, insertedArea), isInsert: true, isVertical: true));
         }
 
         void ISheetListener.OnInsertAreaAndShiftRight(XLWorksheet sheet, Area insertedArea)
         {
-            var insertedBookArea = new SheetArea(sheet.Name, insertedArea);
-            var refMod = new ReferenceShiftOnInsertRefModVisitor(insertedBookArea, false);
-            ShiftReferences(refMod);
+            ShiftReferences(new NameShiftRefModVisitor(new SheetArea(sheet.Name, insertedArea), isInsert: true, isVertical: false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftLeft(XLWorksheet sheet, Area deletedArea)
         {
-            var deletedBookArea = new SheetArea(sheet.Name, deletedArea);
-            var refMod = new ReferenceShiftOnDeleteRefModVisitor(deletedBookArea, XLShiftDeletedCells.ShiftCellsLeft);
-            ShiftReferences(refMod);
+            ShiftReferences(new NameShiftRefModVisitor(new SheetArea(sheet.Name, deletedArea), isInsert: false, isVertical: false));
         }
 
         void ISheetListener.OnDeleteAreaAndShiftUp(XLWorksheet sheet, Area deletedArea)
         {
-            var deletedBookArea = new SheetArea(sheet.Name, deletedArea);
-            var refMod = new ReferenceShiftOnDeleteRefModVisitor(deletedBookArea, XLShiftDeletedCells.ShiftCellsUp);
-            ShiftReferences(refMod);
+            ShiftReferences(new NameShiftRefModVisitor(new SheetArea(sheet.Name, deletedArea), isInsert: false, isVertical: true));
         }
 
-        private void ShiftReferences(CopyVisitor refMod)
+        private void ShiftReferences(NameShiftRefModVisitor refMod)
         {
             foreach (var definedName in _namedRanges.Values)
             {
                 var nameFormula = definedName.RefersTo;
 
-                // Defined name formula should never rely on a context info. Formula should contain
-                // only absolute references with a sheet -> use empty sheet that should never match
-                // and the cell point is thus never used and can be left at A1.
+                // Each reference in the formula has a sheet, so the visitor does not use the sheet and the cell.
                 var shiftedFormula = FormulaConverter.ModifyA1(nameFormula, string.Empty, 1, 1, refMod);
                 definedName.WriteFormula(shiftedFormula);
             }
