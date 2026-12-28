@@ -75,6 +75,11 @@ namespace ClosedXML.Excel.CalcEngine
         public int FirstReferenceItems { get; set; }
 
         /// <summary>
+        /// The index of the last parameter with the rule of <see cref="ReferenceItems"/>, e.g. <c>0</c> for <c>FREQUENCY</c>.
+        /// </summary>
+        public int LastReferenceItems { get; set; } = int.MaxValue;
+
+        /// <summary>
         /// Is the last argument of an even number of arguments one of the <see cref="ResultParameters"/>? It is the default
         /// result of SWITCH. With one more argument, the same parameter is a value for the comparison.
         /// </summary>
@@ -212,18 +217,21 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (!arg.TryPickArray(out var array) || array is not ReferencesArray references)
+                if (!arg.TryPickArray(out var array) || !array.HasReferences)
                     continue;
 
                 var items = GetReferenceItems(i, args.Length);
                 if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
                     continue;
 
-                // The value of an item is #VALUE!, so there is no other array for it.
-                if (!ctx.IsArrayFormula)
-                    arg = references.First;
-                else if (items != ReferenceItems.ValueError)
-                    arg = references.Read(items, ctx);
+                // The value of an item is #VALUE!, so there is no other array for it. The body of a LAMBDA is an array formula, so a
+                // normal formula can also get a view of the references. It reads all items of the view.
+                if (!ctx.IsArrayFormula && array is ReferencesArray)
+                    arg = array.GetItem(0, 0);
+                else if (IsResultParameter(i) && !HasMultiValueScalarArgument(args))
+                    continue; // The result is the complete argument.
+                else if (items is not (ReferenceItems.ValueError or ReferenceItems.EachInArrayFormula))
+                    arg = ReferencesArray.Read(array, items, ctx);
             }
         }
 
@@ -233,13 +241,17 @@ namespace ClosedXML.Excel.CalcEngine
         private bool HasResultForEachReference(int paramIndex, Span<AnyValue> args)
         {
             return args[paramIndex].TryPickArray(out var array) &&
-                   array is ReferencesArray &&
+                   array.HasReferences &&
                    GetReferenceItems(paramIndex, args.Length) is ReferenceItems.Each or ReferenceItems.EachInArrayFormula;
         }
 
         private ReferenceItems GetReferenceItems(int paramIndex, int argCount)
         {
-            return paramIndex < FirstReferenceItems || IsParameterSingleValue(paramIndex, argCount) ? ReferenceItems.ValueError : ReferenceItems;
+            if (paramIndex < FirstReferenceItems || paramIndex > LastReferenceItems)
+                return ReferenceItems.ValueError;
+
+            // Only one kind also applies to a parameter of one value, e.g. the third parameter of LINEST.
+            return ReferenceItems != ReferenceItems.OneCell && IsParameterSingleValue(paramIndex, argCount) ? ReferenceItems.ValueError : ReferenceItems;
         }
 
         private AnyValue Call(CalcContext ctx, Span<AnyValue> args, bool callItems)
@@ -356,7 +368,7 @@ namespace ClosedXML.Excel.CalcEngine
                     // as a result for the item, per tests with FILTERXML.
                     result[row, column] = itemResult.TryPickSingleOrMultiValue(out var scalarResult, out var arrayResult, ctx)
                         ? scalarResult
-                        : arrayResult[0, 0];
+                        : ReferencesArray.GetValueOrFirstCell(arrayResult, 0, 0, ctx);
                 }
             }, ctx);
 
@@ -370,9 +382,11 @@ namespace ClosedXML.Excel.CalcEngine
                     ref var arg = ref items[i];
                     if (HasResultForEachReference(i, items))
                     {
-                        var reference = ((ReferencesArray)arg.GetArray()).GetItem(row, column);
+                        var reference = ReferencesArray.GetItemOfCall(arg.GetArray(), row, column);
                         if (IsRefusedExternalReference(reference))
                             itemArg[i] = XLError.IncompatibleValue;
+                        else if (reference.IsBlank)
+                            itemArg[i] = BlankArgument; // A function reads a blank value as an omitted argument.
                         else
                             itemArg[i] = IsRefusedSheetRange(reference) ? GetSheetRangeError(ctx) : reference;
 

@@ -96,12 +96,18 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Set how a registered function reads the items of an array of references in a parameter and the parameters after it.
+        /// Set how a registered function reads the items of an array of references in some parameters.
         /// </summary>
-        public void ReadReferenceItemsFrom(int paramIndex, ReferenceItems items, string functionName)
+        /// <param name="functionName">The name of the function.</param>
+        /// <param name="items">How the function reads the items.</param>
+        /// <param name="first">The index of the first parameter with this rule.</param>
+        /// <param name="last">The index of the last parameter with this rule.</param>
+        public void ReadReferenceItems(string functionName, ReferenceItems items, int first, int last = int.MaxValue)
         {
-            _func[functionName].ReferenceItems = items;
-            _func[functionName].FirstReferenceItems = paramIndex;
+            var function = _func[functionName];
+            function.ReferenceItems = items;
+            function.FirstReferenceItems = first;
+            function.LastReferenceItems = last;
         }
 
         /// <summary>

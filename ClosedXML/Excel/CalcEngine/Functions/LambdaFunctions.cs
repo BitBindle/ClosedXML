@@ -334,11 +334,8 @@ internal static class LambdaFunctions
             if (_area is not null)
                 return GetArea(row, column, row, column);
 
-            if (Values is ReferencesArray references)
-                return references.GetItem(row, column);
-
-            var item = Values[row, column];
-            return item.IsBlank ? BlankItem : item.ToAnyValue();
+            var item = Values.GetItem(row, column);
+            return item.IsBlank ? BlankItem : item;
         }
 
         internal AnyValue GetRow(int row)

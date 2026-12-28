@@ -348,7 +348,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryPickArray(out var array) || array is LambdaArray)
                 return ImplicitIntersection(context);
 
-            return array is ReferencesArray references ? references.First.ImplicitIntersection(context) : array[0, 0].ToAnyValue();
+            return array.HasReferences ? array.GetItem(0, 0).ImplicitIntersection(context) : array[0, 0].ToAnyValue();
         }
 
         /// <summary>
@@ -439,7 +439,7 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue UnaryPlus(CalcContext context)
         {
             var value = IntersectOperand(this, context);
-            if (value.TryPickArray(out var array) && array is ReferencesArray)
+            if (value.TryPickArray(out var array) && array.HasReferences)
                 return array.Apply(static item => item, context);
 
             if (!value.TryPickReference(out var reference, out _) || reference.IsSingleCell())

@@ -118,8 +118,14 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue ArrayToText(CalcContext ctx, Span<AnyValue> args)
         {
-            if (!DynamicArrays.TryGetArrayWithoutError(args[0], ctx, out var array, out var error) ||
-                !TryGetTextFormat(ctx, args, out var isStrict, out error))
+            if (!DynamicArrays.TryGetArrayWithoutError(args[0], ctx, out var array, out var error))
+                return error;
+
+            // An array of references has no text. Excel only checks that the format is a number.
+            if (array.ContainsReference(ctx))
+                return DynamicArrays.TryGetNumber(args, 1, 0, ctx, out _, out error) ? XLError.Calculation : error;
+
+            if (!TryGetTextFormat(ctx, args, out var isStrict, out error))
                 return error;
 
             // One cell without a value or with an error is not an array.

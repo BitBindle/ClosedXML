@@ -1295,7 +1295,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (isSingle && !single.ToNumber(ctx).TryPickT0(out _, out error))
                     return error;
 
-                if (!Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out var numbers, out error))
+                // An option to skip errors does not skip a reference of an array.
+                var hasReference = args[2].TryPickArray(out var referenceValues) && referenceValues.ContainsReference(ctx);
+                error = XLError.IncompatibleValue;
+                if (hasReference || !Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out var numbers, out error))
                     return isSingle ? error : new ScalarArray(error, k!.Width, k.Height);
 
                 var result = Statistical.Aggregate(ctx, (int)function, numbers, isSingle ? new ScalarArray(single, 1, 1) : k);
@@ -1305,7 +1308,37 @@ namespace ClosedXML.Excel.CalcEngine
             // The other functions accept only references.
             var references = args[2..];
             if (GetReferenceError(references) is { } referenceError)
-                return referenceError;
+            {
+                if (!ctx.IsArrayFormula)
+                    return referenceError;
+
+                // Only the first reference is not calculated for each item, e.g. AGGREGATE(9,4,A1,{1,2}) has two results.
+                Array? errors = null;
+                var hasItems = false;
+                for (var i = 2; i < args.Length; ++i)
+                {
+                    Array? items;
+                    if (args[i].TryPickError(out var argumentError))
+                        items = new ScalarArray(argumentError, 1, 1);
+                    else if (i > 2 && args[i].TryPickArray(out items) && items is not LambdaArray)
+                        hasItems = true;
+                    else
+                        continue;
+
+                    if (errors is not null)
+                    {
+                        // The first error of the arguments is the result of an item.
+                        var (height, width) = (Math.Max(errors.Height, items.Height), Math.Max(errors.Width, items.Width));
+                        var firstErrors = errors.Broadcast(height, width).Apply(items.Broadcast(height, width), static (in left, in right, _) => left.IsError ? left : right, ctx);
+                        if (!firstErrors.TryPickArray(out items))
+                            return firstErrors;
+                    }
+
+                    errors = items;
+                }
+
+                return hasItems ? errors!.Apply(static item => item.IsError ? item : XLError.IncompatibleValue, ctx) : referenceError;
+            }
 
             switch (function)
             {

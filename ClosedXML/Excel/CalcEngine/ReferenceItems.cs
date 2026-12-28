@@ -6,11 +6,17 @@ namespace ClosedXML.Excel.CalcEngine;
 /// </summary>
 internal enum ReferenceItems
 {
-    /// <summary>Each reference is <c>#VALUE!</c>, e.g. in <c>MEDIAN</c>.</summary>
+    /// <summary>
+    /// Each reference is <c>#VALUE!</c>, e.g. in <c>MEDIAN</c>. A function that moves items keeps the references in its result, e.g.
+    /// <c>VSTACK</c>.
+    /// </summary>
     ValueError,
 
     /// <summary>Each reference is the value of its first cell, e.g. in <c>SUM</c>.</summary>
     FirstCell,
+
+    /// <summary>Each reference to one cell is the value of the cell, and a larger one is <c>#VALUE!</c>, e.g. in <c>XIRR</c>.</summary>
+    OneCell,
 
     /// <summary>Each reference is a text without characters, e.g. in <c>SUMPRODUCT</c>.</summary>
     Text,

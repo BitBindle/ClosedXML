@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using static ClosedXML.Excel.CalcEngine.Functions.SignatureAdapter;
 
@@ -214,7 +215,7 @@ internal static class DynamicArrays
             return error;
 
         var lines = byColumn ? new TransposedArray(array) : array;
-        var comparer = new LineComparer(lines, ctx.Culture);
+        var comparer = new LineComparer(lines, ctx.Culture, ctx.HasWorksheet ? ctx.Worksheet : null);
 
         // A hash table of the first line of each group of equal lines. The arrays use the memory limit of the
         // calculation, but a dictionary does not. The table has the line number + 1, so 0 is the end of a chain.
@@ -287,7 +288,7 @@ internal static class DynamicArrays
 
             // The argument can be a 1x1 array for a blank value. The result is the value, so other functions can use it.
             return args[3].TryPickArray(out var fallback) && fallback is { Width: 1, Height: 1 } and not LambdaArray
-                ? fallback[0, 0].ToAnyValue()
+                ? fallback.GetItem(0, 0)
                 : args[3];
         }
 
@@ -296,9 +297,14 @@ internal static class DynamicArrays
             if (returnArray is LambdaArray)
                 return returnArray;
 
-            return returnsRow
+            var found = returnsRow
                 ? new SlicedArray(returnArray!, index, 1, 0, width)
                 : new SlicedArray(returnArray!, 0, height, index, 1);
+
+            // The result is the reference, not an array with one reference.
+            return found is { HasReferences: true, Width: 1, Height: 1 } && found.GetItem(0, 0).TryPickReference(out var reference, out _)
+                ? reference
+                : found;
         }
 
         var first = Area.FromRangeAddress(area).FirstPoint;
@@ -509,15 +515,23 @@ internal static class DynamicArrays
         // Read each value once. The sort compares a value many times.
         var values = ctx.AllocateArray<ScalarValue>(count, keys.Length);
         var lines = ctx.AllocateArray<int>(count);
+        var referenceRows = keys.Any(static key => key.Lines.HasReferences) ? ctx.AllocateArray<int>(count, keys.Length) : null;
         for (var line = 0; line < count; ++line)
         {
             ctx.ThrowIfCancelled();
             lines[line] = line;
             for (var i = 0; i < keys.Length; ++i)
+            {
                 values[line, i] = keys[i].Lines[line, keys[i].Column];
+                if (referenceRows is not null && keys[i].Lines.GetItem(line, keys[i].Column).TryPickReference(out var reference, out _))
+                    referenceRows[line, i] = reference.Areas[0].FirstAddress.RowNumber;
+            }
         }
 
         var comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
+        if (referenceRows is not null)
+            return MergeSort(ctx, lines, CompareLines);
+
         try
         {
             lines.AsSpan().Sort(CompareLines);
@@ -535,7 +549,7 @@ internal static class DynamicArrays
             ctx.ThrowIfCancelled();
             for (var i = 0; i < keys.Length; ++i)
             {
-                var comparison = CompareItems(comparer, values[x, i], values[y, i], keys[i].Descending);
+                var comparison = CompareKeys(x, y, i);
                 if (comparison != 0)
                     return comparison;
             }
@@ -543,6 +557,80 @@ internal static class DynamicArrays
             // Lines with equal keys keep their order.
             return x.CompareTo(y);
         }
+
+        int CompareKeys(int x, int y, int key)
+        {
+            var left = values[x, key];
+            var right = values[y, key];
+            var leftRow = referenceRows?[x, key] ?? 0;
+            var rightRow = referenceRows?[y, key] ?? 0;
+            if ((leftRow == 0 && rightRow == 0) || !left.TryPickError(out var leftError) || !right.TryPickError(out var rightError))
+                return CompareItems(comparer, left, right, keys[key].Descending);
+
+            var comparison = GetErrorPosition(leftError, leftRow).CompareTo(GetErrorPosition(rightError, rightRow));
+            return keys[key].Descending ? -comparison : comparison;
+        }
+
+        // The position of a reference is its first row, and the position of an error is its number in the XLL SDK. An error without
+        // such a number is before all references. The positions are recorded results of Excel in the repository DnaCalc/DnaCalc, but
+        // not the one of GettingData.
+        static int GetErrorPosition(XLError error, int referenceRow) => referenceRow > 0
+            ? referenceRow - 1
+            : error switch
+            {
+                XLError.NullValue => 0,
+                XLError.DivisionByZero => 7,
+                XLError.IncompatibleValue => 15,
+                XLError.CellReference => 23,
+                XLError.NameNotRecognized => 29,
+                XLError.NumberInvalid => 36,
+                XLError.NoValueAvailable => 42,
+                XLError.GettingData => 43,
+                _ => -1,
+            };
+    }
+
+    /// <summary>
+    /// Find the runs of sorted lines, then merge adjacent runs from left to right. The steps have an effect, because the order of
+    /// errors and references can have a cycle: <c>#N/A</c>, <c>#CALC!</c>, a reference to row 1, <c>#N/A</c>. These steps give the
+    /// recorded result of Excel for this cycle. No result with a different cycle is recorded.
+    /// </summary>
+    /// <param name="ctx">The calculation context.</param>
+    /// <param name="lines">The indexes of the lines. The method also uses this array for the merged lines.</param>
+    /// <param name="compare">Compares two lines. It never gives <c>0</c>, because lines with equal keys keep their order.</param>
+    private static int[] MergeSort(CalcContext ctx, int[] lines, Comparison<int> compare)
+    {
+        var runEnds = new List<int>();
+        for (var i = 1; i < lines.Length; ++i)
+        {
+            if (compare(lines[i], lines[i - 1]) < 0)
+                runEnds.Add(i);
+        }
+
+        runEnds.Add(lines.Length);
+        var merged = ctx.AllocateArray<int>(lines.Length);
+        while (runEnds.Count > 1)
+        {
+            var start = 0;
+            var runCount = (runEnds.Count + 1) / 2;
+            for (var run = 0; run < runCount; ++run)
+            {
+                var middle = runEnds[2 * run];
+                var end = 2 * run + 1 < runEnds.Count ? runEnds[2 * run + 1] : middle;
+                var left = start;
+                var right = middle;
+                for (var i = start; i < end; ++i)
+                    merged[i] = left < middle && (right == end || compare(lines[right], lines[left]) > 0) ? lines[left++] : lines[right++];
+
+                runEnds[run] = end;
+                start = end;
+            }
+
+            runEnds.RemoveRange(runCount, runEnds.Count - runCount);
+            (lines, merged) = (merged, lines);
+        }
+
+        return lines;
     }
 
     /// <summary>
@@ -637,19 +725,31 @@ internal static class DynamicArrays
     /// </summary>
     internal sealed class LineComparer
     {
+        private const int OtherSheetRow = -1;
+
         private readonly Array _lines;
         private readonly XLTextComparer _textComparer;
+        private readonly XLWorksheet? _referenceSheet;
 
-        internal LineComparer(Array lines, CultureInfo culture)
+        /// <param name="lines">The array with the rows.</param>
+        /// <param name="culture">The culture of the comparison of texts.</param>
+        /// <param name="referenceSheet">Compare the references of the array. Two references to this sheet are equal if they have the same
+        ///   first row. References to a different sheet are never equal. Without a sheet, each reference is <c>#VALUE!</c>.</param>
+        internal LineComparer(Array lines, CultureInfo culture, XLWorksheet? referenceSheet = null)
         {
             _lines = lines;
             _textComparer = XLTextComparer.Get(culture);
+            _referenceSheet = lines.HasReferences ? referenceSheet : null;
         }
 
         public bool Equals(int x, int y)
         {
             for (var column = 0; column < _lines.Width; ++column)
             {
+                var row = GetReferenceRow(x, column);
+                if (row != GetReferenceRow(y, column) || row == OtherSheetRow)
+                    return false;
+
                 var left = _lines[x, column];
                 var right = _lines[y, column];
                 if (!left.HaveSameType(right))
@@ -679,6 +779,16 @@ internal static class DynamicArrays
             var hash = new HashCode();
             for (var column = 0; column < _lines.Width; ++column)
             {
+                if (_referenceSheet is not null)
+                {
+                    var row = GetReferenceRow(line, column);
+                    hash.Add(row);
+
+                    // This reference is equal to no other one. The same hash code for many of them makes the search slow.
+                    if (row == OtherSheetRow)
+                        hash.Add(line);
+                }
+
                 var value = _lines[line, column];
                 if (value.TryPickText(out var text, out _))
                 {
@@ -695,6 +805,19 @@ internal static class DynamicArrays
             }
 
             return hash.ToHashCode();
+        }
+
+        /// <summary>
+        /// Get the first row of a reference, or <c>0</c> for an item that is not a reference.
+        /// </summary>
+        private int GetReferenceRow(int line, int column)
+        {
+            if (_referenceSheet is null || !_lines.GetItem(line, column).TryPickReference(out var reference, out _))
+                return 0;
+
+            var area = reference.Areas[0];
+            var isSameSheet = !reference.IsThreeDimensional && (area.Worksheet is null || area.Worksheet == _referenceSheet);
+            return isSameSheet ? area.FirstAddress.RowNumber : OtherSheetRow;
         }
     }
 }
