@@ -195,7 +195,7 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// The formula of the column from the file, from the source of a copy or from the user. It is <c>null</c> if the save
-        /// takes the formula from the cells.
+        /// takes the formula from the cells. An insert of new data also puts the formula of the cells here for a short time.
         /// </summary>
         internal XLCalculatedColumnFormula? CalculatedColumnFormula { get; set; }
 

@@ -237,6 +237,17 @@ each record is a column. The number of data rows is then the number of items of 
 
 Both methods read each record one time, before they change the table. If a record throws, the table does not change.
 
+The data can have fewer columns than the table. In the other columns, the new rows get the calculated column formula,
+as in Excel. This is the formula that all data cells of the column have, or the formula of the column in the file. A
+column without such a formula has blank cells in the new rows. If the parameter `propagateExtraColumns` is *true*, the
+new rows get the values and the formulas of the last data row.
+
+.. code-block:: csharp
+
+   // The table has the columns Name, Country and Length. All cells of Length have a formula.
+   table.AppendData(new[] { "Ben" }, propagateExtraColumns: true);  // Country has the value of the row above.
+   table.AppendData(new[] { "Anna" });                              // Country is blank, Length has the formula.
+
 Sort data
 =========
 
@@ -262,6 +273,11 @@ Table can display a header row. Header row displays names of the table
 fields. Table field consists of data cells in a single column of the table.
 Whether the header row is displayed or not is determined by the
 `IXLTable.ShowHeaderRow` property.
+
+As in Excel, a delete can't remove only the header row. For example, `IXLRow.Delete` throws
+`InvalidOperationException` and does not change the sheet. ClosedXML also refuses a delete of the header row
+together with a part of the data rows. Set
+`IXLTable.ShowHeaderRow` to `false`, or delete all rows of the table.
 
 ClosedXML table creation methods will use first values to deterine field names
 and will always display header by default (though it can be hidden).

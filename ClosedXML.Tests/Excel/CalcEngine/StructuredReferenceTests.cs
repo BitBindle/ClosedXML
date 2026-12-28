@@ -190,7 +190,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Add4X3Table(ws, "E7");
             ws.Cell("A1").FormulaA1 = "SUM(TableName[Second])";
 
-            ws.Range("E7:H10").Delete(XLShiftDeletedCells.ShiftCellsUp);
+            ws.Range("E7:H11").Delete(XLShiftDeletedCells.ShiftCellsUp);
 
             Assert.AreEqual(XLError.CellReference, ws.Cell("A1").Value.GetError());
         }
