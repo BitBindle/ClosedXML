@@ -299,22 +299,24 @@ public class ArgumentLimitTests
     [Issue("399")]
     public void Address_refuses_a_name_that_is_too_long(string name)
     {
-        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"ADDRESS(1048576,16384,1,TRUE,{name})"));
+        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"ADDRESS(1048576,16384,1,FALSE,{name})"));
     }
 
-    // The results are not recorded. The brackets follow the rule for the other characters.
-    [TestCase(236, "x!R[1048575]C[16383]")]
-    [TestCase(239, "x!R[1048575]C[16383]")]
-    [TestCase(240, "x!R[1048575]C[16383")]
-    [TestCase(241, "x!R[1048575]C[]")]
-    [TestCase(248, "x!R[1048575")]
-    [TestCase(249, "x!R[]C[]")]
+    // The results are not recorded. The brackets follow the rule for the other characters. A minus sign is a part of its number.
+    [TestCase(236, "", "x!R[1048575]C[16383]")]
+    [TestCase(239, "", "x!R[1048575]C[16383]")]
+    [TestCase(240, "", "x!R[1048575]C[16383")]
+    [TestCase(241, "", "x!R[1048575]C[]")]
+    [TestCase(248, "", "x!R[1048575")]
+    [TestCase(249, "", "x!R[]C[]")]
+    [TestCase(241, "-", "x!R[-1048575]C[]")]
+    [TestCase(248, "-", "x!R[]C[]")]
     [Issue("399")]
-    public void Address_with_a_relative_position_keeps_the_brackets(int length, string end)
+    public void Address_counts_a_bracket_as_one_character(int length, string sign, string end)
     {
         using var wb = new XLWorkbook();
         var result = wb.AddWorksheet().Cell("A1");
-        result.FormulaA1 = $"ADDRESS(1048575,16383,4,FALSE,REPT(\"x\",{length}))";
+        result.FormulaA1 = $"ADDRESS({sign}1048575,{sign}16383,4,FALSE,REPT(\"x\",{length}))";
         Assert.That(result.GetText(), Does.EndWith(end));
     }
 

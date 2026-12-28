@@ -17,7 +17,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         private const int MaxReferenceTextLength = 255;
 
         /// <summary>
-        /// The most characters of a result of <c>ADDRESS</c>. A recorded result of Excel for Windows has this limit.
+        /// <c>ADDRESS</c> adds no character of the address after this number of characters. The name of the sheet and the exclamation
+        /// mark can have one character more. Recorded results of Excel for Windows have this limit.
         /// </summary>
         private const int MaxAddressLength = 258;
 
