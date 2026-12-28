@@ -360,7 +360,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue IntersectOperand(in AnyValue operand, CalcContext context)
         {
             var value = ReferencesArray.ToFirstInNormalFormula(operand, context);
-            if (context.UsesFirstValueOfGroup)
+            if (context.UsesFirstValueOfGroup || (value.TryPickArray(out var group) && group is GroupResultArray { ShowsFirstValue: true }))
                 value = GroupResultArray.ToFirstValue(value);
 
             if (!context.IsArrayFormula && value.TryPickArray(out var array) && NestedArray.ContainsArray(array, context))

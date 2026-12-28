@@ -151,7 +151,7 @@ namespace ClosedXML.Excel.CalcEngine
             try
             {
                 foreach (var (name, value) in node.Names)
-                    context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, value.Accept(context, this));
+                    context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, GroupItemResults.ToFirstValue(value.Accept(context, this)));
 
                 return GroupItemResults.Select("LET", node.Result.Accept(context, this));
             }

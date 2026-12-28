@@ -4,8 +4,14 @@ namespace ClosedXML.Excel.CalcEngine;
 /// The array that a function of <c>GROUPBY</c> or <c>PIVOTBY</c> returns for a group. In a normal formula, it has implicit intersection
 /// as a reference, but the result is always its first value. The calculated results of this array do not have this rule.
 /// </summary>
-internal sealed class GroupResultArray(Array original) : ArrayView(original)
+internal sealed class GroupResultArray(Array original, bool showsFirstValue = false) : ArrayView(original)
 {
+    /// <summary>
+    /// Do a dynamic array formula and its operators also use only the first value? This is the case for the <see cref="GroupItemResults"/>
+    /// that <c>IF</c>, <c>CHOOSE</c> or <c>LET</c> returns.
+    /// </summary>
+    public bool ShowsFirstValue => showsFirstValue;
+
     /// <summary>
     /// Get the first value of the array of a group. Other values stay the same.
     /// </summary>

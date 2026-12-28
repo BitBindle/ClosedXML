@@ -1,12 +1,10 @@
 namespace ClosedXML.Excel.CalcEngine;
 
 /// <summary>
-/// An array with the values of a different array.
+/// An array with the values of a different array. The type of the view has a rule for the use of the values.
 /// </summary>
 internal abstract class ArrayView(Array original) : Array
 {
-    protected Array Original => original;
-
     public override int Width => original.Width;
 
     public override int Height => original.Height;
@@ -24,4 +22,14 @@ internal abstract class ArrayView(Array original) : Array
     public override ScalarValue this[int y, int x] => original[y, x];
 
     public override AnyValue GetItem(int y, int x) => original.GetItem(y, x);
+
+    /// <summary>
+    /// Get the array without the rule of the view. Other values stay the same.
+    /// </summary>
+    public static AnyValue ToOriginal(in AnyValue value)
+    {
+        return value.TryPickArray(out var array) && array is ArrayView view ? view.Original : value;
+    }
+
+    protected Array Original => original;
 }

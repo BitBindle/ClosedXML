@@ -256,10 +256,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return;
 
             foreach (ref var arg in args)
-            {
-                if (arg.TryPickArray(out var array) && array is GroupItemResults)
-                    arg = array[0, 0].ToAnyValue();
-            }
+                arg = GroupItemResults.ToFirstValue(arg);
         }
 
         private void ReadFirstValuesOfGroups(Span<AnyValue> args)
@@ -528,7 +525,7 @@ namespace ClosedXML.Excel.CalcEngine
                         result[row, column] = 0;
                 }
             }, ctx);
-            return isGroupResult && !ctx.HasArrayOperation ? new GroupItemResults(results) : results;
+            return isGroupResult && ctx.HasGroupItemResults ? new GroupItemResults(results) : results;
 
             AnyValue InvokeForItem(int row, int column)
             {

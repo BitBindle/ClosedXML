@@ -170,6 +170,11 @@ internal sealed class CalcContext
     internal bool IntersectsArrayOfGroup => !IsArrayFormula && LambdaDepth == 0;
 
     /// <summary>
+    /// Do some functions of a <see cref="GroupResultArray"/> have <see cref="GroupItemResults"/>?
+    /// </summary>
+    internal bool HasGroupItemResults => !HasArrayOperation && LambdaDepth == 0;
+
+    /// <summary>
     /// Do the operators and the functions with one result for each item use only the first value of a <see cref="GroupResultArray"/>?
     /// </summary>
     internal bool UsesFirstValueOfGroup => IntersectsArrayOfGroup && (!IsArrayCalculation || IsLetInArgument);

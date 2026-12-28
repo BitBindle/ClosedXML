@@ -133,7 +133,7 @@ internal sealed class FormulaLambda : LambdaArray
         // A blank value is an omitted argument for ISOMITTED.
         var localNames = _localNames;
         for (var i = 0; i < _node.Parameters.Count; ++i)
-            localNames = new LocalNames<AnyValue>(localNames, _node.Parameters[i], i < args.Length ? args[i] : AnyValue.Blank);
+            localNames = new LocalNames<AnyValue>(localNames, _node.Parameters[i], i < args.Length ? ArrayView.ToOriginal(args[i]) : AnyValue.Blank);
 
         var (outerNames, outerDepth, outerIsArray) = (_context.LocalNames, _context.LambdaDepth, _context.IsArrayCalculation);
         try

@@ -765,7 +765,8 @@ The argument ``function`` accepts the name of a function or a lambda.
   ``FILTER`` and a ``LET`` in the argument are exceptions. They use only the first value.
 * ``N``, ``T``, ``ISEVEN``, ``ISODD`` and the functions of the former Analysis ToolPak, e.g. ``EDATE``, are different. As a complete
   dynamic array formula, they give ``#VALUE!`` for such an array. ``SUM(N(...))`` uses all values. A normal formula shows the first
-  value.
+  value. In a ``LAMBDA``, these functions give all values. ``IF``, ``CHOOSE`` and ``LET`` give the first value of these results, and
+  ``SWITCH`` and ``IFS`` give all values.
 * A sort by a column with these arrays compares the items of the arrays, e.g. ``{5}`` is before ``{5,1}``. The arrays are after the
   logical values and before the errors.
 * A total sorts the rows of ``PIVOTBY`` only if the result has the column with the totals. The totals sort the outer groups of the

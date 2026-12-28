@@ -550,9 +550,21 @@ public class GroupedArrayFunctionTests
     [TestCase("ISERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2))&\"\")", "#VALUE!")]
     [TestCase("SUM(--ISERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2))))", "0")]
     [TestCase("IFERROR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)),\"x\")", "u")]
+    [TestCase("LAMBDA(v,N(v))(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))", "9;4")]
+    [TestCase("LAMBDA(x,x)(N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))", "9;4")]
+    [TestCase("LAMBDA(x,COUNTA(x))(N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))", "2")]
+    [TestCase("SUM(LET(r,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)),r))", "9")]
+    [TestCase("TYPE(LET(r,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)),r))", "1")]
+    [TestCase("COUNTA(IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))+0)", "1")]
+    [TestCase("COUNTA(LET(v,INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),N(v))+0)", "1")]
+    [TestCase("LET(v,INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),N(v))", "9")]
     [TestCase("LET(b,@I,EDATE(b,1))", "34")]
     [TestCase("LET(b,@I,z,A1:A2,N(b))", "3")]
     [TestCase("LET(b,@I,z,A1:A2,COUNT(QUOTIENT(b,2)))", "3")]
+
+    // These results are not recorded. The other functions have the rule of N.
+    [TestCase("LAMBDA(v,ISEVEN(v))(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))", "FALSE;TRUE")]
+    [TestCase("LAMBDA(v,QUOTIENT(v,2))(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))", "4;2")]
 
     // These results are not recorded. They have the rule of the last formula for the other operations.
     [TestCase("N(INDEX(GROUPBY({\"a\";\"a\"},{1;3},LAMBDA(x,-x),0,0),1,2))", "-1;-3")]
