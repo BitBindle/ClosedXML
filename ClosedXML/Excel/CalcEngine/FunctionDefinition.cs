@@ -69,6 +69,11 @@ namespace ClosedXML.Excel.CalcEngine
         public ReferenceItems ReferenceItems { get; set; }
 
         /// <summary>
+        /// How the parameters that accept a range read the arrays of an array.
+        /// </summary>
+        public NestedArrayItems NestedArrayItems { get; set; }
+
+        /// <summary>
         /// The index of the first parameter with the rule of <see cref="ReferenceItems"/>. The parameters before it read each
         /// reference as <c>#VALUE!</c>, e.g. the first reference of <c>AGGREGATE</c>.
         /// </summary>
@@ -220,6 +225,13 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!arg.TryPickArray(out var array) || !array.HasReferences)
                     continue;
 
+                if (NestedArray.ContainsArray(array, ctx))
+                {
+                    arg = ReadNestedArrays(ctx, args, i, array);
+                    if (!arg.TryPickArray(out array))
+                        continue;
+                }
+
                 var items = GetReferenceItems(i, args.Length);
                 if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
                     continue;
@@ -233,6 +245,78 @@ namespace ClosedXML.Excel.CalcEngine
                 else if (items is not (ReferenceItems.ValueError or ReferenceItems.EachInArrayFormula))
                     arg = ReferencesArray.Read(array, items, ctx);
             }
+        }
+
+        /// <summary>
+        /// Replace the arrays that are items of an argument with the values that the function reads.
+        /// </summary>
+        private AnyValue ReadNestedArrays(CalcContext ctx, Span<AnyValue> args, int paramIndex, Array array)
+        {
+            // The function calculates a result for each item.
+            var items = GetReferenceItems(paramIndex, args.Length);
+            if (HasResultForEachItem(paramIndex, args.Length) || items is ReferenceItems.Each or ReferenceItems.EachInArrayFormula)
+                return NestedArray.ReadFirstValues(array, ctx);
+
+            if (NestedArrayItems == NestedArrayItems.AllValues)
+            {
+                try
+                {
+                    return NestedArray.ReadAllValues(array, ctx);
+                }
+                catch (ArrayTooLargeException)
+                {
+                    return XLError.NumberInvalid;
+                }
+            }
+
+            // FREQUENCY uses only the bins before the first array.
+            if (NestedArrayItems == NestedArrayItems.NotAvailableError)
+                return paramIndex <= LastReferenceItems ? GetOtherError(ctx, args) ?? XLError.NoValueAvailable : NestedArray.ReadValuesBeforeArray(array, ctx);
+
+            return items switch
+            {
+                ReferenceItems.Text => NestedArray.Replace(array, string.Empty, ctx),
+                ReferenceItems.NumberError => NestedArray.Replace(array, XLError.NumberInvalid, ctx),
+                _ => array,
+            };
+        }
+
+        /// <summary>
+        /// Get the first error of the arguments that is not the value of an array or of a reference in an array. A text argument that
+        /// is not a number is also an error.
+        /// </summary>
+        private static XLError? GetOtherError(CalcContext ctx, Span<AnyValue> args)
+        {
+            foreach (var arg in args)
+            {
+                if (arg.TryPickScalar(out var scalar, out _))
+                {
+                    if (!scalar.ToNumber(ctx).TryPickT0(out _, out var error))
+                        return error;
+                }
+                else if (arg.TryPickArray(out var array) && array.HasReferences)
+                {
+                    for (var row = 0; row < array.Height; ++row)
+                    {
+                        ctx.ThrowIfCancelled();
+                        for (var column = 0; column < array.Width; ++column)
+                        {
+                            if (array.GetItem(row, column).TryPickError(out var error))
+                                return error;
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var value in ctx.GetNonBlankValues(arg))
+                    {
+                        if (value.TryPickError(out var error))
+                            return error;
+                    }
+                }
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -385,8 +469,6 @@ namespace ClosedXML.Excel.CalcEngine
                         var reference = ReferencesArray.GetItemOfCall(arg.GetArray(), row, column);
                         if (IsRefusedExternalReference(reference))
                             itemArg[i] = XLError.IncompatibleValue;
-                        else if (reference.TryPickArray(out _))
-                            itemArg[i] = XLError.IncompatibleValue; // The value of an array in an array.
                         else if (reference.IsBlank)
                             itemArg[i] = BlankArgument; // A function reads a blank value as an omitted argument.
                         else

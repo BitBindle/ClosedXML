@@ -1295,10 +1295,20 @@ namespace ClosedXML.Excel.CalcEngine
                 if (isSingle && !single.ToNumber(ctx).TryPickT0(out _, out error))
                     return error;
 
-                // An option to skip errors does not skip a reference of an array.
-                var hasReference = args[2].TryPickArray(out var referenceValues) && referenceValues.ContainsReference(ctx);
+                // An option to skip errors does not skip a reference or an array of an array. An error of a value is before the error
+                // of an array.
+                List<double> numbers = [];
+                var hasArray = args[2].TryPickArray(out var referenceValues) && NestedArray.ContainsArray(referenceValues, ctx);
+                if (hasArray)
+                    args[2] = referenceValues = NestedArray.Replace(referenceValues!, string.Empty, ctx);
+
+                var hasReference = referenceValues?.ContainsReference(ctx) == true;
                 error = XLError.IncompatibleValue;
-                if (hasReference || !Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out var numbers, out error))
+                var isError = hasReference || !Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out numbers!, out error);
+                if (!isError && hasArray)
+                    (isError, error) = (true, XLError.NoValueAvailable);
+
+                if (isError)
                     return isSingle ? error : new ScalarArray(error, k!.Width, k.Height);
 
                 var result = Statistical.Aggregate(ctx, (int)function, numbers, isSingle ? new ScalarArray(single, 1, 1) : k);

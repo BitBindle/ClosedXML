@@ -348,7 +348,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryPickArray(out var array) || array is LambdaArray)
                 return ImplicitIntersection(context);
 
-            return array.HasReferences ? array.GetItem(0, 0).ImplicitIntersection(context) : array[0, 0].ToAnyValue();
+            return array.HasReferences ? NestedArray.GetFirstValue(array.GetItem(0, 0)).ImplicitIntersection(context) : array[0, 0].ToAnyValue();
         }
 
         /// <summary>
@@ -357,6 +357,9 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue IntersectOperand(in AnyValue operand, CalcContext context)
         {
             var value = ReferencesArray.ToFirstInNormalFormula(operand, context);
+            if (!context.IsArrayFormula && value.TryPickArray(out var array) && NestedArray.ContainsArray(array, context))
+                return NestedArray.ReadFirstValues(array, context);
+
             return context.UseImplicitIntersection && !context.IsArrayCalculation && context.HasFormulaAddress
                 ? value.ImplicitIntersection(context)
                 : value;

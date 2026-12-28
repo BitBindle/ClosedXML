@@ -96,6 +96,15 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set how registered functions read the arrays that are items of an array.
+        /// </summary>
+        public void ReadNestedArrays(NestedArrayItems items, params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var name in functionNames)
+                _func[name].NestedArrayItems = items;
+        }
+
+        /// <summary>
         /// Set how a registered function reads the items of an array of references in some parameters.
         /// </summary>
         /// <param name="functionName">The name of the function.</param>

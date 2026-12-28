@@ -1,7 +1,8 @@
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
 /// <summary>
-/// The functions that do not read the items of a <see cref="ReferencesArray"/> as <c>#VALUE!</c>.
+/// The functions that do not read the items of a <see cref="ReferencesArray"/> or the arrays of a <see cref="NestedArray"/> as
+/// <c>#VALUE!</c>.
 /// </summary>
 internal static class ReferenceItemRules
 {
@@ -39,5 +40,11 @@ internal static class ReferenceItemRules
             "CHISQ.TEST", "CHITEST", "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "F.TEST", "FORECAST", "FORECAST.LINEAR", "FTEST",
             "INTERCEPT", "PEARSON", "PROB", "RSQ", "SLOPE", "STEYX", "SUMX2MY2", "SUMX2PY2", "SUMXMY2");
         ce.ReadReferenceItems(ReferenceItems.NotAvailableError, "AND", "OR", "XOR");
+
+        ce.ReadNestedArrays(NestedArrayItems.AllValues, "COUNT", "COUNTA", "PERCENTOF", "SUM");
+        ce.ReadNestedArrays(NestedArrayItems.NotAvailableError,
+            "AVERAGE", "AVERAGEA", "FREQUENCY", "KURT", "LARGE", "MAX", "MAXA", "MIN", "MINA", "MODE", "MODE.SNGL", "NPV", "PRODUCT",
+            "SMALL", "STDEV", "STDEV.P", "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "SUMSQ", "VAR", "VAR.P", "VAR.S", "VARA", "VARP",
+            "VARPA", "Z.TEST", "ZTEST");
     }
 }

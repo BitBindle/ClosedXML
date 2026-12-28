@@ -356,48 +356,132 @@ public class GroupedArrayFunctionTests
         static string AddSheet(string text) => Regex.Replace(text, "[A-D]1(:[A-D][12])?", "Sheet1!$0");
     }
 
-    // The first result is from the recorded results of Excel. Excel 16 for Windows has the errors of ARRAYTOTEXT, but not their type.
-    [TestCase("INDEX(@G,1,2)", "7|8")]
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows, sheet dch9u_functions. @K has the keys and the values.
+    [TestCase("SUM(GROUPBY(@K,LAMBDA(x,x)))", "42")]
+    [TestCase("COUNT(GROUPBY(@K,LAMBDA(x,x)))", "12")]
+    [TestCase("COUNTA(GROUPBY(@K,LAMBDA(x,x)))", "16")]
+    [TestCase("MAX(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("MIN(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("AVERAGE(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("PRODUCT(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("SUMSQ(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("MAXA(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("MINA(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("AVERAGEA(GROUPBY(@K,LAMBDA(x,x)))", "#N/A")]
+    [TestCase("SUMPRODUCT(GROUPBY(@K,LAMBDA(x,x)))", "0")]
+    [TestCase("ROWS(INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2))", "3")]
+    [TestCase("SUM(INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2))", "10")]
+    [TestCase("SUM(INDEX(GROUPBY(@K,LAMBDA(x,x)),4,2))", "21")]
+    [TestCase("INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2)*10", "10")]
+    [TestCase("INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2)=1", "TRUE")]
+    [TestCase("COLUMNS(INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2))", "1")]
+    [TestCase("SUM(INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2),10)", "20")]
+    [TestCase("SUM(INDEX(GROUPBY(@K,LAMBDA(x,x)),0,2))", "42")]
+    [TestCase("ROWS(INDEX(GROUPBY(@K,LAMBDA(x,x)),0,2))", "4")]
+    [TestCase("INDEX(GROUPBY(@K,LAMBDA(x,x))*2,1,2)", "2")]
+    [TestCase("INDEX(GROUPBY(@K,LAMBDA(x,x))*2,1,1)", "#VALUE!")]
+    [TestCase("INDEX(ISNUMBER(GROUPBY(@K,LAMBDA(x,x))),1,2)", "TRUE")]
+    [TestCase("INDEX(ISNUMBER(GROUPBY(@K,LAMBDA(x,x))),1,1)", "FALSE")]
+    [TestCase("ARRAYTOTEXT(INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2))", "1, 3, 6")]
+    [TestCase("CONCAT(INDEX(GROUPBY(@K,LAMBDA(x,x)),1,2))", "136")]
+    [TestCase("SUM(GROUPBY(@K,LAMBDA(x,{7,8}),0,0))", "45")]
+    [TestCase("COUNT(GROUPBY(@K,LAMBDA(x,{7,8}),0,0))", "6")]
+    [TestCase("COUNTA(GROUPBY(@K,LAMBDA(x,{7,8}),0,0))", "9")]
+    [TestCase("INDEX(GROUPBY(@K,LAMBDA(x,{7,8}),0,0),1,2)", "7")]
+    [TestCase("COLUMNS(INDEX(GROUPBY(@K,LAMBDA(x,{7,8}),0,0),1,2))", "2")]
+    [TestCase("INDEX(INDEX(GROUPBY(@K,LAMBDA(x,{7,8}),0,0),1,2),1,2)", "8")]
+    [TestCase("INDEX(GROUPBY(@K,LAMBDA(x,{7}),0,0),1,2)", "7")]
+    [TestCase("SUM(GROUPBY(@K,LAMBDA(x,{1,#N/A}),0,0))", "#N/A")]
+    [TestCase("COUNT(GROUPBY(@K,LAMBDA(x,{1,#N/A}),0,0))", "3")]
+    [TestCase("SUM(GROUPBY(@K,LAMBDA(x,{1,\"t\";TRUE,4}),0,0))", "15")]
+    [TestCase("COUNTA(GROUPBY(@K,LAMBDA(x,{1,\"t\";TRUE,4}),0,0))", "15")]
+    [TestCase("SUM(PIVOTBY({\"a\";\"b\";\"a\"},{\"p\";\"q\";\"q\"},{1;2;3},LAMBDA(x,{7,8}),0,0,,0))", "45")]
+    [TestCase("INDEX(PIVOTBY({\"a\";\"b\";\"a\"},{\"p\";\"q\";\"q\"},{1;2;3},LAMBDA(x,{7,8}),0,0,,0),2,2)", "7")]
+    [Issue("382")]
+    public void Normal_formula_reads_the_array_of_a_group_as_in_Excel(string formula, string expected)
+    {
+        const string keysAndValues = "{\"East\";\"West\";\"East\";\"north\";\"West\";\"east\"},{1;2;3;4;5;6}";
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = formula.Replace("@K", keysAndValues);
+        Assert.AreEqual(expected, cell.Value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows. @X and @G are results of GROUPBY.
+    [TestCase("@G", "a|#VALUE!;b|#VALUE!")]
+    [TestCase("@G*2", "#VALUE!|#VALUE!;#VALUE!|#VALUE!")]
+    [TestCase("ISNUMBER(@G)", "FALSE|TRUE;FALSE|TRUE")]
+    [TestCase("SUM(@G)", "30")]
+    [TestCase("COUNT(@X)", "3")]
+    [TestCase("MAX(@X)", "#N/A")]
+    [TestCase("N(GROUPBY({\"a\";\"a\";\"b\"},{5;2;3},LAMBDA(x,x),0,0))", "0|5;0|3")]
+    [TestCase("T(GROUPBY({\"p\";\"p\";\"q\"},{\"u\";\"v\";\"w\"},LAMBDA(x,x),0,0))", "p|u;q|w")]
+    [TestCase("ISEVEN(GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},LAMBDA(x,x),0,0))", "#VALUE!|FALSE;#VALUE!|FALSE")]
+    [TestCase("ISODD(GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},LAMBDA(x,x),0,0))", "#VALUE!|TRUE;#VALUE!|TRUE")]
+    [TestCase("PERCENTOF(GROUPBY({\"a\";\"a\";\"b\"},{5;2;3},LAMBDA(x,x),0,0),{1,2,7})", "1")]
+    [TestCase("MIN(@X,VSTACK(1,1/0))", "#DIV/0!")]
+    [TestCase("MIN(VSTACK(1,1/0),@X)", "#DIV/0!")]
+    [TestCase("PRODUCT(1/0,@X)", "#DIV/0!")]
+    [TestCase("MAX(@X,1/0)", "#DIV/0!")]
+    [TestCase("VAR(@X,VSTACK(1,1/0))", "#DIV/0!")]
+    [TestCase("AVERAGEA(@X,\"x\")", "#VALUE!")]
+    [TestCase("KURT(@X)", "#N/A")]
+    [TestCase("NPV(0.1,@X)", "#N/A")]
+    [TestCase("Z.TEST(@X,1)", "#N/A")]
+    [TestCase("STDEVP(@X)", "#N/A")]
+    [TestCase("MODE(@X)", "#N/A")]
+    [TestCase("LARGE(@X,1)", "#N/A")]
+    [TestCase("SMALL(VSTACK(@X,HSTACK(1/0,1)),1)", "#DIV/0!")]
+    [TestCase("FREQUENCY(@X,{1;2})", "#N/A")]
+    [TestCase("FREQUENCY({1;2;3},VSTACK(-1,@X,5))", "0;3")]
+    [TestCase("FREQUENCY({1;2;3},VSTACK(@X,2))", "0;3")]
+    [TestCase("AGGREGATE(14,6,@X,1)", "#N/A")]
+    [TestCase("AGGREGATE(16,6,@X,0.5)", "#N/A")]
+    [TestCase("AGGREGATE(14,4,VSTACK(@X,HSTACK(1/0,1)),1)", "#DIV/0!")]
+    [TestCase("COVAR(GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0),{1,2;3,4})", "#NUM!")]
+    // Excel 16 for Windows also has an error for these formulas. The type of the error is not recorded.
     [TestCase("ARRAYTOTEXT(@G)", "#CALC!")]
     [TestCase("ARRAYTOTEXT(GROUPBY({1;1;2},{1;2;3},TRANSPOSE,0,0))", "#CALC!")]
     [TestCase("ARRAYTOTEXT(GROUPBY({1;1;2},{1;2;3},SORT,0,0))", "#CALC!")]
-    [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},SORT,0,0),1,1)", "1")]
     // These results are not recorded.
+    [TestCase("INDEX(@G,1,2)", "7|8")]
     [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},TRANSPOSE,0,0),1,2)", "1|2")]
     [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},LAMBDA(x,A1:B2),0,0),1,2)", "Year|Category;2023|Bikes")]
-    [TestCase("@G", "a|#VALUE!;b|#VALUE!")]
+    [TestCase("SUM(GROUPBY({1;1;2},{1;2;3},LAMBDA(x,C2:C7),0,0))", "23")]
+    [TestCase("SUM(GROUPBY({1;1;2},{1;2;3},LAMBDA(x,VSTACK(@G,HSTACK(0,1))),0,0))", "65")]
     [TestCase("SUM(INDEX(@G,1,2))", "15")]
-    [TestCase("SUM(@G)", "#VALUE!")]
-    [TestCase("N(@G)", "0|#VALUE!;0|#VALUE!")]
+    [TestCase("MEDIAN(@G)", "#VALUE!")]
+    [TestCase("MAX(@X,C1:C7)", "#N/A")]
+    [TestCase("MAX(DROP(@G,,-1))", "0")]
     [TestCase("INDEX(TRANSPOSE(@G),2,1)", "7|8")]
     [TestCase("INDEX(VSTACK(9,@G),2,2)", "7|8")]
+    [TestCase("TOCOL(@G,2)", "a;#VALUE!;b;#VALUE!")]
+    [TestCase("VLOOKUP(\"b\",@G,2,FALSE)", "7|8")]
+    [TestCase("XLOOKUP(\"b\",{\"a\";\"b\"},DROP(@G,,1))", "#VALUE!")]
+    [TestCase("MAP(@G,LAMBDA(x,x))", "#CALC!")]
     [TestCase("MAP(DROP(@G,,1),LAMBDA(x,SUM(x)))", "15;15")]
+    [TestCase("@INDEX(@G,1,2)", "7")]
+    [TestCase("@DROP(@G,,1)", "7")]
+    [TestCase("SINGLE(DROP(@G,,1))", "7")]
     [TestCase("INDEX(GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,{7,8}),0,1,-2),3,2)", "7|8")]
     [TestCase("INDEX(PIVOTBY({1;1;2},{\"x\";\"y\";\"y\"},{1;2;3},LAMBDA(x,HSTACK(SUM(x),9)),0,0,,0),2,3)", "2|9")]
     [TestCase("INDEX(LAMBDA(f,f(f,@G,150))(LAMBDA(f,a,n,IF(n=0,a,f(f,TRANSPOSE(a),n-1)))),1,2)", "7|8")]
+    [TestCase("SUM(REDUCE(1,SEQUENCE(20000),LAMBDA(a,b,GROUPBY(1,1,LAMBDA(x,a),0,0))))", "20001")]
+    [TestCase("SUM(REDUCE(1,SEQUENCE(28),LAMBDA(a,b,GROUPBY(\"\",1,LAMBDA(x,HSTACK(a,a)),0,0))))", "#NUM!")]
     [Issue("382")]
     public void Function_can_return_an_array_for_a_group(string formula, string expected)
     {
-        formula = formula.Replace("@G", "GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,{7,8}),0,0)");
+        formula = formula
+            .Replace("@G", "GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,{7,8}),0,0)")
+            .Replace("@X", "GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,x),0,0)");
         Assert.AreEqual(expected, Calculate(formula));
-    }
-
-    [Test]
-    [Issue("382")]
-    public void Normal_formula_can_read_the_array_of_a_group()
-    {
-        // The result is not recorded.
-        using var wb = new XLWorkbook();
-        var cell = wb.AddWorksheet().Cell("A1");
-        cell.FormulaA1 = "SUM(INDEX(GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,{7,8}),0,0),2,2))";
-        Assert.AreEqual(15, cell.Value);
     }
 
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM,,0)")]
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(A2:A7,C2:C7,SUM,2,0)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,MAX),,0)", XLCalculationRecordKind.EngineDifference)]
-    [TestCase("GROUPBY(A1:A7,C1:C7,LAMBDA(x,{7,8}),,0)", XLCalculationRecordKind.EngineDifference)]
+    [TestCase("GROUPBY(A1:A7,C1:C7,LAMBDA(x,{7,8}),,0)")]
     public void Possible_difference_to_Excel_has_record(string formula, params object[] expected)
     {
         using var wb = new XLWorkbook();

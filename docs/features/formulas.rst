@@ -752,6 +752,8 @@ The argument ``function`` accepts the name of a function or a lambda.
   texts. With one function for each column with values, they have results.
 * An array as the result of a lambda is ``#VALUE!`` in its cell. A formula can read the items of this array. For example,
   ``SUM(INDEX(GROUPBY(A1:A9,B1:B9,LAMBDA(x,{7,8}),0,0),1,2))`` is 15.
+* ``SUM``, ``COUNT``, ``COUNTA`` and ``PERCENTOF`` read all values of these arrays. The other statistical functions give
+  ``#N/A``, e.g. ``MAX``.
 * The texts of the totals and of the generated headers are always English, e.g. ``Total`` and ``Row Field 1``.
 
 The text of a formula

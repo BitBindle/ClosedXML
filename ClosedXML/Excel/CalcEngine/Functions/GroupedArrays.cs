@@ -821,9 +821,7 @@ internal static class GroupedArrays
             if (!collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx))
                 return scalar.ToAnyValue();
 
-            // A cell of the result has one value, so an array is an error, also with one item. The error of Excel in the cell is not
-            // recorded. Another function can read the items of the array.
-            CalculationRecorder.Current?.EngineDifference();
+            // A cell of the result has one value, so an array is #VALUE! there, also with one item. Another function can read the array.
             return result;
         }
 
