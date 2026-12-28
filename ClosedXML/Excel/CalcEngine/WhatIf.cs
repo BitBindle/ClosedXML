@@ -215,7 +215,8 @@ internal sealed class WhatIf
     /// Get the value of a cell that the inputs can change.
     /// </summary>
     /// <remarks>
-    /// An input value replaces the value of one cell. If the cell is in a spill range, the other cells of the range keep their values.
+    /// An input value replaces the value of one cell. A spill range can get this cell for an input value. Then the other cells of the
+    /// range keep their values.
     /// </remarks>
     /// <returns><c>false</c>, if the cell has the same value as in the workbook.</returns>
     /// <exception cref="GettingDataException">The formula of the cell needs a calculation first.</exception>

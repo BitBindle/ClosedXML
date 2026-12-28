@@ -157,10 +157,10 @@ namespace ClosedXML.Excel.CalcEngine
         public bool IsLambdaParameter(int paramIndex, int argCount) => paramIndex == (LambdaParameter == LastParameter ? argCount - 1 : LambdaParameter);
 
         /// <summary>
-        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>. Excel calculates
-        /// the body of a <c>LAMBDA</c> as an array formula, also in a normal formula.
+        /// Do the ranges in the arguments have implicit intersection? See <see cref="IntersectsInNormalFormula"/>. The body of a
+        /// <c>LAMBDA</c> in a normal formula also has it.
         /// </summary>
-        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula && ctx.LambdaDepth == 0;
+        public bool HasIntersectedArguments(CalcContext ctx) => IntersectsInNormalFormula && ctx.HasFormulaAddress && !ctx.IsArrayFormula;
 
         /// <summary>
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
@@ -194,8 +194,23 @@ namespace ClosedXML.Excel.CalcEngine
                 IntersectArguments(ctx, args);
 
             // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But INDEX uses only
-            // the first item.
-            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem));
+            // the first item. VLOOKUP and HLOOKUP also do this, if the column number or the row number is an array.
+            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem) && !HasWholeArray(args));
+        }
+
+        /// <summary>
+        /// Is the argument of the <see cref="WholeArrayParameter"/> an array or a range? An array of one item is also an array.
+        /// </summary>
+        private bool HasWholeArray(Span<AnyValue> args)
+        {
+            if (!(WholeArrayParameter < args.Length))
+                return false;
+
+            // The function reads a cell only if it finds the lookup value.
+            var arg = args[WholeArrayParameter.Value];
+            return arg.TryPickReference(out var reference, out _)
+                ? reference.Areas.Count == 1 && !reference.IsSingleCell()
+                : !arg.IsScalarType;
         }
 
         /// <summary>
@@ -224,8 +239,8 @@ namespace ClosedXML.Excel.CalcEngine
                 if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
                     continue;
 
-                // The value of an item is #VALUE!, so there is no other array for it. The body of a LAMBDA is an array formula, so a
-                // normal formula can also get a view of the references. It reads all items of the view.
+                // The value of an item is #VALUE!, so there is no other array for it. A normal formula can also get a view of the references,
+                // e.g. from a function that a LAMBDA calls. It reads all items of the view.
                 if (!ctx.IsArrayFormula && array is ReferencesArray)
                     arg = array.GetItem(0, 0);
                 else if (IsResultParameter(i) && !HasMultiValueScalarArgument(args))

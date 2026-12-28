@@ -154,16 +154,20 @@ public class RecordedSheetTests
         Assert.AreEqual(3, ws.Cell("K39").Value);
     }
 
-    // The engine of DnaCalc has this rule for the body of a LAMBDA. The results are not recorded.
+    // Excel 16 for Windows has the results of the normal formulas. The other results are not recorded.
     [TestCase("SUM(MAP({1;2},LAMBDA(x,SUM(TRANSPOSE(A1:A3)))))", "2*SUM(A1:A3)")]
     [TestCase("SUM(BYROW(A1:B3,LAMBDA(r,SUM(TRANSPOSE(r)))))", "SUM(A1:B3)")]
     [Issue("339")]
-    public void Transpose_in_a_lambda_uses_the_complete_range(string formula, string sum)
+    [Issue("483")]
+    public void Transpose_in_a_lambda_intersects_the_range_in_a_normal_formula(string formula, string sum)
     {
         using var wb = CreateLookupWorkbook();
         var ws = wb.Worksheet(1);
         ws.Cell("K36").FormulaA1 = formula;
-        Assert.AreEqual(ws.Evaluate(sum), ws.Cell("K36").Value);
+        ws.Cell("K37").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("K36").Value);
+        Assert.AreEqual(ws.Evaluate(sum), ws.Cell("K37").Value);
+        Assert.AreEqual(ws.Evaluate(sum), ws.Evaluate(formula));
     }
 
     [Test]

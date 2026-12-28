@@ -53,7 +53,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// The areas that the results of the dynamic array formulas need, also when a cell blocks the spill. The
         /// key is the sheet name. A formula in this tree doesn't read the cells of the area. A data table has the areas that the
-        /// dynamic array formulas need for its input values.
+        /// dynamic array formulas need for its input values, and its input cells.
         /// </summary>
         private readonly Dictionary<string, SheetDependencyTree> _spillTrees = new(XLHelper.SheetComparer);
 
@@ -152,7 +152,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var spillAreas = DataTableCalculation.FindDependents(tree, sheetName, dataTable)
                     .Where(static x => x.Key.IsDynamic)
-                    .Select(static x => new SheetArea(x.Value.SheetName, GetLargestSpillRange(x.Value.Point)));
+                    .Select(static x => new SheetArea(x.Value.SheetName, GetLargestSpillRange(x.Value.Point)))
+                    .Concat(DataTableCalculation.GetInputAreas(sheetName, dataTable));
                 tree.SetSpillAreas(new SheetArea(sheetName, dataTable.Range), dataTable, spillAreas);
             }
 
@@ -263,8 +264,8 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Set the areas that the results of dynamic array formulas need for the input values of a data table. The table changes, if
-        /// a cell blocks a spill range for one input value.
+        /// Set the areas that the results of dynamic array formulas need for the input values of a data table, and its input cells.
+        /// The table changes, if a cell blocks a spill range for one input value. It also changes, if an array gets an input cell.
         /// </summary>
         internal void SetSpillAreas(SheetArea tableArea, XLCellFormula dataTable, IEnumerable<SheetArea> areas)
         {
