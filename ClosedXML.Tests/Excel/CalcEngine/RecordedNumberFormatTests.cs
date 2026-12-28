@@ -24,6 +24,8 @@ public class RecordedNumberFormatTests
     {
         _previous = CultureInfo.CurrentCulture;
         var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-CH").Clone();
+        // The versions of the culture data have different separators. This is the separator of the recorded region.
+        culture.NumberFormat.NumberGroupSeparator = "\u2019";
         culture.DateTimeFormat.DateSeparator = "/";
         culture.DateTimeFormat.ShortDatePattern = "dd/MM/yyyy";
         CultureInfo.CurrentCulture = culture;
