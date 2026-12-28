@@ -78,7 +78,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 case "filename":
                     return GetFileName(sheet ?? ctx.Worksheet);
                 case "format":
-                    return HasLocalDateCode(GetFormat().NumberFormat, ctx.Culture) ? "D1" : GetFormatCode().Code;
+                    var numberFormat = GetFormat().NumberFormat;
+                    return HasLocalDateCode(numberFormat, ctx.Culture) ? "D1" : CellFormatCode.Parse(numberFormat.Format).Code;
                 case "parentheses":
                     return GetFormatCode().HasParentheses ? 1 : 0;
                 case "prefix":

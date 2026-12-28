@@ -17,7 +17,7 @@ namespace ClosedXML.Excel.CalcEngine;
 /// <para>
 /// The cedilla is after the caron, and the comma below is after the cedilla. Their order with the accents after the caron is not
 /// recorded. The order of all other accents, e.g. of the line of <c>ł</c>, is also not recorded. They have the same weight here, so the
-/// language decides.
+/// language decides. This weight is after all recorded accents.
 /// </para>
 /// </remarks>
 internal static class AccentWeights
@@ -144,6 +144,9 @@ internal static class AccentWeights
         >= FirstLetter and <= '\u02AF' => Letters[c - FirstLetter],
         >= FirstLetterOfSecondBlock and <= '\u1EFF' => LettersOfSecondBlock[c - FirstLetterOfSecondBlock],
         >= '\u0363' and <= '\u036F' => 0,
+
+        // The letters g, k, n, r and s with a line. Unicode has no parts for them.
+        >= '\uA7A0' and <= '\uA7A9' => Other,
         _ => IsAccent(c) ? GetWeightOfAccent(c) : Unknown,
     };
 
@@ -166,8 +169,8 @@ internal static class AccentWeights
         '\u0338' => 33,
         '\u0344' => 14 + 19,
 
-        // The languages ignore U+034F. Some rare letters are the same as a letter with one of the lines, but they have no weight here.
-        '\u034F' or '\u0334' or '\u0336' or '\u0337' => 0,
+        // The languages ignore U+034F.
+        '\u034F' => 0,
         _ => Other,
     };
 
