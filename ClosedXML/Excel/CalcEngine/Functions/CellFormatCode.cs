@@ -21,17 +21,13 @@ internal sealed class CellFormatCode
     private const char General = 'G';
     private const int MaxDecimalPlaces = 15;
 
-    private CellFormatCode(string code, bool hasNegativeColor, bool hasParentheses)
-    {
-        Code = code;
-        HasNegativeColor = hasNegativeColor;
-        HasParentheses = hasParentheses;
-    }
+    private readonly Section _first;
 
-    /// <summary>
-    /// The result of <c>CELL("format")</c>.
-    /// </summary>
-    internal string Code { get; }
+    private CellFormatCode(Section first, bool hasNegativeColor)
+    {
+        _first = first;
+        HasNegativeColor = hasNegativeColor;
+    }
 
     /// <summary>
     /// Does the section for negative numbers have a color?
@@ -41,7 +37,7 @@ internal sealed class CellFormatCode
     /// <summary>
     /// Does the first section, the one for positive numbers, have an open parenthesis?
     /// </summary>
-    internal bool HasParentheses { get; }
+    internal bool HasParentheses => _first.HasParenthesis;
 
     /// <param name="format">The number format of the cell.</param>
     /// <param name="currencySymbol">The currency symbol of the region. Excel has the code of a currency only for this symbol.</param>
@@ -51,9 +47,13 @@ internal sealed class CellFormatCode
         var position = 0;
         var first = Section.Read(format, currencySymbol, ref position);
         var hasNegativeColor = position < format.Length && Section.Read(format, currencySymbol, ref position).HasColor;
-        var code = first.GetCode() + (first.HasParenthesis ? "()" : string.Empty) + (hasNegativeColor ? "-" : string.Empty);
-        return new CellFormatCode(code, hasNegativeColor, first.HasParenthesis);
+        return new CellFormatCode(first, hasNegativeColor);
     }
+
+    /// <summary>
+    /// Get the result of <c>CELL("format")</c>. Only this result can depend on the culture.
+    /// </summary>
+    internal string GetCode() => _first.GetCode() + (HasParentheses ? "()" : string.Empty) + (HasNegativeColor ? "-" : string.Empty);
 
     private sealed class Section(string currencySymbol)
     {
@@ -226,7 +226,7 @@ internal sealed class CellFormatCode
         /// </summary>
         private void AddCurrency(ReadOnlySpan<char> literal)
         {
-            _hasLiteral = true;
+            _hasLiteral |= literal.ContainsAnyExcept(" ()+-:");
             _hasCurrency |= currencySymbol.Length > 0 && literal.SequenceEqual(currencySymbol);
         }
 

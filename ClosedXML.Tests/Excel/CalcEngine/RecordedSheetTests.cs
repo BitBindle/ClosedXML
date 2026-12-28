@@ -70,11 +70,11 @@ public class RecordedSheetTests
         ws.RecalculateAllFormulas();
         Assert.AreEqual(XLError.CellReference, ws.Cell("K4").Value);
 
-        // Also not recorded is an array of constants in a normal formula.
+        // Excel for Windows has the result of an array of constants in a normal formula, but with different cells.
         ws.Cell("K3").FormulaA1 = "VLOOKUP(2,A1:C3,{2,1})";
         Assert.AreEqual(20, ws.Cell("K3").Value);
 
-        // No result is recorded for a cell with a text. An array with the same text is #REF!.
+        // Excel for Windows has these results for a cell with a text.
         Assert.AreEqual(XLError.CellReference, ws.Evaluate("VLOOKUP(2,A1:C3,C1)"));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("VLOOKUP(99,A1:C3,C1,FALSE)"));
     }
@@ -154,7 +154,7 @@ public class RecordedSheetTests
         Assert.AreEqual(3, ws.Cell("K39").Value);
     }
 
-    // Excel 16 for Windows has the results of the normal formulas. The other results are not recorded.
+    // Excel for Windows has the results of the normal formulas and of the dynamic array formulas.
     [TestCase("SUM(MAP({1;2},LAMBDA(x,SUM(TRANSPOSE(A1:A3)))))", "2*SUM(A1:A3)")]
     [TestCase("SUM(BYROW(A1:B3,LAMBDA(r,SUM(TRANSPOSE(r)))))", "SUM(A1:B3)")]
     [Issue("339")]
@@ -185,6 +185,7 @@ public class RecordedSheetTests
     // Excel for Windows has the results of VLOOKUP. The results of HLOOKUP are not recorded.
     [TestCase("VLOOKUP(2,{1,2;2,5},{\"x\"})", XLError.IncompatibleValue, XLError.CellReference)]
     [TestCase("HLOOKUP(2,{1,2;2,5},{\"x\"})", XLError.IncompatibleValue, XLError.CellReference)]
+    [TestCase("VLOOKUP(2,{1,2;2,5},{#N/A,1})", XLError.CellReference, XLError.CellReference)] // Not recorded
     [Issue("339")]
     public void Array_with_a_text_as_column_number_has_a_different_error_in_a_normal_formula(string formula, XLError normal, XLError dynamic)
     {

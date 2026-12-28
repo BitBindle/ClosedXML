@@ -243,7 +243,24 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             CollectionAssert.AreEqual(new[] { Locale }, Texts(records));
         }
 
+        [TestCase("\"CHF\" 0.00", "CELL(\"format\",B1)", true)]
+        [TestCase("$#,##0", "CELL(\"format\",B1)", true)]
+        [TestCase("\"CHF\" 0.00", "CELL(\"color\",B1)", false)]
+        [TestCase("\"CHF\" 0.00", "CELL(\"parentheses\",B1)", false)]
+        [TestCase("(0.0 %)", "CELL(\"format\",B1)", false)]
+        public void Code_of_a_number_format_with_a_text_has_a_record(string format, string formula, bool expected)
+        {
+            using var wb = Workbook(formula);
+            wb.Worksheet(1).Cell("B1").Style.NumberFormat.Format = format;
+            var records = new List<XLCalculationRecord>();
+
+            wb.RecalculateAllFormulas(new List<IXLCell>(), records);
+
+            CollectionAssert.AreEqual(expected ? new[] { Locale } : [], Texts(records));
+        }
+
         [TestCase(14, true)]
+        [TestCase(22, true)]
         [TestCase(15, false)]
         public void Code_of_the_short_date_of_the_region_has_a_record(int numberFormat, bool expected)
         {

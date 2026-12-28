@@ -881,9 +881,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // A text that is not a number is #VALUE!, but such a text in a cell is #REF!.
             if (ctx is { UseImplicitIntersection: true, IsArrayCalculation: false })
             {
-                return array[0, 0].ToNumber(ctx).TryPickT0(out var firstNumber, out var numberError)
-                    ? GetItems(ctx, firstNumber, table, found, isRowNumber)
-                    : numberError;
+                return array[0, 0] is var first && first.IsText && !first.ToNumber(ctx).TryPickT0(out _, out var textError)
+                    ? textError
+                    : GetItems(ctx, first.ToAnyValue(), table, found, isRowNumber);
             }
 
             if (array is CheckedArray checkedArray)

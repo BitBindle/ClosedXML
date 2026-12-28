@@ -162,16 +162,19 @@ public class RegionResultTests
     }
 
     // The repository DnaCalc/DnaCalc has the recorded results of Excel for the regions. The result for en-CH is from a check workbook.
-    [TestCase("en-US", "D4")]
-    [TestCase("en-GB", "D4")]
-    [TestCase("en-IN", "D4")]
-    [TestCase("en-ZA", "D4")]
-    [TestCase("ja-JP", "D4")]
+    [TestCase("en-ZA", "G")]
     [TestCase("en-CH", "D1")]
     [TestCase("de-CH", "D1")]
     [TestCase("de-DE", "D1")]
     [TestCase("fr-FR", "D1")]
     [TestCase("tr-TR", "D1")]
+    // The documentation of CELL has this result for the format of the United States.
+    [TestCase("en-US", "D4")]
+    // These results are not recorded. They have the rule of the recorded results.
+    [TestCase("en-GB", "D1")]
+    [TestCase("en-IN", "D1")]
+    [TestCase("ja-JP", "G")]
+    [TestCase("bg-BG", "D1")]
     [Issue("453")]
     public void Cell_function_has_the_code_of_the_short_date_of_the_region(string culture, string expected)
     {
@@ -185,6 +188,10 @@ public class RegionResultTests
             ws.Cell("A2").Style.NumberFormat.Format = "m/d/yyyy";
             ws.Cell("A3").Style.NumberFormat.Format = "dd/mm/yyyy";
             Assert.AreEqual(expected, ws.Evaluate("CELL(\"format\",A1)"));
+
+            // Only the result of the number format 22 for en-ZA is recorded.
+            ws.Cell("A4").Style.NumberFormat.NumberFormatId = 22;
+            Assert.AreEqual(expected, ws.Evaluate("CELL(\"format\",A4)"));
 
             // Excel for Windows with the region en-CH has these results. A format of the user does not depend on the region.
             Assert.AreEqual("D4", ws.Evaluate("CELL(\"format\",A2)"));

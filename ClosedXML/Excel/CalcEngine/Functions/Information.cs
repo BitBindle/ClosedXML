@@ -70,7 +70,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 case "col":
                     return point.Column;
                 case "color":
-                    return GetFormatCode().HasNegativeColor ? 1 : 0;
+                    return ParseFormat(GetFormat().NumberFormat.Format).HasNegativeColor ? 1 : 0;
                 case "contents":
                     return GetValue().ToAnyValue();
                 case "coord":
@@ -78,10 +78,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 case "filename":
                     return GetFileName(sheet ?? ctx.Worksheet);
                 case "format":
-                    var numberFormat = GetFormat().NumberFormat;
-                    return HasLocalDateCode(numberFormat, ctx.Culture) ? "D1" : GetFormatCode().Code;
+                    return ParseFormat(GetLocalFormat(GetFormat().NumberFormat, ctx.Culture)).GetCode();
                 case "parentheses":
-                    return GetFormatCode().HasParentheses ? 1 : 0;
+                    return ParseFormat(GetFormat().NumberFormat.Format).HasParentheses ? 1 : 0;
                 case "prefix":
                     return GetValue().IsText ? GetPrefix(GetFormat().Alignment.Horizontal) : string.Empty;
                 case "protect":
@@ -103,25 +102,31 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             XLCellFormatValue GetFormat() => (sheet ?? ctx.Worksheet).GetStyleValue(point);
 
-            CellFormatCode GetFormatCode() => CellFormatCode.Parse(GetFormat().NumberFormat.Format, ctx.Culture.NumberFormat.CurrencySymbol);
+            CellFormatCode ParseFormat(string format) => CellFormatCode.Parse(format, ctx.Culture.NumberFormat.CurrencySymbol);
         }
 
         /// <summary>
-        /// Does the short date of Windows, which is the number format 14, have the code of a date that starts with the day? The other
-        /// code is the one of the format in the file.
+        /// Get the number format with the short date of the culture. Excel uses the short date of Windows for the number formats 14 and 22.
+        /// The number format 22 has the time after the date.
         /// </summary>
         /// <remarks>
-        /// The recorded results of Excel have this code for <c>de-CH</c>, <c>de-DE</c>, <c>en-CH</c>, <c>fr-FR</c> and <c>tr-TR</c>.
-        /// The regions <c>en-GB</c>, <c>en-IN</c>, <c>en-US</c>, <c>en-ZA</c> and <c>ja-JP</c> have the other one.
+        /// The recorded result of Excel for the number format 14 is <c>G</c> for <c>en-ZA</c>. It is <c>D1</c> for <c>en-CH</c>, <c>de-CH</c>,
+        /// <c>de-DE</c>, <c>fr-FR</c> and <c>tr-TR</c>. A format <c>m/d/yyyy</c> of the user stays <c>D4</c>.
         /// </remarks>
-        private static bool HasLocalDateCode(XLNumberFormat format, CultureInfo culture)
+        private static string GetLocalFormat(XLNumberFormat format, CultureInfo culture)
         {
-            if (XLPredefinedFormat.NumberFormatIds.GetValueOrDefault(format) != (int)XLPredefinedFormat.DateTime.DayMonthYear4WithSlashes)
-                return false;
+            var time = XLPredefinedFormat.NumberFormatIds.GetValueOrDefault(format) switch
+            {
+                (int)XLPredefinedFormat.DateTime.DayMonthYear4WithSlashes => string.Empty,
+                (int)XLPredefinedFormat.DateTime.MonthDayYear4WithDashesHour24Minutes => " h:mm",
+                _ => null,
+            };
+            if (time is null)
+                return format.Format;
 
+            // A pattern of .NET can have a text in apostrophes, e.g. in Bulgarian.
             CalculationRecorder.Current?.Locale();
-            return culture.Name == "en-CH" ||
-                   (culture.TwoLetterISOLanguageName != "en" && culture.DateTimeFormat.ShortDatePattern.StartsWith('d'));
+            return culture.DateTimeFormat.ShortDatePattern.Replace('\'', '"') + time;
         }
 
         /// <summary>

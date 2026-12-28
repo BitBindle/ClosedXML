@@ -56,13 +56,11 @@ public class WindowsResultTests
         Assert.AreEqual(2, ws.Cell("H2").Value);
         Assert.AreEqual("0|0|", ws.Cell("H3").Value);
 
-        // These results are not recorded.
+        // The result of IFS(TRUE,) is not recorded.
         ws.Range("J1:J2").FormulaArrayA1 = "IFS({TRUE;TRUE},Z1:Z2)&\"|\"";
         Assert.AreEqual("0|", ws.Cell("J1").Value);
         Assert.AreEqual("0|", ws.Cell("J2").Value);
         Assert.AreEqual("0|", ws.Evaluate("IFS(TRUE,)&\"|\""));
-
-        // The next two results are recorded.
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(Z1,1)"));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(IFERROR(Z1,1),1)"));
     }
@@ -91,8 +89,8 @@ public class WindowsResultTests
         ws.Cell("J9").FormulaA1 = "SUM(HLOOKUP({1;10},A1:C3,{2;9}))";
         ws.Cell("J10").FormulaA1 = "LAMBDA(x,SUM(VLOOKUP(x,A1:C3,{1,2})))(2)";
         ws.Cell("J11").FormulaA1 = "COLUMNS(VLOOKUP(2,A1:C3,{1,2}))";
-        ws.Cell("J12").FormulaA1 = "SUM(VLOOKUP({1;2},A1:C3,{2}))"; // Not recorded
-        ws.Cell("J13").FormulaA1 = "BYROW(A1:B3,TRANSPOSE)"; // Not recorded
+        ws.Cell("J12").FormulaA1 = "SUM(VLOOKUP({1;2},A1:C3,{2}))"; // Recorded with different cells
+        ws.Cell("J13").FormulaA1 = "BYROW(A1:B3,TRANSPOSE)"; // The recorded result is #VALUE!. Excel also saves #CALC! as #VALUE!.
         Assert.AreEqual(2, ws.Cell("J5").Value);
         Assert.AreEqual(22, ws.Cell("J6").Value);
         Assert.AreEqual(22, ws.Cell("J7").Value);
@@ -151,8 +149,8 @@ public class WindowsResultTests
 
     [TestCase("COUNT((Jan:Mar!A1:B2))", 0)]
     [TestCase("AREAS((Jan:Mar!A1))", XLError.NameNotRecognized)]
-    [TestCase("SUM(Jan:Mar!A1)", 6)] // Not recorded in the same workbook
-    [TestCase("SUM((Jan:Mar!A1))", XLError.NameNotRecognized)] // Not recorded
+    [TestCase("SUM(Jan:Mar!A1)", 6)] // Recorded in a different workbook
+    [TestCase("SUM((Jan:Mar!A1))", XLError.NameNotRecognized)]
     [TestCase("SUM((Jan:Jan!A1))", 1)] // Not recorded: Excel changes the reference to Jan!A1
     [Issue("366")]
     public void Range_of_sheets_in_parentheses_is_not_a_reference(string formula, object expected)

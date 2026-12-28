@@ -19,7 +19,7 @@ namespace ClosedXML.Excel.CalcEngine;
 /// </list>
 /// <para>
 /// A letter with two accents has the sum of their weights. The sums give the recorded order of the letters of Vietnamese, e.g.
-/// <c>ổ ớ ờ ỡ ộ ở ợ</c>. The order of <c>ø</c> with the hook above is not recorded. All other accents have the same weight, so the
+/// <c>ổ ớ ờ ỡ ộ ở ợ</c>. The order of <c>ø</c> with the hook above and the order of <c>ł</c> are not recorded. All other accents have the same weight, so the
 /// language decides. This weight is after all recorded accents.
 /// </para>
 /// </remarks>

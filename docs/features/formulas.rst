@@ -561,8 +561,8 @@ The functions that search a value have these rules:
 ``ASC``, ``DBCS`` and ``JIS`` change the text only if ``CultureInfo.CurrentUICulture`` is Chinese, Japanese or Korean. In Excel, the
 display language decides. With another language, the result is the text of the argument.
 
-``CELL("format",A1)`` gives the code of a number format. The number format 14 is the short date of the region. It has the code
-``D1`` in ``en-CH`` and in a culture with the day first and a language other than English. In the other cultures, it has ``D4``.
+``CELL("format",A1)`` gives the code of a number format. The number formats 14 and 22 have the short date of the culture. The code is
+``D1`` if the day is first, e.g. in ``en-CH``, and ``D4`` in ``en-US``. If the year is first, e.g. in ``en-ZA``, the code is ``G``.
 A number format has a currency code, e.g. ``C2``, only if it has the currency symbol of the culture as a text. In ``en-US``,
 ``"$"0.00`` has the code ``C2``, but ``"CHF"0.00`` and ``[$€-407]0.00`` have the code ``F2``.
 
