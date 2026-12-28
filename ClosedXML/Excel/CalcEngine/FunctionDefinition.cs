@@ -340,6 +340,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             // Step 3: For each item in total array, calculate function
             var items = args.ToArray();
+
+            // The recorded results of Excel for IF, IFS and SWITCH have no blank item. XLOOKUP has no recorded result.
+            var hasBlankItems = ResultParameters is null || HasSingleResults;
             if (_flags.HasFlag(FunctionFlags.ReturnsReferences))
             {
                 var references = ctx.AllocateArray<AnyValue>(totalRows, totalColumns);
@@ -369,6 +372,8 @@ namespace ClosedXML.Excel.CalcEngine
                     result[row, column] = itemResult.TryPickSingleOrMultiValue(out var scalarResult, out var arrayResult, ctx)
                         ? scalarResult
                         : ReferencesArray.GetValueOrFirstCell(arrayResult, 0, 0, ctx);
+                    if (!hasBlankItems && result[row, column].IsBlank)
+                        result[row, column] = 0;
                 }
             }, ctx);
 

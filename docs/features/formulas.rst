@@ -404,8 +404,7 @@ With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference f
 * ``INDEX`` and ``XLOOKUP`` return the reference that they find. ``VLOOKUP``, ``HLOOKUP`` and ``LOOKUP`` return the values of its
   cells.
 * ``SORT`` puts the references in the order of their first rows. ``UNIQUE`` keeps one of the references with the same first row.
-  It keeps each reference to a different sheet. Excel also keeps each reference of ``INDIRECT`` whose text has the name of
-  the sheet. ClosedXML does not do this for the sheet of the formula.
+  It keeps each reference with the name of a sheet, e.g. ``ROWS(UNIQUE(INDIRECT({"A1";"Sheet1!A1"})))`` is 2 in ``Sheet1``.
 
 ``N`` gives the values of the cells, e.g. ``SUM(N(OFFSET(A1,{0;2;4},0)))``.
 

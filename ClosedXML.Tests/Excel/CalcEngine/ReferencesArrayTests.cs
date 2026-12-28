@@ -191,6 +191,8 @@ public class ReferencesArrayTests
     [TestCase("UNIQUE(OFFSET(A1,0,{0,0,2}),TRUE,TRUE)", "#CALC!")]
     [TestCase("UNIQUE(OFFSET(A1,{0;0},{0,1}),TRUE)", "#VALUE!;#VALUE!")]
     [TestCase("ROWS(UNIQUE(OFFSET(Other!A1,{0;0},0)))", "2")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"Data!A1\"})))", "2")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"Data!A1\";\"Data!A1\"})))", "2")] // Not recorded
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2))", "#CALC!")]
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1},0),5)", "#CALC!")]
     [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2),\"x\")", "#VALUE!")]
@@ -277,7 +279,7 @@ public class ReferencesArrayTests
     [TestCase("VLOOKUP({1;2},HSTACK({1;2},OFFSET(K1,{0;1},0)),2,FALSE)", "1;10")]
     [TestCase("SUM(LAMBDA(x,VSTACK(OFFSET(K1,{0;1},0),x))(5))", "16")]
     [TestCase("SUM(MAP(VSTACK(OFFSET(K1,{0;1},0),5),LAMBDA(x,SUM(x))))", "16")]
-    [TestCase("SUM(+VSTACK(OFFSET(K1,{0;1},0),5))", "#VALUE!")]
+    [TestCase("SUM(+VSTACK(OFFSET(K1,{0;1},0),5))", "16")]
     [TestCase("@VSTACK(OFFSET(K1,{1;0},0),5)", "10")]
     [TestCase("GROUPBY({1;1},OFFSET(K1,{0;1},0),SUM,0,0)", "1,11")]
     [TestCase("SUM(LAMBDA(f,x,f(f,x,VSTACK(OFFSET(K1,{0;1},0),5)))(LAMBDA(f,n,a,IF(n=0,a,f(f,n-1,TRANSPOSE(a)))),150))", "16")]
