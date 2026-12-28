@@ -245,8 +245,8 @@ new rows get the values and the formulas of the last data row.
 .. code-block:: csharp
 
    // The table has the columns Name, Country and Length. All cells of Length have a formula.
-   table.AppendData(new[] { "Anna" });                              // Country is blank, Length has the formula.
    table.AppendData(new[] { "Ben" }, propagateExtraColumns: true);  // Country has the value of the row above.
+   table.AppendData(new[] { "Anna" });                              // Country is blank, Length has the formula.
 
 Sort data
 =========

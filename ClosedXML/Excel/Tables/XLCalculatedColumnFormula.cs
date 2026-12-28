@@ -99,16 +99,19 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Do the cells above a row have array formulas and not dynamic array formulas? A file has the same mark for the two types,
-        /// so the first formula of the column has the answer. A column without a formula gets array formulas, because each of them
-        /// always fits in its cell. A table blocks the spill of a dynamic array formula.
+        /// so the first one of these formulas in the column has the answer. A column without them gets array formulas, because each
+        /// of them always fits in its cell. A table blocks the spill of a dynamic array formula.
         /// </summary>
         private bool HasLegacyArrays(XLWorksheet sheet, int endRow)
         {
             for (var row = _field.FirstDataPoint.Row; row < endRow; ++row)
             {
                 var cell = sheet.Cell(row, _origin.Column);
-                if (cell.HasFormula)
-                    return !cell.HasDynamicFormula;
+                if (cell.HasDynamicFormula)
+                    return false;
+
+                if (cell.HasArrayFormula)
+                    return true;
             }
 
             return true;
