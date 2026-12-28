@@ -179,7 +179,7 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * An exact match of ``XLOOKUP`` and ``XMATCH``, ``UNIQUE``, the operator ``=`` and a criterion
   of ``COUNTIF`` without a wildcard have the same equality. For example, ``ß`` is equal to ``ss``.
   In a Turkish or an Azerbaijani culture, a criterion also finds ``I`` with ``i``, but the operator
-  ``=`` does not.
+  ``=`` does not. There, ``SEARCH`` does not find ``I`` with ``i``.
   An exact match of ``MATCH``, ``VLOOKUP`` and ``HLOOKUP`` compares the characters without case.
 
 Spill range
@@ -458,6 +458,12 @@ The functions read their arguments as Excel does:
   the next day.
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
+* A criterion reads the euro only if the culture writes it on this side. So ``COUNTIF(A1:A9,"€5")`` does not count the number
+  5 in the cultures ``en-US`` and ``de-DE``. Excel has this result for ``"€5"``. Its results for other criteria are not
+  recorded.
+* In some cultures, the separator of a date is a point. There, and in Korean, a time can't have a point after its minutes or
+  seconds. For example, ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. Beside a date, the point and the digits
+  after the seconds have no effect.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
@@ -685,6 +691,9 @@ The text of a formula
 
 ``FORMULATEXT`` gives the formula of a cell as Excel shows it. The text has no prefix of a file, e.g. ``=SORT(A1:A9)``
 for ``_xlfn._xlws.SORT(A1:A9)``. An array formula is in braces, e.g. ``{=A1:A3*2}``.
+
+The text has the separators of the current culture, e.g. ``=SUM(1,5;{1,5\2;3\4})`` in the culture ``de-DE``. The names of the
+functions are in English. ``ARRAYTOTEXT`` and ``VALUETOTEXT`` use the same separators.
 
 * A change of the formula, a new name of a sheet and an insert of cells mark ``FORMULATEXT`` as dirty, although the
   value of the cell can be the same. A protection of the sheet does not.

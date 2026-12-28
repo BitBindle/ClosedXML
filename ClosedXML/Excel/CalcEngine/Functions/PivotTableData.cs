@@ -228,7 +228,7 @@ internal static class PivotTableData
         {
             XLDataType.Blank => comparer.Equals(BlankItem, text),
             XLDataType.Text => comparer.Equals(value.GetText(), text),
-            XLDataType.Number or XLDataType.Boolean => comparer.Equals(value.ToString(ctx.Culture), text),
+            XLDataType.Number or XLDataType.Boolean => ScalarValue.From(value, ctx.Use1904DateSystem).ToText(ctx.Culture).TryPickT0(out var itemText, out _) && comparer.Equals(itemText, text),
             XLDataType.DateTime => comparer.Equals(GetDateText(ctx, value, dateFormat), text),
             _ => false
         };
@@ -239,6 +239,7 @@ internal static class PivotTableData
     /// </summary>
     private static string GetDateText(CalcContext ctx, XLCellValue value, XLNumberFormat? format)
     {
+        CalculationRecorder.Current?.Locale();
         return format is { } numberFormat && !numberFormat.IsGeneralFormat()
             ? value.GetUnifiedNumber(ctx.Use1904DateSystem).ToExcelFormat(numberFormat.Format, ctx.Culture, ctx.Use1904DateSystem)
             : value.GetDateTime().ToString("d", ctx.Culture);

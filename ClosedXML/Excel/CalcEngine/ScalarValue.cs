@@ -208,7 +208,7 @@ namespace ClosedXML.Excel.CalcEngine
             // Excel does not write a number below this one, but it writes the sign.
             const double minNormal = 2.2250738585072014e-308;
             if (Math.Abs(number) < minNormal)
-                return number < 0 ? culture.NumberFormat.NegativeSign + "0" : "0";
+                return number < 0 ? "-0" : "0";
 
             return Functions.SignificantDigits.Read(number).ToText(culture.NumberFormat);
         }
@@ -604,8 +604,8 @@ namespace ClosedXML.Excel.CalcEngine
 
                 var first = text[..i];
                 var second = text[secondStart..];
-                if ((canEndWithTime && TryParseTime(second, culture, out var time) && TryParseDate(first, culture, timeProvider, use1904DateSystem, hasTime: false, out var date)) ||
-                    (canStartWithTime && TryParseTime(first, culture, out time) && TryParseDate(second, culture, timeProvider, use1904DateSystem, hasTime: false, out date)))
+                if ((canEndWithTime && TryParseTimeBesideDate(second, culture, out var time) && TryParseDate(first, culture, timeProvider, use1904DateSystem, hasTime: false, out var date)) ||
+                    (canStartWithTime && TryParseTimeBesideDate(first, culture, out time) && TryParseDate(second, culture, timeProvider, use1904DateSystem, hasTime: false, out date)))
                 {
                     // The last date of Excel is 9999-12-31.
                     const double endOfDates = 2958466;
@@ -628,6 +628,21 @@ namespace ClosedXML.Excel.CalcEngine
 
                 return false;
             }
+        }
+
+        /// <summary>
+        /// If a date of the culture can have points, Excel does not read a point as the decimal separator of a time. For a time
+        /// with seconds beside a date, it ignores the point and the digits after it.
+        /// </summary>
+        private static bool TryParseTimeBesideDate(string text, CultureInfo culture, out double serialTime)
+        {
+            var point = text.LastIndexOf('.');
+            var hasIgnoredFraction = point >= 0 &&
+                                     text.AsSpan(0, point).Count(':') == 2 &&
+                                     point + 1 < text.Length &&
+                                     !text.AsSpan(point + 1).ContainsAnyExceptInRange('0', '9') &&
+                                     DateTimeParser.HasPointInDate(culture);
+            return TryParseTime(hasIgnoredFraction ? text[..point] : text, culture, out serialTime);
         }
 
         private static bool TryParseTime(string text, CultureInfo culture, out double serialTime)
