@@ -573,8 +573,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         private static bool AsciiToSerialDateTime(string text, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem, out double serialDateTime)
         {
-            // Excel does not ignore a tab or an end of a line, but .NET does.
-            if (text.AsSpan().ContainsAnyInRange('\t', '\r') || DateTimeParser.HasUnknownDayPeriod(text, culture))
+            if (DateTimeParser.HasUnknownDayPeriod(text, culture))
             {
                 serialDateTime = default;
                 return false;

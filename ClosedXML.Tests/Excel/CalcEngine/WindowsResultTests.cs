@@ -34,6 +34,10 @@ public class WindowsResultTests
     [TestCase("(CHAR(9)&\"5\")*1")]
     [TestCase("(\"1:30\"&CHAR(13))*1")] // Not recorded
     [TestCase("(\"1/2/2020\"&CHAR(9)&\"1:30:00\")*1")] // Not recorded
+    [TestCase("VALUE(\"1/2/2020\"&CHAR(10))")] // Not recorded
+    [TestCase("VALUE(\"January 2020\"&CHAR(10))")] // Not recorded
+    [TestCase("DATEVALUE(CHAR(9)&\"1/2/2020\")")] // Not recorded
+    [TestCase("TIMEVALUE(\"1:30\"&CHAR(10))")] // Not recorded
     public void Text_with_a_tab_or_an_end_of_a_line_is_not_a_number_or_a_date(string formula)
     {
         Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr(formula));

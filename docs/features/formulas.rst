@@ -495,6 +495,7 @@ The functions read their arguments as Excel does:
   ``#VALUE!``. A day and the name of a month is the exception, e.g. ``MONTH(" 5 Mar")`` is ``3``. The functions
   ``VALUE``, ``DATEVALUE`` and ``TIMEVALUE`` ignore the space. Excel accepts ``" 3 jan 12:00"*1``, but it gives a wrong date.
   ClosedXML gives ``#VALUE!``.
+* A text with a tab or an end of a line is not a number, a date or a time. So ``VALUE("5"&CHAR(10))`` is ``#VALUE!``.
 * A time with ``AM`` or ``PM`` needs a space before these letters. It can have only an hour, e.g. ``"6 PM"*1``.
 * A date and a time can be in both orders, e.g. ``"6 PM 2026/7/7"*1``. A time of 24 hours or more after a date gives
   the next day.
