@@ -1629,6 +1629,35 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
+        /// Get the hidden rows that a delete of cells shows. The delete removes a condition of their filter, and they match the
+        /// other conditions. A filter that loses its last condition is not part of the result.
+        /// </summary>
+        /// <param name="deletedArea">The deleted area. The delete shifts cells to the left.</param>
+        internal IReadOnlyList<XLRow> GetFilteredRowsShownByDelete(Area deletedArea)
+        {
+            var shownRows = new List<XLRow>();
+            AddShownRows(AutoFilter);
+            foreach (var table in Tables.Cast<XLTable>())
+            {
+                if (table.ExistingAutoFilter is { } filter)
+                    AddShownRows(filter);
+            }
+
+            return shownRows;
+
+            void AddShownRows(XLAutoFilter filter)
+            {
+                var rows = filter.GetRowsShownByDelete(deletedArea);
+                if (rows.Count == 0)
+                    return;
+
+                // The filter of a table in the same rows can also hide a row.
+                var otherFilteredRows = GetFilteredRows(except: filter);
+                shownRows.AddRange(rows.Where(row => !IsInRows(otherFilteredRows, row.RowNumber())));
+            }
+        }
+
+        /// <summary>
         /// Move the references of the sort states. The ranges of the filters have not been shifted yet.
         /// </summary>
         private void ShiftSortStates(XLCellShift shift)
@@ -1916,12 +1945,18 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Get the data rows of each filter with a condition. Only these rows can be hidden by a filter.
         /// </summary>
-        private List<Area> GetFilteredRows()
+        /// <param name="except">A filter that is not part of the result.</param>
+        private List<Area> GetFilteredRows(XLAutoFilter? except = null)
         {
             var filteredRows = new List<Area>();
-            AddFilteredRows(filteredRows, AutoFilter);
+            if (AutoFilter != except)
+                AddFilteredRows(filteredRows, AutoFilter);
+
             foreach (var table in Tables.Cast<XLTable>())
-                AddFilteredRows(filteredRows, table);
+            {
+                if (except is null || table.ExistingAutoFilter != except)
+                    AddFilteredRows(filteredRows, table);
+            }
 
             return filteredRows;
         }

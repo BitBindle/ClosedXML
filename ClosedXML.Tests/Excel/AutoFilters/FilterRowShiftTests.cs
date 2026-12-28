@@ -413,7 +413,8 @@ public class FilterRowShiftTests
     }
 
     /// <summary>
-    /// Excel 16 shows the rows when a delete removes the only column with a condition.
+    /// Excel 16 shows the rows when a delete removes the only column with a condition. It also shows the rows that match the
+    /// condition of a different column.
     /// </summary>
     [Test]
     [Issue("221")]
@@ -437,9 +438,8 @@ public class FilterRowShiftTests
         else
             ws.Range("B1:B20").Delete(XLShiftDeletedCells.ShiftCellsLeft);
 
-        // The other condition can still show the rows, so they stay hidden.
-        CollectionAssert.AreEqual(isOtherCondition ? new[] { 3, 5, 7 } : new[] { 7 }, GetHiddenRows(ws));
-        Assert.AreEqual(isOtherCondition ? 3 : 5, ws.Cell("D1").Value);
+        CollectionAssert.AreEqual(new[] { 7 }, GetHiddenRows(ws));
+        Assert.AreEqual(5, ws.Cell("D1").Value);
     }
 
     [Test]
