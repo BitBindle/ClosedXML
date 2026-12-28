@@ -40,7 +40,7 @@ internal static class DataTableCalculation
         return tree.FindDependents(GetInputAreas(sheetName, table), CalculationSettings.RandomNumbers);
     }
 
-    private static List<SheetArea> GetInputAreas(string sheetName, XLCellFormula table)
+    internal static List<SheetArea> GetInputAreas(string sheetName, XLCellFormula table)
     {
         var inputs = new List<SheetArea>(2);
         if (!table.Input1Deleted)

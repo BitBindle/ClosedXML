@@ -194,12 +194,14 @@ namespace ClosedXML.Excel.CalcEngine
                 IntersectArguments(ctx, args);
 
             // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But INDEX uses only
-            // the first item.
-            // VLOOKUP does the same if it has more than one column number.
-            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem) && !HasManyWholeArrayItems(ctx, args));
+            // the first item. VLOOKUP and HLOOKUP also do this, if the column number or the row number is an array.
+            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem) && !HasWholeArray(ctx, args));
         }
 
-        private bool HasManyWholeArrayItems(CalcContext ctx, Span<AnyValue> args)
+        /// <summary>
+        /// Is the argument of the <see cref="WholeArrayParameter"/> an array or a range? An array of one item is also an array.
+        /// </summary>
+        private bool HasWholeArray(CalcContext ctx, Span<AnyValue> args)
         {
             return WholeArrayParameter < args.Length && !args[WholeArrayParameter.Value].TryPickSingleOrMultiValue(out _, out _, ctx);
         }
@@ -230,8 +232,8 @@ namespace ClosedXML.Excel.CalcEngine
                 if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
                     continue;
 
-                // The value of an item is #VALUE!, so there is no other array for it. The body of a LAMBDA is an array formula, so a
-                // normal formula can also get a view of the references. It reads all items of the view.
+                // The value of an item is #VALUE!, so there is no other array for it. A normal formula can also get a view of the references,
+                // e.g. from a function that a LAMBDA calls. It reads all items of the view.
                 if (!ctx.IsArrayFormula && array is ReferencesArray)
                     arg = array.GetItem(0, 0);
                 else if (IsResultParameter(i) && !HasMultiValueScalarArgument(args))

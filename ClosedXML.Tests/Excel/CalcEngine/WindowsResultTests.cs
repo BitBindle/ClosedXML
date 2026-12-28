@@ -89,6 +89,8 @@ public class WindowsResultTests
         ws.Cell("J9").FormulaA1 = "SUM(HLOOKUP({1;10},A1:C3,{2;9}))";
         ws.Cell("J10").FormulaA1 = "LAMBDA(x,SUM(VLOOKUP(x,A1:C3,{1,2})))(2)";
         ws.Cell("J11").FormulaA1 = "COLUMNS(VLOOKUP(2,A1:C3,{1,2}))";
+        ws.Cell("J12").FormulaA1 = "SUM(VLOOKUP({1;2},A1:C3,{2}))"; // Not recorded
+        ws.Cell("J13").FormulaA1 = "BYROW(A1:B3,TRANSPOSE)"; // Not recorded
         Assert.AreEqual(2, ws.Cell("J5").Value);
         Assert.AreEqual(22, ws.Cell("J6").Value);
         Assert.AreEqual(22, ws.Cell("J7").Value);
@@ -96,6 +98,8 @@ public class WindowsResultTests
         Assert.AreEqual(2, ws.Cell("J9").Value);
         Assert.AreEqual(2, ws.Cell("J10").Value);
         Assert.AreEqual(2, ws.Cell("J11").Value);
+        Assert.AreEqual(10, ws.Cell("J12").Value);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("J13").Value);
     }
 
     [Test]

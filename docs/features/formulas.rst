@@ -347,17 +347,19 @@ result of a function or an operator. The other functions then read all these res
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
-Only ``INDEX`` still uses the first item of an array.
+``INDEX`` still uses the first item of an array. ``VLOOKUP`` and ``HLOOKUP`` do this if the column number or the row number is
+an array.
 
 ``INDEX`` of a range with more than one row and more than one column needs two indexes. So ``INDEX(A1:C3,2)`` is ``#REF!``,
 and ``INDEX(A1:C3,2,0)`` is the second row. An array needs only one index, e.g. ``INDEX({1,2;3,4},2)``.
 
 The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an additional rule:
 
-* If the lookup value is an array, each item of the result uses only the first number. So
+* If the lookup value is an array, each item of the result uses only the first number. So the array formula
   ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
-* A normal formula uses only the first number. So ``SUM(VLOOKUP(2,A1:B9,{1,2},FALSE))`` is the value of the first column. An
-  array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all numbers.
+* A normal formula uses only the first number and the first lookup value. So ``SUM(VLOOKUP({2;3},A1:B9,{1,2},FALSE))`` is the
+  value of the first column for the lookup value 2.
+* An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all numbers.
 * If one of these numbers is not valid, the complete result is the error of the first such number. For example, the array
   formula ``VLOOKUP(2,A1:B9,{1,3},FALSE)`` is ``#REF!``.
 

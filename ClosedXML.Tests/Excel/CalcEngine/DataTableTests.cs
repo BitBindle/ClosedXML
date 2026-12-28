@@ -498,7 +498,7 @@ public class DataTableTests
     [TestCase("E6", "SUM(E5:E7)", "#REF!;#REF!;#REF!")]
     [TestCase("E6", "H1*10", "#REF!;#REF!;#REF!")]
     [TestCase("G6", "G6*10", "#REF!;#REF!;#REF!")]
-    [TestCase("G5", "G5+10", "#REF!;#REF!;#REF!")]
+    [TestCase("G5", "SUM(G5:G7)", "#REF!;#REF!;#REF!")]
     [TestCase("I5", "I5*10", "10;20;30")]
     // These results are not recorded. The array formulas in K5 and L5 have one cell.
     [TestCase("E8", "SUM(E5:E8)", "7;8;9")]
@@ -564,6 +564,52 @@ public class DataTableTests
 
         ws.Cell("H1").Value = 2;
         wb.RecalculateAllFormulas();
+        Assert.AreEqual("#REF!;#REF!", GetText(ws, "B6:B7"));
+    }
+
+    // Excel 16 for Windows has the error for this layout. The calculation after a load is not recorded.
+    [Test]
+    [Issue("483")]
+    public void Loaded_table_is_calculated_after_an_array_gets_or_loses_the_input_cell([Values] bool isError)
+    {
+        using var stream = new MemoryStream();
+        using (var original = new XLWorkbook())
+        {
+            var sheet = (XLWorksheet)original.AddWorksheet();
+            sheet.Cell("J1").Value = isError ? 3 : 1;
+            sheet.Cell("H1").Value = 4;
+            sheet.Cell("E5").SetDynamicFormulaA1("SEQUENCE(J1)");
+            sheet.Cell("B5").FormulaA1 = "H1*10";
+            SetTable(sheet, XLCellFormula.DataTable1D(Area.Parse("B6:B8"), Point.Parse("E6"), false, false));
+            original.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        using var wb = new XLWorkbook(stream);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        Assert.IsFalse(ws.Cell("B6").NeedsRecalculation);
+        Assert.AreEqual(isError ? "#REF!;#REF!;#REF!" : "40;40;40", GetText(ws, "B6:B8"));
+
+        ws.Cell("J1").Value = isError ? 1 : 3;
+        Assert.AreEqual(isError ? "40;40;40" : "#REF!;#REF!;#REF!", GetText(ws, "B6:B8"));
+    }
+
+    [Test]
+    [Issue("483")]
+    public void New_array_at_the_input_cell_calculates_a_loaded_table_again()
+    {
+        using var stream = new MemoryStream();
+        using (var original = new XLWorkbook())
+        {
+            var sheet = (XLWorksheet)original.AddWorksheet();
+            sheet.Cell("H1").Value = 4;
+            sheet.Cell("B5").FormulaA1 = "H1*10";
+            SetTable(sheet, XLCellFormula.DataTable1D(Area.Parse("B6:B7"), Point.Parse("E6"), false, false));
+            original.SaveAs(stream, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        }
+
+        using var wb = new XLWorkbook(stream);
+        var ws = (XLWorksheet)wb.Worksheet(1);
+        ws.Range("E6:F6").FormulaArrayA1 = "H1+{1,2}";
         Assert.AreEqual("#REF!;#REF!", GetText(ws, "B6:B7"));
     }
 
