@@ -668,6 +668,44 @@ public class ExternalLinkCopyTests
         Assert.AreEqual("[3]!Item+[2]!Item", loaded.Worksheet(1).Cell("B1").FormulaA1);
     }
 
+    [TestCase("[1]!'EURUSD,BID'", "[2]!'EURUSD,BID'")]
+    [TestCase("[1]!'It''s a/b'+$A$1", "[2]!'It''s a/b'+$A$1")]
+    [TestCase("[1]!''''&\"'\"", "[2]!''''&\"'\"")]
+    [Issue("423")]
+    public void Copy_changes_the_number_before_an_item_in_quotes(string formula, string expected)
+    {
+        using var source = Load(Dde);
+        var ws = source.Worksheet(1);
+        ws.Cell("C1").FormulaA1 = formula;
+        ws.Range("C2:C3").FormulaArrayA1 = formula;
+        ws.Range("C1:C3").AddConditionalFormat().WhenIsTrue("=" + formula).Fill.SetBackgroundColor(XLColor.Red);
+        ws.Range("C1:C3").CreateDataValidation().Custom(formula);
+        using var target = Load(BookB);
+
+        ws.CopyTo(target, "Copy");
+        target.Worksheet(1).Cell("C1").CopyFrom(ws.Cell("C1"));
+
+        var copy = target.Worksheet("Copy");
+        Assert.AreEqual(expected, target.Worksheet(1).Cell("C1").FormulaA1);
+        Assert.AreEqual(expected, copy.Cell("C1").FormulaA1);
+        Assert.AreEqual(expected, copy.Cell("C2").FormulaA1);
+        Assert.AreEqual(expected, copy.ConditionalFormats.Single().Values[1].Value);
+        Assert.AreEqual(expected, copy.DataValidations.Single().MinValue);
+    }
+
+    [Test]
+    [Issue("423")]
+    public void Insert_of_a_row_changes_a_formula_with_an_item_in_quotes()
+    {
+        using var wb = Load(Dde);
+        var ws = wb.Worksheet(1);
+        ws.Cell("C1").FormulaA1 = "[1]!'EURUSD,BID'*A5";
+
+        ws.Row(3).InsertRowsAbove(1);
+
+        Assert.AreEqual("[1]!'EURUSD,BID'*A6", ws.Cell("C1").FormulaA1);
+    }
+
     [Test]
     [Issue("423")]
     public void Copy_does_not_use_a_different_link_to_the_same_program()
