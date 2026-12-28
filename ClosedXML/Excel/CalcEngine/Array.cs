@@ -60,6 +60,18 @@ internal abstract class Array : IEnumerable<ScalarValue>
     public abstract ScalarValue this[int y, int x] { get; }
 
     /// <summary>
+    /// Can an item be a reference? The value of such an item is <c>#VALUE!</c>. See <see cref="ReferencesArray"/>.
+    /// </summary>
+    public virtual bool HasReferences => false;
+
+    /// <summary>
+    /// Get the item at specified coordinate. Unlike the value, it can be a reference.
+    /// </summary>
+    /// <param name="y">Uses 0-based notation.</param>
+    /// <param name="x">Uses 0-based notation.</param>
+    public virtual AnyValue GetItem(int y, int x) => this[y, x].ToAnyValue();
+
+    /// <summary>
     /// An iterator over all elements of an array, from top to bottom, from left to right.
     /// </summary>
     public virtual IEnumerator<ScalarValue> GetEnumerator() => FlattenArray().GetEnumerator();
@@ -122,6 +134,19 @@ internal abstract class Array : IEnumerable<ScalarValue>
     /// </summary>
     public Array Copy(CalcContext ctx)
     {
+        if (HasReferences)
+        {
+            var items = ctx.AllocateArray<AnyValue>(Height, Width);
+            for (var y = 0; y < Height; ++y)
+            {
+                ctx.ThrowIfCancelled();
+                for (var x = 0; x < Width; ++x)
+                    items[y, x] = GetItem(y, x);
+            }
+
+            return new ReferencesArray(items);
+        }
+
         var data = ctx.AllocateArray<ScalarValue>(Height, Width);
         for (var y = 0; y < Height; ++y)
         {
@@ -485,6 +510,10 @@ internal class ResizedArray : Array
         }
     }
 
+    public override bool HasReferences => _original.HasReferences;
+
+    public override AnyValue GetItem(int y, int x) => y < _original.Height && x < _original.Width ? _original.GetItem(y, x) : _padding.ToAnyValue();
+
     public override int DistinctHeight => _original.GetDistinctHeight(Height);
 }
 
@@ -562,6 +591,10 @@ internal class SelectedRowsArray : Array
     public override int ViewDepth { get; }
 
     public override ScalarValue this[int y, int x] => _original[_rows[y], x];
+
+    public override bool HasReferences => _original.HasReferences;
+
+    public override AnyValue GetItem(int y, int x) => _original.GetItem(_rows[y], x);
 }
 
 /// <summary>
@@ -586,6 +619,7 @@ internal class StackedArray : Array
             Height += parts[i].Height;
             _ends[i] = Height;
             ViewDepth = Math.Max(ViewDepth, parts[i].ViewDepth + 1);
+            HasReferences |= parts[i].HasReferences;
         }
     }
 
@@ -599,14 +633,26 @@ internal class StackedArray : Array
     {
         get
         {
-            // The search gives the complement of the index of the next larger end, if the row is not an end.
-            var index = System.Array.BinarySearch(_ends, y);
-            index = index < 0 ? ~index : index + 1;
-            var part = _parts[index];
-            return x < part.Width
-                ? part[y - _ends[index] + part.Height, x]
-                : XLError.NoValueAvailable;
+            var (part, row) = GetPart(y);
+            return x < part.Width ? part[row, x] : XLError.NoValueAvailable;
         }
+    }
+
+    public override bool HasReferences { get; }
+
+    public override AnyValue GetItem(int y, int x)
+    {
+        var (part, row) = GetPart(y);
+        return x < part.Width ? part.GetItem(row, x) : XLError.NoValueAvailable;
+    }
+
+    private (Array Part, int Row) GetPart(int y)
+    {
+        // The search gives the complement of the index of the next larger end, if the row is not an end.
+        var index = System.Array.BinarySearch(_ends, y);
+        index = index < 0 ? ~index : index + 1;
+        var part = _parts[index];
+        return (part, y - _ends[index] + part.Height);
     }
 }
 
@@ -641,6 +687,14 @@ internal class WrappedArray : Array
             var (row, column) = Math.DivRem((long)y * Width + x, _original.Width);
             return row < _original.Height ? _original[(int)row, (int)column] : _padding;
         }
+    }
+
+    public override bool HasReferences => _original.HasReferences;
+
+    public override AnyValue GetItem(int y, int x)
+    {
+        var (row, column) = Math.DivRem((long)y * Width + x, _original.Width);
+        return row < _original.Height ? _original.GetItem((int)row, (int)column) : _padding.ToAnyValue();
     }
 }
 
@@ -741,6 +795,10 @@ internal class TransposedArray : Array
 
     public override ScalarValue this[int y, int x] => _original[x, y];
 
+    public override bool HasReferences => _original.HasReferences;
+
+    public override AnyValue GetItem(int y, int x) => _original.GetItem(x, y);
+
     public override int Width => _original.Height;
 
     public override int Height => _original.Width;
@@ -785,6 +843,10 @@ internal class SlicedArray : Array
     }
 
     public override ScalarValue this[int y, int x] => _original[y + _rowOfs, x + _colOfs];
+
+    public override bool HasReferences => _original.HasReferences;
+
+    public override AnyValue GetItem(int y, int x) => _original.GetItem(y + _rowOfs, x + _colOfs);
 
     public override int Width { get; }
 

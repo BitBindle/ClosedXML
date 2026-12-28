@@ -572,6 +572,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue Frequency(CalcContext ctx, Span<AnyValue> args)
         {
+            // Excel checks the bins before it reads the items of the data.
+            if (!args[0].IsError && args[1].TryPickArray(out var binArray) && binArray.HasReferences)
+                return XLError.IncompatibleValue;
+
             if (!GetNumbers(ctx, args[..1]).TryPickT0(out var data, out var error))
                 return error;
 

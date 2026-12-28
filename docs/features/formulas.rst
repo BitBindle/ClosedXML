@@ -396,11 +396,16 @@ With an array in an argument, ``OFFSET`` and ``INDIRECT`` return one reference f
   ``SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A9)-ROW(A2),0))*(B2:B9="x"))`` counts the visible rows with ``x``.
 * In a normal formula, all other functions and the operators use only the first reference.
 * In an array formula or a dynamic array formula, a few more functions have one result for each reference, e.g. ``ROW``,
-  ``RANK`` and ``INDEX``.
+  ``RANK``.
 * In these formulas, functions such as ``SUM``, ``MAX`` and ``AVERAGE`` read the first cell of each reference. The
   operators and most other functions read each reference as ``#VALUE!``. A cell also shows ``#VALUE!``.
-* Excel keeps the references in the results of ``VSTACK``, ``SORT``, ``XLOOKUP``, ``VLOOKUP`` and similar functions of these
-  formulas. ClosedXML uses values, so these results can be different.
+* In these formulas, functions that move items keep the references in their results, e.g. ``VSTACK``, ``SORT``, ``FILTER`` and
+  ``TRANSPOSE``. So ``SUM(VSTACK(OFFSET(A1,{0;1},0),5))`` adds the values of ``A1`` and ``A2`` and ``5``.
+* ``INDEX`` and ``XLOOKUP`` return the reference that they find. ``VLOOKUP``, ``HLOOKUP`` and ``LOOKUP`` return the values of its
+  cells.
+* ``SORT`` puts the references in the order of their first rows. ``UNIQUE`` keeps one of the references with the same first row.
+  It keeps each reference to a different sheet. Excel also keeps each reference of ``INDIRECT`` whose text has the name of
+  the sheet. ClosedXML does not do this for the sheet of the formula.
 
 ``N`` gives the values of the cells, e.g. ``SUM(N(OFFSET(A1,{0;2;4},0)))``.
 

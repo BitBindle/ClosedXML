@@ -1284,6 +1284,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (args[2].TryPickError(out error))
                     return error;
 
+                // An option to skip errors does not skip a reference of an array.
+                if (args[2].TryPickArray(out var referenceValues) && referenceValues.HasReferences)
+                    return XLError.IncompatibleValue;
+
                 // A cell with an error is not a valid last argument.
                 if (args[3].IsReference && args[3].TryPickSingleError(ctx, out _))
                     return XLError.IncompatibleValue;
@@ -1305,7 +1309,16 @@ namespace ClosedXML.Excel.CalcEngine
             // The other functions accept only references.
             var references = args[2..];
             if (GetReferenceError(references) is { } referenceError)
+            {
+                // Only the first reference is not calculated for each item, e.g. AGGREGATE(9,4,A1,{1,2}) has two results.
+                foreach (var argument in args[3..])
+                {
+                    if (ctx.IsArrayFormula && argument.TryPickArray(out var items) && items is not LambdaArray)
+                        return items.Apply(item => item.IsError ? item : referenceError, ctx);
+                }
+
                 return referenceError;
+            }
 
             switch (function)
             {

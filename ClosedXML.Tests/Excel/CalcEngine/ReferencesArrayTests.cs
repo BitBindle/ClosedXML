@@ -116,7 +116,7 @@ public class ReferencesArrayTests
     [TestCase("IFERROR(OFFSET(A1,{0;1;2},0,2),0)", "0;0;0")]
     [TestCase("RANK(1,OFFSET(A1,{0;1;2},0,2))", "2;#N/A;#N/A")]
     [TestCase("COUNTIFS(OFFSET(A1,{0;1;2},0,2),\">1\")", "1;2;2")]
-    [TestCase("INDEX(OFFSET(A1,{0;1;2},0,2),2,1)", "2;3;4")]
+    [TestCase("INDEX(OFFSET(A1,{0;1;2},0,2),2,1)", "2;3")]
     [TestCase("REDUCE(0,OFFSET(A1,{0;1;2},0,2),LAMBDA(a,v,a+v))", "6;9")]
     [TestCase("T(OFFSET(A1,{0;1;2},0,2))", ";;")]
     [TestCase("AGGREGATE(9,0,A1:A2,OFFSET(A1,{0;1;2},0,2))", "6;8;10")]
@@ -141,6 +141,125 @@ public class ReferencesArrayTests
     {
         using var wb = CreateWorkbook();
         Assert.AreEqual(expected, CalculateDynamic(wb, formula));
+    }
+
+    // Some cells are different from the cells of the recorded results.
+    [TestCase("SUM(VSTACK(OFFSET(K1,{0;1},0),1000))", "1011")]
+    [TestCase("SUMPRODUCT(VSTACK(OFFSET(K1,{0;1},0),1000),{1;1;1})", "1000")]
+    [TestCase("SUMPRODUCT(OFFSET(K1,{0;1},0),{1;1})", "0")]
+    [TestCase("N(TAKE(OFFSET(K1,{0;1},0),2))", "1;10")]
+    [TestCase("ROW(TAKE(OFFSET(K1,{0;1},0),2))", "1;2")]
+    [TestCase("SUM(XLOOKUP(2,{1;2},OFFSET(K1,{0;1},0)))", "10")]
+    [TestCase("VLOOKUP(10,HSTACK(OFFSET(K1,{0;1},0),{5;6}),2,FALSE)", "#N/A")]
+    [TestCase("VLOOKUP(10,HSTACK(OFFSET(K1,{0;1},0),{5;6}),2,TRUE)", "#N/A")]
+    [TestCase("HLOOKUP(10,VSTACK(OFFSET(K1,{0,1},0),{5,6}),2,FALSE)", "#N/A")]
+    [TestCase("LOOKUP(10,OFFSET(K1,{0;1},0),{5;6})", "#N/A")]
+    [TestCase("VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),2,TRUE)", "10")]
+    [TestCase("VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0,1,2)),2,FALSE)", "10,10000")]
+    [TestCase("TYPE(VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),2,FALSE))", "1")]
+    [TestCase("ISREF(VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),2,FALSE))", "FALSE")]
+    [TestCase("ISBLANK(VLOOKUP(2,HSTACK({1;2},OFFSET(K7,{0;1},0)),2,FALSE))", "TRUE")]
+    [TestCase("LOOKUP(9,{1;5},OFFSET(K1,{0;1},0,1,2))", "10,10000")]
+    [TestCase("LOOKUP(2,{1;2;3},OFFSET(B1,{0;1;2},0,2))", "20;30")]
+    [TestCase("ISREF(XLOOKUP(2,{1;2},OFFSET(K1,{0;1},0,1,2)))", "TRUE")]
+    [TestCase("ISREF(INDEX(HSTACK({1;2},OFFSET(K1,{0;1},0)),2,2))", "TRUE")]
+    [TestCase("ISREF(INDEX(OFFSET(A1,{0;1;2},0,2),1,1))", "TRUE")]
+    [TestCase("INDEX(OFFSET(A1,{0;1;2},0),2)", "#VALUE!")]
+    [TestCase("AGGREGATE(14,6,OFFSET(K1,{0;1},0),1)", "#VALUE!")]
+    [TestCase("AGGREGATE(16,6,OFFSET(K1,{0;1},0),0.5)", "#VALUE!")]
+    [TestCase("AGGREGATE(14,6,VSTACK(OFFSET(K1,{0;1},0),1000),1)", "#VALUE!")]
+    [TestCase("AGGREGATE(14,6,HSTACK(5,OFFSET(K1,{0,1},0)),1)", "#VALUE!")]
+    [TestCase("AGGREGATE(9,0,OFFSET(A1,{0;1},0),OFFSET(A1,{0;1},0))", "#VALUE!;#VALUE!")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK({#DIV/0!},OFFSET(K8,{0},0))),1)", "1")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK({#DIV/0!},OFFSET(K7,{0},0))),1)", "2")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK({#VALUE!},OFFSET(K16,{0},0))),1)", "1")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK(OFFSET(K16,{0},0),{#VALUE!})),1)", "1")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK({#N/A},OFFSET(K43,{0},0))),1)", "1")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK(OFFSET(K50,{0},0),{#N/A})),1)", "2")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK(M1,OFFSET(K1,{0},0))),1)", "1")]
+    [TestCase("INDEX(SORTBY({1;2},VSTACK(OFFSET(K1,{0},0),M1)),1)", "2")]
+    [TestCase("SUM(UNIQUE(OFFSET(K1,{0;8},0)))", "2")]
+    [TestCase("ROWS(UNIQUE(OFFSET(A1,{0;0;1},0)))", "2")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"B1\"})))", "1")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"A1:B2\"})))", "1")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1:A2\";\"B1:B2\"})))", "1")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"XFD1\"})))", "1")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"A2\"})))", "2")]
+    [TestCase("ROWS(UNIQUE(INDIRECT({\"A1\";\"B2\"})))", "2")]
+    [TestCase("UNIQUE(OFFSET(A1,{0;0;1},0),FALSE,TRUE)", "#VALUE!")]
+    [TestCase("UNIQUE(OFFSET(A1,0,{0,0,2}),TRUE,TRUE)", "#CALC!")]
+    [TestCase("UNIQUE(OFFSET(A1,{0;0},{0,1}),TRUE)", "#VALUE!;#VALUE!")]
+    [TestCase("ROWS(UNIQUE(OFFSET(Other!A1,{0;0},0)))", "2")]
+    [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2))", "#CALC!")]
+    [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1},0),5)", "#CALC!")]
+    [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2),\"x\")", "#VALUE!")]
+    [TestCase("ARRAYTOTEXT(OFFSET(A1,{0;1;2},0,2),NA())", "#N/A")]
+    [TestCase("ARRAYTOTEXT(INDIRECT({\"A1\";\"A1,B1\"}))", "#CALC!")]
+    [TestCase("ROUND(XIRR(OFFSET(H1,{0;1;2},0),J1:J3),9)", "1.214762914")]
+    [TestCase("ROUND(XIRR({-5;3;4},OFFSET(J1,{0;1;2},0)),9)", "1.214762914")]
+    [TestCase("XIRR(OFFSET(H1,{0;1;2},0,1,2),J1:J3)", "#VALUE!")]
+    [TestCase("FREQUENCY(OFFSET(B1,{0;1},0),{12;25})", "1;1;0")]
+    [TestCase("FREQUENCY(OFFSET(B1,{0,1;2,3},0),{12;25})", "1;1;2")]
+    [TestCase("FREQUENCY(B1:B4,OFFSET(B1,{0;1},0))", "#VALUE!")]
+    [TestCase("FREQUENCY({1;#N/A},OFFSET(B1,{0;1},0))", "#VALUE!")]
+    [TestCase("FREQUENCY(1/0,OFFSET(B1,{0;1},0))", "#DIV/0!")]
+    [TestCase("FREQUENCY(OFFSET(B1,{0;1},0),1/0)", "#DIV/0!")]
+    [TestCase("FREQUENCY({1;2;3},VSTACK(OFFSET(A2,{0;2},0),2))", "#VALUE!")]
+    [TestCase("FREQUENCY(B1:B4,N(OFFSET(B1,{0;1},0)))", "1;1;2")]
+    [TestCase("ROUND(LINEST({1;2;4},{1;2;4},OFFSET(L4,{0;1;2},0),TRUE),9)", "1;1;1")]
+    [TestCase("ROWS(LINEST({1;2;4},{1;2;4},OFFSET(A1,{0,1},0),OFFSET(A1,{0;1},0)))", "2")]
+    [TestCase("LINEST(OFFSET(A1,{0;1;2},0),{1;2;4})", "#VALUE!")]
+    [TestCase("AGGREGATE(9,4,A1,{1,2})", "#VALUE!,#VALUE!")]
+    [Issue("366")]
+    [Issue("401")]
+    public void Function_keeps_or_reads_the_references_as_excel(string formula, string expected)
+    {
+        using var wb = CreateWorkbookWithReferences();
+        Assert.AreEqual(expected, CalculateDynamic(wb, formula));
+    }
+
+    // The results are not recorded. They follow the rules of the recorded results.
+    [TestCase("VSTACK(OFFSET(A1,{0},0),5)", "#VALUE!;5")]
+    [TestCase("SUM(EXPAND(OFFSET(K1,{0;1},0),3,1,1000))", "1011")]
+    [TestCase("SUM(WRAPROWS(OFFSET(K1,{0;1;2},0),2,1000))", "1111")]
+    [TestCase("N(TRANSPOSE(OFFSET(K1,{0;1},0)))", "1,10")]
+    [TestCase("N(DROP(OFFSET(K1,{0;1},0),1))", "10")]
+    [TestCase("N(CHOOSECOLS(OFFSET(K1,0,{0,1}),-1,1))", "1000,1")]
+    [TestCase("N(FILTER(OFFSET(K1,{0;1},0),{0;1}))", "10")]
+    [TestCase("N(SORT(OFFSET(K1,{1;0},0)))", "1;10")]
+    [TestCase("N(SORT(OFFSET(K1,{0;1},0),,-1))", "10;1")]
+    [TestCase("N(SORT(VSTACK(5,OFFSET(K1,{1;0},0))))", "5;1;10")]
+    [TestCase("SUM(TOROW(VSTACK(OFFSET(K1,{0;1},0),{#N/A}),2))", "11")]
+    [TestCase("COLUMNS(TOROW(HSTACK(OFFSET(K1,{0;1},0),{1;2}),3))", "4")]
+    [TestCase("TOCOL(OFFSET(A1,{-1;-1},0),2)", "#CALC!")]
+    [TestCase("N(HSTACK(OFFSET(K1,{0;1},0),{7}))", "1,7;10,#N/A")]
+    [TestCase("XLOOKUP(2,{1,2},OFFSET(K1,0,{0,1}))", "1000")]
+    [TestCase("XLOOKUP(2,{1;2},HSTACK({5;6},OFFSET(K1,{0;1},0)))", "6,#VALUE!")]
+    [TestCase("VLOOKUP({1;2},HSTACK({1;2},OFFSET(K1,{0;1},0)),2,FALSE)", "1;10")]
+    [TestCase("SUM(LAMBDA(x,VSTACK(OFFSET(K1,{0;1},0),x))(5))", "16")]
+    [TestCase("SUM(MAP(VSTACK(OFFSET(K1,{0;1},0),5),LAMBDA(x,SUM(x))))", "16")]
+    [TestCase("SUM(+VSTACK(OFFSET(K1,{0;1},0),5))", "#VALUE!")]
+    [TestCase("@VSTACK(OFFSET(K1,{1;0},0),5)", "10")]
+    [TestCase("GROUPBY({1;1},OFFSET(K1,{0;1},0),SUM,0,0)", "1,11")]
+    [TestCase("SUM(LAMBDA(f,x,f(f,x,VSTACK(OFFSET(K1,{0;1},0),5)))(LAMBDA(f,n,a,IF(n=0,a,f(f,n-1,TRANSPOSE(a)))),150))", "16")]
+    [TestCase("AGGREGATE(9,4,A1,{1;#N/A})", "#VALUE!;#N/A")]
+    [Issue("401")]
+    public void Function_that_moves_items_keeps_the_references(string formula, string expected)
+    {
+        using var wb = CreateWorkbookWithReferences();
+        Assert.AreEqual(expected, CalculateDynamic(wb, formula));
+    }
+
+    // The errors #N/A and #CALC! and a reference to the first row have no order without a cycle.
+    [TestCase("SORT(VSTACK(D1,OFFSET(A1,{0},0),D2))")]
+    [TestCase("SORT(VSTACK(D2,OFFSET(A1,{0},0),D1))")]
+    [Issue("401")]
+    public void Sort_of_errors_and_references_has_the_steps_of_excel(string formula)
+    {
+        using var wb = CreateWorkbook();
+        wb.Worksheet(1).Cell("D1").Value = XLError.NoValueAvailable;
+        wb.Worksheet(1).Cell("D2").Value = XLError.Calculation;
+        Assert.AreEqual("#CALC!;#VALUE!;#N/A", CalculateDynamic(wb, formula));
     }
 
     [Test]
@@ -174,6 +293,21 @@ public class ReferencesArrayTests
         _ = cell.Value;
         var spill = cell.Worksheet.Range(cell.FormulaReference!).Rows();
         return string.Join(";", spill.Select(row => string.Join(",", row.Cells().Select(x => x.GetString()))));
+    }
+
+    private static XLWorkbook CreateWorkbookWithReferences()
+    {
+        var wb = CreateWorkbook();
+        wb.AddWorksheet("Other");
+        var ws = wb.Worksheet(1);
+        ws.Cell("H1").InsertData(new[] { -5, 3, 4 });
+        ws.Cell("J1").InsertData(new[] { 45000, 45100, 45200 });
+        ws.Cell("K1").InsertData(new[] { 1, 10, 100 });
+        ws.Cell("K9").Value = 1;
+        ws.Cell("L1").InsertData(new[] { 1000, 10000 });
+        ws.Cell("L4").InsertData(new[] { true, false, true });
+        ws.Cell("M1").Value = XLError.Calculation;
+        return wb;
     }
 
     private static XLWorkbook CreateWorkbook()

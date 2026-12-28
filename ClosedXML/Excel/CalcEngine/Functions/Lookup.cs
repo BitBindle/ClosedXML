@@ -307,7 +307,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return new SlicedArray(array, rowNumber - 1, 1, 0, array.Width);
 
                 // Return single value
-                return array[rowNumber - 1, colNumber - 1].ToAnyValue();
+                return array.GetItem(rowNumber - 1, colNumber - 1);
             }
         }
 
@@ -489,7 +489,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             // Without a result vector, the result is from the last row or column.
             if (resultValues is null)
-                return searched[index, searched.Width - 1].ToAnyValue();
+                return GetFoundItem(ctx, searched, index, searched.Width - 1);
 
             if (resultValues.Value.TryPickArea(out var resultArea, out _))
             {
@@ -514,7 +514,22 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (index >= resultVector.Height)
                 return XLError.NoValueAvailable;
 
-            return resultVector[index, 0].ToAnyValue();
+            return GetFoundItem(ctx, resultVector, index, 0);
+        }
+
+        /// <summary>
+        /// Get the item that <c>HLOOKUP</c>, <c>LOOKUP</c> or <c>VLOOKUP</c> found. Unlike for <c>INDEX</c> and <c>XLOOKUP</c>, the result
+        /// for a reference is the values of its cells.
+        /// </summary>
+        private static AnyValue GetFoundItem(CalcContext ctx, Array array, int row, int column)
+        {
+            var item = array.GetItem(row, column);
+            if (!item.TryPickReference(out var reference, out _))
+                return item;
+
+            return item.TryPickSingleOrMultiValue(out var single, out _, ctx)
+                ? single.ToAnyValue()
+                : reference.ToArray(ctx).Match<AnyValue>(static values => values, static error => error);
         }
 
         private static ScalarValue Match(CalcContext ctx, ScalarValue target, AnyValue lookupArray, int matchType)
@@ -808,7 +823,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             var count = isRowNumber ? table.Height : table.Width;
             if (numbers.TryPickSingleOrMultiValue(out var number, out var array, ctx))
-                return GetIndex(ctx, number, count).TryPickT0(out var singleIndex, out var singleError) ? GetItem(singleIndex).ToAnyValue() : singleError;
+            {
+                if (!GetIndex(ctx, number, count).TryPickT0(out var singleIndex, out var singleError))
+                    return singleError;
+
+                return isRowNumber ? GetFoundItem(ctx, table, singleIndex, found) : GetFoundItem(ctx, table, found, singleIndex);
+            }
 
             // A normal formula uses only the first number, also in the argument of a function such as SUM. The body of a LAMBDA is an
             // array formula.

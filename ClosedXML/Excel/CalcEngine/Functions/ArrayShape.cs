@@ -389,6 +389,9 @@ internal static class ArrayShape
 
         var ignoresBlanks = ignore is 1 or 3;
         var ignoresErrors = ignore is 2 or 3;
+        if (parts[0].HasReferences)
+            return CreateLineWithReferences(parts[0]);
+
         var values = ctx.AllocateArray<ScalarValue>(16);
         var valueCount = 0;
         foreach (var part in parts)
@@ -423,6 +426,31 @@ internal static class ArrayShape
             return XLError.Calculation;
 
         return CreateLine(new LiteralArray(1, valueCount, new ArraySegment<ScalarValue>(values, 0, valueCount)), valueCount);
+
+        // A reference is not a blank value and not an error. An array with references is not larger than the limit of IsValidSize.
+        AnyValue CreateLineWithReferences(Array part)
+        {
+            var positions = new List<int>();
+            for (var row = 0; row < part.Height; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                for (var column = 0; column < part.Width; ++column)
+                {
+                    var item = part.GetItem(row, column);
+                    if (!(ignoresBlanks && item.IsBlank) && !(ignoresErrors && item.IsError))
+                        positions.Add(row * part.Width + column);
+                }
+            }
+
+            if (positions.Count == 0)
+                return XLError.Calculation;
+
+            if (positions.Count > maxCount)
+                return XLError.NumberInvalid;
+
+            var items = new WrappedArray(part, part.Width * part.Height, 1, XLError.NoValueAvailable);
+            return CreateLine(new SelectedRowsArray(items, positions), positions.Count);
+        }
 
         AnyValue CreateLine(Array array, int count)
         {
