@@ -103,6 +103,18 @@ public class WindowsResultTests
     }
 
     [Test]
+    public void Lookup_without_a_match_does_not_read_the_column_number()
+    {
+        // The cell of the number depends on the formula, so a read of the cell is a cycle.
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("J1").FormulaA1 = "IFERROR(VLOOKUP(\"none\",A1:C3,K1,FALSE),0)";
+        ws.Cell("K1").FormulaA1 = "J1+1";
+        Assert.AreEqual(0, ws.Cell("J1").Value);
+        Assert.AreEqual(1, ws.Cell("K1").Value);
+    }
+
+    [Test]
     public void Spill_range_of_a_normal_formula_is_its_cell()
     {
         using var wb = new XLWorkbook();

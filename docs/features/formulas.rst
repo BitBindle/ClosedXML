@@ -357,8 +357,8 @@ The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an addit
 
 * If the lookup value is an array, each item of the result uses only the first number. So the array formula
   ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
-* A normal formula uses only the first number and the first lookup value. So ``SUM(VLOOKUP({2;3},A1:B9,{1,2},FALSE))`` is the
-  value of the first column for the lookup value 2.
+* If the number is an array, a normal formula uses only the first number and the first lookup value. So
+  ``SUM(VLOOKUP({2;3},A1:B9,{1,2},FALSE))`` is the value of the first column for the lookup value 2.
 * An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all numbers.
 * If one of these numbers is not valid, the complete result is the error of the first such number. For example, the array
   formula ``VLOOKUP(2,A1:B9,{1,3},FALSE)`` is ``#REF!``.

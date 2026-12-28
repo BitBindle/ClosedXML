@@ -195,15 +195,22 @@ namespace ClosedXML.Excel.CalcEngine
 
             // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But INDEX uses only
             // the first item. VLOOKUP and HLOOKUP also do this, if the column number or the row number is an array.
-            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem) && !HasWholeArray(ctx, args));
+            return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem) && !HasWholeArray(args));
         }
 
         /// <summary>
         /// Is the argument of the <see cref="WholeArrayParameter"/> an array or a range? An array of one item is also an array.
         /// </summary>
-        private bool HasWholeArray(CalcContext ctx, Span<AnyValue> args)
+        private bool HasWholeArray(Span<AnyValue> args)
         {
-            return WholeArrayParameter < args.Length && !args[WholeArrayParameter.Value].TryPickSingleOrMultiValue(out _, out _, ctx);
+            if (!(WholeArrayParameter < args.Length))
+                return false;
+
+            // The function reads a cell only if it finds the lookup value.
+            var arg = args[WholeArrayParameter.Value];
+            return arg.TryPickReference(out var reference, out _)
+                ? reference.Areas.Count == 1 && !reference.IsSingleCell()
+                : !arg.IsScalarType;
         }
 
         /// <summary>
