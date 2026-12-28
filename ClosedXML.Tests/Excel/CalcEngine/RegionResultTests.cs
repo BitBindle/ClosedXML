@@ -189,6 +189,13 @@ public class RegionResultTests
             ws.Cell("A3").Style.NumberFormat.Format = "dd/mm/yyyy";
             Assert.AreEqual(expected, ws.Evaluate("CELL(\"format\",A1)"));
 
+            // The symbol of .NET for the yen depends on the data of the system. This result is not recorded.
+            if (culture == "ja-JP")
+            {
+                ws.Cell("A5").Style.NumberFormat.Format = "\"\u00A5\"#,##0";
+                Assert.AreEqual("C0", ws.Evaluate("CELL(\"format\",A5)"));
+            }
+
             // Only the result of the number format 22 for en-ZA is recorded.
             ws.Cell("A4").Style.NumberFormat.NumberFormatId = 22;
             Assert.AreEqual(expected, ws.Evaluate("CELL(\"format\",A4)"));

@@ -227,7 +227,9 @@ internal sealed class CellFormatCode
         private void AddCurrency(ReadOnlySpan<char> literal)
         {
             _hasLiteral |= literal.ContainsAnyExcept(" ()+-:");
-            _hasCurrency |= currencySymbol.Length > 0 && literal.SequenceEqual(currencySymbol);
+
+            // The symbol of .NET for ja-JP can be the wide yen, but the symbol of Windows is the normal one.
+            _hasCurrency |= currencySymbol.Length > 0 && (literal.SequenceEqual(currencySymbol) || (currencySymbol == "\uFFE5" && literal.SequenceEqual("\u00A5")));
         }
 
         /// <summary>

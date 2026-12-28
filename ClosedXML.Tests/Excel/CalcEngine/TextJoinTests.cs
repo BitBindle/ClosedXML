@@ -45,7 +45,7 @@ public class TextJoinTests
         ws.Cell("C5").FormulaA1 = formula;
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("C5").Value);
 
-        // The results of an array formula are not recorded.
+        // The results of an array formula are not recorded. A dynamic array formula has recorded results for two of the formulas.
         ws.Range("D5:D5").FormulaArrayA1 = formula;
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("D5").Value);
     }
