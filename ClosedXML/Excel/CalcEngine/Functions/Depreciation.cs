@@ -553,8 +553,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             if (!DayCount.TryCreate(basis, out var dayCount) || dayCount.IsActualPer360)
                 return XLError.NumberInvalid;
 
-            var start = DateParts.From(startDate);
-            var days = dayCount.GetDays(GetDepreciationDate(start), GetDepreciationDate(DateParts.From(endDate)));
+            var start = DateParts.From(startDate + ctx.DayCountOffset);
+            var end = DateParts.From(endDate + ctx.DayCountOffset);
+            var days = dayCount.GetDays(GetDepreciationDate(start), GetDepreciationDate(end));
             return RegisterMath.Divide(days, dayCount.GetYearLength(ctx, start, start));
 
             // The actual days of Excel don't have February 29.

@@ -177,6 +177,13 @@ internal sealed class CalcContext
     /// </summary>
     internal int DateSystemOffset => Use1904DateSystem ? XLHelper.Calendar1904Offset : 0;
 
+    /// <summary>
+    /// The number of days that <c>YEARFRAC</c> and most functions for securities add to each date before they count the days. In the
+    /// 1904 date system, Excel counts from the next day of a date to the next day of the other date. The ends of the months and
+    /// February 29 are then at a different place.
+    /// </summary>
+    internal int DayCountOffset => Use1904DateSystem ? 1 : 0;
+
     internal CancellationToken CancellationToken { get; }
 
     internal long MaxCalculationMemoryBytes { get; }

@@ -104,7 +104,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         {
             return _basis switch
             {
-                ActualPerActual => DateTime.IsLeapYear(date.Year) ? 366 : 365,
+                ActualPerActual => DateParts.IsLeapYear(date.Year) ? 366 : 365,
                 ActualPer365 => 365,
                 _ => 360,
             };
@@ -160,7 +160,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>
         /// Is the date the last day of February? The day counts use the calendar without 1900-02-29.
         /// </summary>
-        private static bool IsEndOfFebruary(DateParts date) => date.Month == 2 && date.Day == (DateTime.IsLeapYear(date.Year) ? 29 : 28);
+        private static bool IsEndOfFebruary(DateParts date) => date.Month == 2 && date.Day == (DateParts.IsLeapYear(date.Year) ? 29 : 28);
 
         private static double GetActualYearLength(CalcContext ctx, DateParts start, DateParts end)
         {
@@ -170,15 +170,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // A period of one year or less uses the length of one year. It is a leap year only if the period has
             // February 29 or if the period is in one leap year.
             if (startYear == endYear)
-                return DateTime.IsLeapYear(startYear) ? 366 : 365;
+                return DateParts.IsLeapYear(startYear) ? 366 : 365;
 
             var startsBeforeMarch = start.Month < 3;
             var endsAfterFebruary28 = end.Month > 2 || end is { Month: 2, Day: 29 };
             var isYearOrLess = startYear + 1 == endYear && (start.Month > end.Month || (start.Month == end.Month && start.Day >= end.Day));
             if (isYearOrLess)
             {
-                var hasLeapDay = (DateTime.IsLeapYear(startYear) && startsBeforeMarch) ||
-                                 (DateTime.IsLeapYear(endYear) && endsAfterFebruary28);
+                var hasLeapDay = (DateParts.IsLeapYear(startYear) && startsBeforeMarch) ||
+                                 (DateParts.IsLeapYear(endYear) && endsAfterFebruary28);
                 return hasLeapDay ? 366 : 365;
             }
 
@@ -188,7 +188,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 ctx.ThrowIfCancelled();
 
                 // For purposes of average year, 1900 is not counted as a leap year
-                totalDays += DateTime.IsLeapYear(year) ? 366 : 365;
+                totalDays += DateParts.IsLeapYear(year) ? 366 : 365;
             }
 
             return RegisterMath.Divide(totalDays, endYear - startYear + 1);
