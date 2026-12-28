@@ -28,6 +28,7 @@ public class TextJoinTests
     [TestCase("CHOOSEROWS(1,1,Ja:Ma!A1)", XLError.CellReference)]
     [TestCase("CHOOSECOLS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
     [TestCase("CHOOSEROWS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",FALSE,Ja:Ma!A1:B2)", "1,,100,,2,,200,,3,,300,")] // Not recorded
     [Issue("460")]
     public void Reference_to_sheets_gives_the_result_of_Excel(string formula, object expected)
     {
@@ -158,14 +159,15 @@ public class TextJoinTests
     [TestCase("TEXTJOIN({\",\";\";\"},FALSE,\"a\",\"\",\"c\",\"d\")", "a,;c,d")]
     [TestCase("TEXTJOIN({\",\";\";\"},TRUE,\"a\",\"\",\"c\",\"d\")", "a,c;d")]
     [TestCase("TEXTJOIN(B1:B3,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczdxe")]
-    [TestCase("TEXTJOIN(B:B,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczde")]
-    [TestCase("TEXTJOIN(1:1048576,TRUE,\"a\",\"b\",\"c\")", "abxc")]
     [TestCase("TEXTJOIN(A2,TRUE,\"a\",\"b\")", "ab")]
     [TestCase("TEXTJOIN(,TRUE,\"a\",\"b\")", "ab")]
     [TestCase("TEXTJOIN(SEQUENCE(2),TRUE,\"a\",\"b\",\"c\")", "a1b2c")]
-    [TestCase("TEXTJOIN(\"\",FALSE,1:1048576)", "xz")]
     [TestCase("TEXTJOIN({\",\",#N/A},TRUE,\"a\",\"b\")", XLError.NoValueAvailable)]
     [TestCase("TEXTJOIN(LAMBDA(x,x),TRUE,\"a\",\"b\")", XLError.IncompatibleValue)]
+    // The results for a full column and a full sheet are not recorded.
+    [TestCase("TEXTJOIN(B:B,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczde")]
+    [TestCase("TEXTJOIN(1:1048576,TRUE,\"a\",\"b\",\"c\")", "abxc")]
+    [TestCase("TEXTJOIN(\"\",FALSE,1:1048576)", "xz")]
     [Issue("460")]
     public void Delimiters_repeat(string formula, object expected)
     {
@@ -191,7 +193,6 @@ public class TextJoinTests
     [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2:A3,F1))", 32767)]
     // Excel 16 for Windows has these results.
     [TestCase("TEXTJOIN(\",\",TRUE,F1,(A2,A3))", XLError.Calculation)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1:G1)", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1,F2:F1048576)", XLError.Calculation)]
     [TestCase("LEN(TEXTJOIN(\"\",TRUE,F1,A2:A3))", 32767)]
@@ -201,9 +202,11 @@ public class TextJoinTests
     [TestCase("TEXTJOIN(A5,TRUE,\"a\")", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(A5:A8,TRUE,\"a\",A8)", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(\",\",A8,1/0)", XLError.NoValueAvailable)]
-    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.Calculation)]
+    // Excel has this result in a dynamic array formula. In a normal formula, TRANSPOSE is #VALUE!.
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.Calculation)]
     // The results are not recorded.
+    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,(A2,A3),F1)", XLError.IncompatibleValue)]
     [TestCase("TEXTJOIN(\"\",TRUE,F1,(A2,A3))", XLError.IncompatibleValue)]
