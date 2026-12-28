@@ -14,12 +14,11 @@ public class NameRangeTests
     [TestCase("LET(a,G8,SUM(a:G10))", 60)]
     [TestCase("SUM(tax:G10)", 60)]
     [TestCase("SUM(tax:INDEX(G8:G10,2))", 30)]
-    [TestCase("LET(c,1,c+1)", 2)]
-    [TestCase("LET(r,1,r+1)", 2)]
     // Excel for Mac gives this result.
     [TestCase("LAMBDA(r,SUM(r:G10))(G9)", 50)]
-    // These results are not recorded.
+    // This result is not recorded.
     [TestCase("LET(c,G8,SUM(c:G10))", 60)]
+    // This result is not recorded. The check workbook has only the text of the formula, so Excel possibly refuses the formula.
     [TestCase("SUM(tax:tbl[Amount])", 66)]
     [Issue("338")]
     public void Range_starts_with_a_name_that_has_the_text_of_a_column(string formula, double expected)
@@ -29,6 +28,18 @@ public class NameRangeTests
         ws.Cell("C8").FormulaA1 = formula;
 
         Assert.AreEqual(expected, ws.Cell("C8").Value);
+    }
+
+    [TestCase("LET(c,1,c+1)")]
+    [TestCase("LET(r,1,r+1)")]
+    [Issue("338")]
+    public void Parameter_can_have_the_name_of_a_reference_in_the_R1C1_style(string formula)
+    {
+        using var wb = CreateWorkbook(out var ws);
+
+        ws.Cell("C8").FormulaA1 = formula;
+
+        Assert.AreEqual(2, ws.Cell("C8").Value);
     }
 
     [Test]
@@ -42,6 +53,7 @@ public class NameRangeTests
         Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C8").Value);
     }
 
+    // These texts are not recorded.
     [TestCase("LET(a,G8,SUM(a:G10))", "_xlfn.LET(_xlpm.a,RC[4],SUM(_xlpm.a:R[2]C[4]))", "_xlfn.LET(_xlpm.a,G9,SUM(_xlpm.a:G11))")]
     [TestCase("LET(c,G8,SUM(c:G10))", "_xlfn.LET(_xlpm.c,RC[4],SUM(_xlpm.c:R[2]C[4]))", "_xlfn.LET(_xlpm.c,G9,SUM(_xlpm.c:G11))")]
     [TestCase("SUM(tax:G10)", "SUM(tax:R[2]C[4])", "SUM(tax:G11)")]
