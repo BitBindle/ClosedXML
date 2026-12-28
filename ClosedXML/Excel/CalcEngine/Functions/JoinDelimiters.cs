@@ -15,6 +15,11 @@ internal sealed class JoinDelimiters
     private Dictionary<long, string>? _texts;
 
     /// <summary>
+    /// The positions of <see cref="_texts"/> from the first to the last.
+    /// </summary>
+    private readonly List<long> _positions = [];
+
+    /// <summary>
     /// The number of the delimiters in the list. It is 0 for a delimiter without a list.
     /// </summary>
     private long _count;
@@ -26,15 +31,27 @@ internal sealed class JoinDelimiters
     }
 
     /// <summary>
-    /// Are all delimiters empty texts?
-    /// </summary>
-    internal bool AreEmpty => _single.Length == 0 && _texts is null;
-
-    /// <summary>
     /// Get the delimiter after a text.
     /// </summary>
     /// <param name="index">The position of the text. The first text has the position 0.</param>
     internal string this[long index] => _texts is null ? _single : _texts.GetValueOrDefault(index % _count, string.Empty);
+
+    /// <summary>
+    /// Get the position of the first text at or after the <paramref name="index"/> with a delimiter that is not empty. The result is
+    /// <see cref="long.MaxValue"/> if all delimiters are empty.
+    /// </summary>
+    internal long GetNextIndex(long index)
+    {
+        if (_texts is null)
+            return _single.Length == 0 ? long.MaxValue : index;
+
+        var position = index % _count;
+        var next = _positions.BinarySearch(position);
+        if (next < 0)
+            next = ~next;
+
+        return index - position + (next < _positions.Count ? _positions[next] : _count + _positions[0]);
+    }
 
     /// <summary>
     /// Get the delimiters from an argument.
@@ -115,8 +132,11 @@ internal sealed class JoinDelimiters
 
         // Each of these texts adds at least one character, so the result is too long before it needs a text after them.
         const int maxTexts = XLHelper.CellTextLimit + 1;
-        if (text.Length > 0 && (_texts is null || _texts.Count < maxTexts))
+        if (text.Length > 0 && _positions.Count < maxTexts)
+        {
             (_texts ??= []).Add(_count + position, text);
+            _positions.Add(_count + position);
+        }
 
         return true;
     }
