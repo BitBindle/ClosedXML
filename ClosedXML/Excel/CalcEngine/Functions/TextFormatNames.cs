@@ -64,16 +64,8 @@ internal sealed record TextFormatNames(string? General, string ColorPrefix, stri
         }
 
         const int maxColor = 56;
-        return HasNumber(text, ColorPrefix, maxColor);
-    }
-
-    /// <summary>
-    /// Is the text a prefix and a number from 1 to <paramref name="max"/>?
-    /// </summary>
-    internal static bool HasNumber(ReadOnlySpan<char> text, string prefix, int max)
-    {
-        return text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
-               int.TryParse(text[prefix.Length..], NumberStyles.AllowLeadingWhite, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= max;
+        return text.StartsWith(ColorPrefix, StringComparison.OrdinalIgnoreCase) &&
+               int.TryParse(text[ColorPrefix.Length..], NumberStyles.AllowLeadingWhite, CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= maxColor;
     }
 
     private static string GetLanguage(CultureInfo culture)

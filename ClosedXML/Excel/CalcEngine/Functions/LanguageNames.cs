@@ -47,21 +47,6 @@ internal static partial class LanguageNames
     }
 
     /// <summary>
-    /// Does the token of a number format have the years of the Japanese eras? They are for the language of Japan, or for the
-    /// calendar 3 with each language.
-    /// </summary>
-    internal static bool IsJapanese(ReadOnlySpan<char> token)
-    {
-        const int japanese = 0x411;
-        const int languageBits = 0xFFFFFF;
-        const int calendarBits = 0x7F0000;
-        const int eraCalendar = 0x030000;
-        return token.StartsWith("$") &&
-               int.TryParse(token[(token.IndexOf('-') + 1)..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id) &&
-               ((id & languageBits) == japanese || (id & calendarBits) == eraCalendar);
-    }
-
-    /// <summary>
     /// Get the culture with the names of Excel.
     /// </summary>
     /// <param name="id">The Windows id of the language, or 0.</param>

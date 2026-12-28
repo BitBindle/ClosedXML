@@ -567,7 +567,7 @@ The number format of ``TEXT`` has these rules:
   These rules are recorded in an Excel with the region South Africa.
 * In such a culture, a fraction with a space, e.g. ``# ?/?``, is ``#VALUE!``. A no-break space (U+00A0) is a text.
 * A space before the currency symbol of the culture is a text, also if the symbol is in brackets. For example,
-  ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in the culture ``fr-FR``.
+  ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in the culture ``fr-FR``. A space beside ``AM/PM`` is also a text.
 * For the same result in each culture, set the culture of the calculation, e.g.
   ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
 * The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.
@@ -576,7 +576,8 @@ The number format of ``TEXT`` has these rules:
 * The function does not write the fill character after ``*``.
 * Excel reads the complete format. So a section that is not valid gives ``#VALUE!`` for each value, also for a text.
 * A section has only one kind of parts: the parts of a number, the parts of a date or ``@``. For example, ``0 mmm`` is
-  ``#VALUE!``. The fraction of a second is valid with at most three digits, e.g. ``ss.000``.
+  ``#VALUE!``. A number can also have ``AM/PM``, e.g. ``0 AM/PM``. The fraction of a second is valid with at most three
+  digits, e.g. ``ss.000``.
 * A format has at most four sections. Only the last section can have ``@``. The fourth section has no number and no date.
 * The exponent has a capital ``E``, e.g. ``0.00E+00``.
 * The languages ``[$-F800]`` and ``[$-x-sysdate]`` select the long date of the culture. The languages ``[$-F400]`` and
@@ -584,16 +585,16 @@ The number format of ``TEXT`` has these rules:
 * A condition reads the longest number after its sign, e.g. ``[>1,5]`` is ``[>1]`` in English. It is valid in the first two
   sections.
 * If a format has two conditions and no other section, a number that meets none of them is ``#VALUE!``. With one section, the
-  result has the format ``General``.
+  result has the format ``General``. With one section for numbers and a section for texts, e.g. ``[>5]0;@``, it is ``#VALUE!``.
 * An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
-* A slash without digits or a part of a date gives ``#VALUE!``. The function also refuses a fraction after a decimal point,
-  e.g. ``0.0 ?/?``.
+* A slash without digits or a part of a date gives ``#VALUE!``. The function also refuses a fraction after a
+  placeholder for decimal places, e.g. ``0.0 ?/?``.
 * The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
 * A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
   has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.
-* The names of the Japanese eras need the language ``[$-411]`` or the culture ``ja-JP``, e.g.
+* The names of the Japanese eras need a Japanese language, e.g. ``[$-411]``, or the culture ``ja-JP``, e.g.
   ``TEXT(DATE(2019,5,1),"[$-411]ggge")`` gives ``令和1``.
 * A fraction of ``0`` has no sign, if the format has no whole number, e.g. ``0/0``.
 * A fraction with a fixed denominator, e.g. ``?/8``, and a numerator above 32,767 is ``#VALUE!``.
@@ -604,7 +605,8 @@ The number format of ``TEXT`` has these rules:
   a date give ``#VALUE!``, except in the 1904 date system.
 * ``bb`` and ``bbbb`` are the Buddhist year, e.g. ``TEXT(45000.5,"bbbb")`` is ``2566``. ``上午/下午`` is the Chinese form of
   ``AM/PM``.
-* The digits of ``[DBNum1]`` are not supported.
+* ``[DBNum1]``, ``[DBNum2]`` and ``[DBNum3]`` need a Japanese, Chinese or Korean language in the format. For example,
+  ``TEXT(12,"[DBNum1][$-804]0")`` is ``一二``.
 
 Forecasts with exponential smoothing
 ====================================

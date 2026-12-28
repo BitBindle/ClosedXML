@@ -84,11 +84,6 @@ internal readonly struct SignificantDigits
             : ReadScaled(value < 0, number, wholeBits);
     }
 
-    /// <summary>
-    /// Get a number with only the 15 digits that Excel shows. A zero and a number that is not normal do not change.
-    /// </summary>
-    internal static double Limit(double number) => double.IsNormal(number) ? Read(number).ToDouble() : number;
-
     private static SignificantDigits ReadWithWholePart(bool isNegative, ulong whole, ulong fraction)
     {
         var magnitude = GetMagnitude(whole);
