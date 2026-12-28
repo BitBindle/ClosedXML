@@ -1359,6 +1359,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal AnyValue EvaluateReferenceText(string text, bool isA1, CalcContext ctx)
         {
+            // The text T[[@Sales]] is the form of ClosedXML for a column. Excel needs an apostrophe before the character.
+            if (ThisRowOperator.HasColumnWithoutApostrophe(text))
+                return XLError.CellReference;
+
             ValueNode root;
             try
             {

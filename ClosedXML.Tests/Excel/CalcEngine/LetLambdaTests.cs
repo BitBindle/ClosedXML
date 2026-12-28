@@ -459,7 +459,7 @@ public class LetLambdaTests
     {
         var formula = new string('=', 100_000);
         Assert.Catch<Exception>(() => XLWorkbook.EvaluateExpr(formula));
-        Assert.AreEqual(formula + "D1#", FormulaTransformation.ReplaceDynamicArrayOperators(formula + "D1#"));
+        Assert.AreEqual(formula + "D1#", FormulaTransformation.GetFileText(formula + "D1#"));
     }
 
     [TestCase("SUM(Round2(A1:A3))", 6.76)]

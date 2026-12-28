@@ -30,7 +30,7 @@ namespace ClosedXML.Excel
             String value = formula.Value;
 
             if (formula.IsFormula)
-                return FormulaTransformation.ReplaceDynamicArrayOperators(value);
+                return FormulaTransformation.GetFileText(value);
 
             if (
                 value.StartsWith("\"") && value.EndsWith("\"") ||

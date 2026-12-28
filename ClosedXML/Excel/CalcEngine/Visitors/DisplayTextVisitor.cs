@@ -163,8 +163,7 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             if (specifier.Contains('@'))
             {
                 // The formula has T[[@a]] for the single column @a, but a user writes T['@a].
-                var isSingleColumn = specifier.StartsWith("[[@") && ThisRowOperator.GetEnd(specifier, 1) == specifier.Length - 2;
-                context.Replace(position, specifier.Length, Quote(isSingleColumn ? specifier[1..^1] : specifier));
+                context.Replace(position, specifier.Length, Quote(ThisRowOperator.IsSingleColumn(specifier) ? specifier[1..^1] : specifier));
             }
 
             return null;

@@ -164,11 +164,17 @@ internal static partial class FormulaTransformation
     }
 
     /// <summary>
+    /// Get the text for a file from a formula of the workbook. <see cref="ReadFileText"/> is the opposite.
+    /// </summary>
+    /// <param name="formula">The formula in A1 form.</param>
+    internal static string GetFileText(string formula) => ThisRowOperator.RemoveColumnBrackets(ReplaceDynamicArrayOperators(formula));
+
+    /// <summary>
     /// Replace the operators <c>#</c> and <c>@</c> with their functions (e.g. <c>SUM(D1#)</c> with
     /// <c>SUM(_xlfn.ANCHORARRAY(D1))</c>). A formula in a file can't have the operators.
     /// </summary>
     /// <param name="formula">The formula in A1 form.</param>
-    internal static string ReplaceDynamicArrayOperators(string formula)
+    private static string ReplaceDynamicArrayOperators(string formula)
     {
         // Most formulas don't have the operators, so don't parse them.
         if (!MightContainOperator(formula))

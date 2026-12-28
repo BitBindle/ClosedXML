@@ -1055,13 +1055,13 @@ namespace ClosedXML.Excel.CalcEngine
                     // Excel checks the size before it reads the text, and also for a text that it ignores.
                     var delimiter = count == 0 ? string.Empty : delimiters[count - 1];
                     if (result.Length + delimiter.Length > XLHelper.CellTextLimit)
-                        return XLError.IncompatibleValue;
+                        return XLError.Calculation;
 
                     if (!value.ToText(ctx.Culture).TryPickT0(out var text, out error))
                         return error;
 
                     if (result.Length + delimiter.Length + text.Length > XLHelper.CellTextLimit)
-                        return XLError.IncompatibleValue;
+                        return XLError.Calculation;
 
                     if (ignoresEmpty && text.Length == 0)
                         continue;
@@ -1072,7 +1072,7 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // Excel also checks the size for a blank cell. Only a blank cell after the last text can change the result.
                 if (skipsBlank && count > 0 && result.Length + delimiters[count - 1].Length > XLHelper.CellTextLimit && ctx.IsLastValueBlank(arg))
-                    return XLError.IncompatibleValue;
+                    return XLError.Calculation;
             }
 
             return result.ToString();

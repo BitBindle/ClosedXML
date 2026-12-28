@@ -14,6 +14,11 @@ internal static class ThisRowOperator
     private const string Operator = "[@";
 
     /// <summary>
+    /// The start of a column with a second pair of brackets.
+    /// </summary>
+    private const string ColumnStart = "[[@";
+
+    /// <summary>
     /// The text that a user writes for <c>@</c> in a column name. The parser does not read the apostrophe before <c>@</c>.
     /// </summary>
     private const string QuotedOperator = "'@";
@@ -35,6 +40,80 @@ internal static class ThisRowOperator
     internal static string AddColumnBrackets(string formula)
     {
         return HasOperator(formula) ? Replace(formula, isUserText: false) : formula;
+    }
+
+    /// <summary>
+    /// Get the text of a file from a formula of the workbook. For example, <c>T[[@A]]</c> becomes <c>T[@A]</c>, as Excel writes it.
+    /// A file has the operator as <c>[#This Row]</c>, so the text has only one meaning there.
+    /// </summary>
+    internal static string RemoveColumnBrackets(string formula)
+    {
+        if (!formula.Contains(ColumnStart, StringComparison.Ordinal))
+            return formula;
+
+        var text = formula.AsSpan();
+        var replaced = new StringBuilder(formula.Length);
+        var copied = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c is '"' or '\'')
+            {
+                // A text, or the name of a sheet.
+                var length = text[(i + 1)..].IndexOf(c);
+                if (length < 0)
+                    break;
+
+                i += length + 1;
+            }
+            else if (c == '[')
+            {
+                var end = GetEnd(text, i);
+                if (end < 0)
+                    break;
+
+                if (IsSingleColumn(text[i..(end + 1)]))
+                {
+                    replaced.Append(text[copied..i]).Append(text[(i + 1)..end]);
+                    copied = end + 1;
+                }
+
+                i = end;
+            }
+        }
+
+        return replaced.Append(text[copied..]).ToString();
+    }
+
+    /// <summary>
+    /// Is the text in the brackets of a reference one column with <c>@</c> at the start and a second pair of brackets, e.g.
+    /// <c>[[@A]]</c>?
+    /// </summary>
+    internal static bool IsSingleColumn(ReadOnlySpan<char> brackets)
+    {
+        return brackets.StartsWith(ColumnStart) && GetEnd(brackets, 1) == brackets.Length - 2;
+    }
+
+    /// <summary>
+    /// Does the text of one reference have a column with <c>@</c> at the start, but without an apostrophe before it? The operator
+    /// <c>@</c> is only after the first bracket.
+    /// </summary>
+    internal static bool HasColumnWithoutApostrophe(ReadOnlySpan<char> reference)
+    {
+        var first = reference.IndexOf('[');
+        if (first < 0)
+            return false;
+
+        for (var i = first + 1; i < reference.Length; i++)
+        {
+            // An apostrophe is before a special character of a name.
+            if (reference[i] == '\'')
+                i++;
+            else if (reference[i..].StartsWith(Operator))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool HasOperator(string formula)

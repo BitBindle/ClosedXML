@@ -136,8 +136,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * ``IXLCell.FormulaReference`` of the cell of the formula is the spill range of
   the last calculation. You can't set it.
 * The operator ``#`` after a reference to the cell of the formula gives the spill
-  range, e.g. ``SUM(C1#)``. After a cell with a normal formula, it gives only this cell. For each other cell, the
-  result is ``#REF!``.
+  range, e.g. ``SUM(C1#)``. After a cell with a normal formula, it gives only this cell. After the first
+  cell of an array formula, it gives the range of the formula. For each other cell, the result is ``#REF!``.
 * A file has functions for the operators ``#`` and ``@``. The save writes
   ``_xlfn.ANCHORARRAY(C1)`` for ``C1#``, and ``_xlfn.SINGLE(A1:A3)`` for ``@A1:A3``.
   The load puts the operator ``#`` back if the
@@ -356,9 +356,10 @@ The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an addit
 
 * If the lookup value is an array, each item of the result uses only the first number. So
   ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
-* If one of the numbers is not valid, the complete result is the error of the first such number, e.g. ``#REF!`` for
-  ``SUM(VLOOKUP(2,A1:B9,{1,3},FALSE))``. If the lookup is the complete normal formula, it uses only the first number. So
-  ``VLOOKUP(2,A1:B9,{1,3},FALSE)`` gives the value of the first column in a cell.
+* A normal formula uses only the first number. So ``SUM(VLOOKUP(2,A1:B9,{1,2},FALSE))`` is the value of the first column. An
+  array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all numbers.
+* If one of these numbers is not valid, the complete result is the error of the first such number. For example, the array
+  formula ``VLOOKUP(2,A1:B9,{1,3},FALSE)`` is ``#REF!``.
 
 The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
 has no such cell or the cell has no number, the result is ``#REF!``.
@@ -430,7 +431,10 @@ The functions read their arguments as Excel does:
   ``XIRR``.
 * The delimiter of ``TEXTJOIN`` can be a range, a range of sheets or an array. The function uses the delimiters one after the other, and then
   it starts again with the first one. For example, ``TEXTJOIN({",",";"},TRUE,"a","b","c","d")`` is ``a,b;c,d``.
-* If the result has more than 32,767 characters, ``TEXTJOIN`` gives ``#VALUE!`` and ``CONCAT`` gives ``#CALC!``.
+* If a condition of ``IFS`` is an array, a blank cell in the result is ``0``. ``IF`` and ``SWITCH`` keep it blank.
+* ``SHEETS`` of a range of sheets, e.g. ``SHEETS(Jan:Mar!A1)``, also counts the chart sheets in the range. ``SUM`` and the other
+  functions use only the worksheets.
+* If the result has more than 32,767 characters, ``CONCAT`` and ``TEXTJOIN`` give ``#CALC!``.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``. An error in an earlier argument comes first. For example, ``MROUND(#REF!,)`` is ``#REF!``.
 * ``GCD``, ``IMPRODUCT``, ``IMSUM``, ``LCM`` and ``MULTINOMIAL`` ignore an argument without a value after the first one. For
