@@ -281,10 +281,13 @@ overload with records to find the formula cells that use such an operation:
   functions. The letters can have an accent, e.g. ``ǽ`` and ``aé``.
 * ``UNIQUE``, ``GROUPBY`` and ``PIVOTBY`` of a text with one of the characters in the last three points.
 * ``TEXT``, ``FIXED``, ``DOLLAR`` and ``USDOLLAR`` of a number.
-* ``TEXT`` of a text, if the format has a letter, e.g. ``[Red]@``.
+* ``TEXT`` of a text or a logical value, if the format has a letter, a separator, a space or an
+  apostrophe, e.g. ``[Red]@``.
 * ``NUMBERVALUE`` without the third argument, if the text has no letter, e.g.
   ``,,``.
 * ``ARRAYTOTEXT`` of an array with more than one item.
+* ``FORMULATEXT`` of a cell with a formula.
+* ``SEARCH``, if both texts have ``i``, ``I``, ``ı`` or ``İ``.
 * A text of ``GROUPBY`` and ``PIVOTBY`` for a total or for a generated header.
 * ``UPPER``, ``LOWER`` and ``PROPER`` of a text with ``i``, ``I``, ``ı`` or
   ``İ``.
@@ -298,6 +301,7 @@ overload with records to find the formula cells that use such an operation:
   pattern of .NET.
 * A text whose search with one of these functions needs too much time.
 * A criterion of a database function longer than 255 characters, e.g. of ``DSUM``.
+* A criterion of a database function that is a formula below an unknown or empty label.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
 * A criterion of a database function with a ``~`` at the end and without a comparison such as ``=`` or ``<>``.
 * Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``.
@@ -314,6 +318,11 @@ The conversion of a number to a text keeps at most 15 significant digits, e.g.
 ``=0.1+0.2&""`` gives ``0.3``. The text has no exponent if it has 20 characters
 or less. This applies to ``&`` and to each text argument of a function, e.g.
 ``CONCAT`` or ``LEN``.
+
+The minus sign in the result of a formula is a hyphen in each culture. Some
+cultures of .NET have a different sign, e.g. ``sv-SE``. The methods
+``XLCellValue.ToString`` and ``IXLCell.GetFormattedString`` use the sign of the
+culture.
 
 Hidden rows in SUBTOTAL and AGGREGATE
 =====================================
@@ -349,7 +358,7 @@ that reads the cell and the saved file get the serial date of the date system:
 
    var number = ws.Cell("A2").GetDouble();           // 42370
    var date = ws.Cell("A2").GetValue<DateTime>();    // 2020-01-02
-   var text = ws.Evaluate("TEXT(A1,\"yyyy-mm-dd\")"); // 2020-01-01
+   var text = ws.Evaluate("TEXT(A1,\"yyyy-mm-dd\")"); // 2020-01-01 in English
 
 These rules apply to the other values:
 
@@ -399,7 +408,8 @@ negative serial date and for a text without a date.
   counts the days from 2002-01-02 to 2005-01-01. ``ACCRINT``, ``COUPNUM``, ``TBILLEQ``,
   ``TBILLPRICE`` and ``TBILLYIELD`` do not add the day.
 * ``TEXT`` formats a negative serial date with a minus sign, e.g.
-  ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02``.
+  ``=TEXT(-1,"yyyy-mm-dd")`` gives ``-1904-01-02`` in English. The letters of the
+  number format depend on the language of the culture.
 * ``EDATE``, ``EOMONTH`` and ``YEARFRAC`` use the date that is 1462 days before the
   date of a text, e.g. ``=EDATE("2024-03-15",0)`` gives the serial date of
   2020-03-14. Use ``DATE`` or ``DATEVALUE`` to get the correct date. A text without

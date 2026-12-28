@@ -13,6 +13,7 @@ ClosedXML uses these parts of DnaCalc:
 - The lists of smoothing parameters and the steps of the exponential smoothing.
 - The rules for a text with two or three fields of a date, e.g. `1jan5`.
 - The names of months and days, and the texts for `AM/PM`, that Excel writes for each language.
+- The letters for the parts of a date that `TEXT` accepts in each language.
 - The rules for the arguments of `GETPIVOTDATA`.
 - The sizes of the units of `CONVERT` and the steps of the conversion.
 - The steps of the functions of complex numbers, e.g. `IMSQRT`, and their limits.
@@ -31,9 +32,21 @@ ClosedXML uses these parts of DnaCalc:
 - The steps of `MOD`, `RANDBETWEEN` and the matrix functions `MDETERM`, `MINVERSE` and `MMULT`. They are in `MathTrig.cs`
   and `MatrixFactorization.cs`.
 - The steps of the conversion between a number and its 15 decimal digits.
+- The rules for an array or a range in the third argument of `VLOOKUP`, `HLOOKUP` and `MATCH`. They are in `Lookup.cs` and
+  `ClosedXML/Excel/CalcEngine/FunctionDefinition.cs`.
+- The rules of `TRANSPOSE` in a normal formula and of `INDEX` with one index. Also the rules of the errors of `SUMPRODUCT` and
+  of a constant condition in the database functions. They are in `Lookup.cs`, `MathTrig.cs`, `Database.cs`, `Criteria.cs`
+  and `ClosedXML/Excel/CalcEngine/CalculationVisitor.cs`.
+- The rules of `MODE`, `DVAR`, `DSTDEV` and `NUMBERVALUE`, and of the quantifier `{,2}` of a regular expression. They are in
+  `Statistical.cs`, `Database.cs`, `Text.cs` and `PcreTranslator.cs`.
+- The order of the errors of `PERCENTILE.EXC`, the very small significance of the `CEILING` and `FLOOR` functions, and the
+  exponent 0 of `POWER`. They are in `Statistical.cs`, `MathTrig.cs` and `XLMath.cs`.
+- The implicit intersection of `FVSCHEDULE`, `Z.TEST`, `TEXTBEFORE`, `TEXTAFTER` and `TEXTSPLIT`. It is in `Financial.cs`,
+  `Statistical.cs` and `Text.cs`.
 - The steps of the regression functions `LINEST`, `LOGEST`, `TREND` and `GROWTH`.
 - The steps of the functions of samples, e.g. `GEOMEAN`, `TRIMMEAN`, `CORREL`, `KURT`, `T.TEST` and `Z.TEST`. They are in
   `Statistical.cs`.
+- The rules for a valid number format of `TEXT`.
 - Recorded results of Excel, in the tests. The tests of `GETPIVOTDATA` have a workbook with
   recorded results and a part of a different workbook.
 
@@ -54,6 +67,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `ElementaryMath.cs`
 - `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
+- `FormatSection.cs`
 - `Financial.cs`
 - `GammaFunction.cs`
 - `IncompleteBeta.cs`
@@ -62,6 +76,7 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `InternalRateOfReturn.cs`
 - `LanguageNames.Table.cs`
 - `LeastSquares.cs`
+- `LocalFormatCode.cs`
 - `MatrixFactorization.cs`
 - `NormalDistribution.cs`
 - `PivotTableData.cs`

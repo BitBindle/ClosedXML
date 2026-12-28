@@ -108,6 +108,7 @@ public class LocalNumberTextTests
     [TestCase("ja-JP", "24時00分", null)]
     [TestCase("ja-JP", "8時70分", null)]
     [TestCase("ko-KR", "1시 30분", 0.0625)]
+    [TestCase("ko-KR", "22:30:15.5", null)] // A date can have points, so a time can't
     [TestCase("ko-KR", "1시 30분 15초", 5415 / 86400d)]
     [TestCase("ko-KR", "1시30분", null)]
     [TestCase("ja-JP", "1月2日", 46024)]

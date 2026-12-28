@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ClosedXML.Excel.CalcEngine.Functions
 {
@@ -25,10 +26,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             RegisterDatabaseFunction("DMAX", Adapt(Statistical.Max)); // Returns the maximum value from selected database entries
             RegisterDatabaseFunction("DMIN", Adapt(Statistical.Min)); // Returns the minimum value from selected database entries
             RegisterDatabaseFunction("DPRODUCT", Adapt(MathTrig.Product)); // Multiplies the values in a particular field of records that match the criteria in a database
-            RegisterDatabaseFunction("DSTDEV", Adapt(Statistical.StDev)); // Estimates the standard deviation based on a sample of selected database entries
+            RegisterDatabaseFunction("DSTDEV", AdaptSample(Statistical.StDev)); // Estimates the standard deviation based on a sample of selected database entries
             RegisterDatabaseFunction("DSTDEVP", Adapt(Statistical.StDevP)); // Calculates the standard deviation based on the entire population of selected database entries
             RegisterDatabaseFunction("DSUM", Adapt(MathTrig.SumWithoutCorrection)); // Adds the numbers in the field column of records in the database that match the criteria
-            RegisterDatabaseFunction("DVAR", Adapt(Statistical.Var)); // Estimates variance based on a sample from selected database entries
+            RegisterDatabaseFunction("DVAR", AdaptSample(Statistical.Var)); // Estimates variance based on a sample from selected database entries
             RegisterDatabaseFunction("DVARP", Adapt(Statistical.VarP)); // Calculates variance based on the entire population of selected database entries
 
             void RegisterDatabaseFunction(string name, CalcEngineFunction function)
@@ -55,6 +56,22 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 return aggregate(ctx, args, new TallyValues(values));
             };
+        }
+
+        /// <summary>
+        /// Create a database function for a sample. One number is not a sample, so the result is <c>#DIV/0!</c>, also if the
+        /// square of the number is too large. <c>VAR</c> and <c>STDEV</c> return <c>#NUM!</c> for such a number. An error in a
+        /// record stays the result.
+        /// </summary>
+        private static CalcEngineFunction AdaptSample(Aggregate aggregate)
+        {
+            return Adapt((ctx, args, tally) =>
+            {
+                var result = aggregate(ctx, args, tally);
+                return result.TryPickError(out var error) && error == XLError.NumberInvalid && tally is TallyValues { HasOneNumber: true }
+                    ? XLError.DivisionByZero
+                    : result;
+            });
         }
 
         private static AnyValue Count(CalcContext ctx, Span<AnyValue> args, Func<ScalarValue, bool> isCounted)
@@ -159,7 +176,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             var databaseColumns = new int?[criteria.Width];
             for (var column = 0; column < criteria.Width; ++column)
-                databaseColumns[column] = FindColumn(ctx, database, criteria[0, column]);
+            {
+                // An empty text is not the label of a column, also if a column has an empty label.
+                var label = criteria[0, column];
+                if (!label.IsText || label.GetText().Length > 0)
+                    databaseColumns[column] = FindColumn(ctx, database, label);
+            }
 
             var rows = new List<List<(int Column, Criteria Criteria)>>(criteria.Height - 1);
             for (var row = 1; row < criteria.Height; ++row)
@@ -170,15 +192,15 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 for (var column = 0; column < criteria.Width; ++column)
                 {
                     var criterion = criteria[row, column];
-                    if (criterion.IsBlank || (criterion.IsText && criterion.GetText().Length == 0))
+                    if (criterion.IsBlank)
                         continue;
 
                     if (databaseColumns[column] is not { } databaseColumn)
                     {
-                        // The criterion is a condition, not a value of a column. A constant text is not a true condition.
-                        if (criterion.IsText && IsConstantCell(ctx, criteriaArgument, row, column))
+                        // The criterion is a condition, not a value of a column.
+                        if (IsConstantCell(ctx, criteriaArgument, row, column))
                         {
-                            canMatch = false;
+                            canMatch &= IsTrueCondition(criterion);
                             continue;
                         }
 
@@ -196,6 +218,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             return rows;
+        }
+
+        /// <summary>
+        /// Is the constant a true condition? The text <c>TRUE</c> also is, but no other text.
+        /// </summary>
+        private static bool IsTrueCondition(ScalarValue constant)
+        {
+            if (constant.IsText)
+            {
+                // Excel reads a logical value only in the language of the application.
+                CalculationRecorder.Current?.Locale();
+                return string.Equals(constant.GetText(), "TRUE", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return constant.IsLogical ? constant.GetLogical() : constant.IsNumber && constant.GetNumber() != 0;
         }
 
         /// <summary>
@@ -268,6 +305,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             {
                 _values = values;
             }
+
+            internal bool HasOneNumber => _values.Count(static value => value.IsNumber) == 1 && !_values.Exists(static value => value.IsError);
 
             public OneOf<T, XLError> Tally<T>(CalcContext ctx, Span<AnyValue> args, T initialState)
                 where T : ITallyState<T>

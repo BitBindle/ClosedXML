@@ -512,7 +512,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return Functions.XLMath.ToZeroIfSubnormal(number);
 
                 if (text.Length <= ScalarValue.MaxNumberDigits)
-                    return ConvertDigits(number);
+                    return Functions.XLMath.ToZeroIfSubnormal(ScalarValue.ConvertDigits(text, number));
 
                 // White space can be between the sign and the number.
                 text = text[text.IndexOfAny(".0123456789")..];
@@ -521,10 +521,8 @@ namespace ClosedXML.Excel.CalcEngine
                 if (ScalarValue.CutDigits(cutText))
                     number = Math.CopySign(double.Parse(cutText, NumberStyles.Float, CultureInfo.InvariantCulture), number);
 
-                return ConvertDigits(number);
+                return Functions.XLMath.ToZeroIfSubnormal(ScalarValue.ConvertDigits(cutText, number));
             }
-
-            private static double ConvertDigits(double number) => Functions.XLMath.ToZeroIfSubnormal(Functions.SignificantDigits.Limit(number));
 
             private static XLError GetErrorValue(ReadOnlySpan<char> error)
             {

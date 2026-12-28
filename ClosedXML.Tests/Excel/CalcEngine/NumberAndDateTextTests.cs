@@ -313,7 +313,7 @@ public class NumberAndDateTextTests
         Assert.AreEqual(0.1, ws.Evaluate("ABS(\"( 10 % )\")"));
     }
 
-    private static CultureInfo CreateSouthAfrica()
+    internal static CultureInfo CreateSouthAfrica()
     {
         // The separators of Windows. The data of .NET can have other ones.
         var culture = (CultureInfo)CultureInfo.GetCultureInfo("en-ZA").Clone();

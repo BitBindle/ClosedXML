@@ -39,7 +39,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         internal const int MaxTextLength = 32767;
 
-        private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue | FunctionFlags.ArrayParameters;
+        private const FunctionFlags DelimiterFlags = FunctionFlags.Range | FunctionFlags.Future | FunctionFlags.KeepsSingleValue;
 
         public static void Register(FunctionRegistry ce)
         {
@@ -137,8 +137,8 @@ namespace ClosedXML.Excel.CalcEngine
                 CalculationRecorder.Current?.Locale();
             }
 
-            // The strict format is an array in a formula, e.g. {1,"a";2,"b"}. A list has the separator of the language.
-            var separator = isStrict ? "," : ctx.Culture.NumberFormat.NumberDecimalSeparator == "," ? "; " : ", ";
+            // The strict format is an array in a formula, e.g. {1,"a";2,"b"}. A list has the separator of the arguments.
+            var separator = isStrict ? LocalFormulaText.GetColumnSeparator(ctx.Culture).ToString() : LocalFormulaText.GetListSeparator(ctx.Culture) + " ";
             var rowSeparator = isStrict ? ";" : separator;
             var result = new StringBuilder(isStrict ? "{" : string.Empty);
             for (var row = 0; row < array.Height; ++row)
@@ -191,7 +191,7 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Get the text of a value. The strict format is the text in a formula, so it does not depend on the language.
+        /// Get the text of a value. The strict format is the text in a formula, so a text has quotes.
         /// </summary>
         private static string ToText(CalcContext ctx, ScalarValue value, bool isStrict)
         {
@@ -202,7 +202,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return $"\"{text.Replace("\"", "\"\"")}\"";
 
             // Only an error has no text.
-            _ = value.ToText(isStrict ? CultureInfo.InvariantCulture : ctx.Culture).TryPickT0(out var result, out _);
+            _ = value.ToText(ctx.Culture).TryPickT0(out var result, out _);
             return result!;
         }
 
@@ -473,7 +473,7 @@ namespace ClosedXML.Excel.CalcEngine
             // The separators of a number depend on the locale.
             CalculationRecorder.Current?.Locale();
 
-            var culture = ctx.Culture;
+            var culture = ctx.NumberTextCulture;
             if (suppressComma)
             {
                 culture = (CultureInfo)culture.Clone();
@@ -735,7 +735,7 @@ namespace ClosedXML.Excel.CalcEngine
 
             var wildcard = new Wildcard(findText);
             ReadOnlySpan<char> text = withinText.AsSpan().Slice(startIndex);
-            var firstIdx = wildcard.Search(text);
+            var firstIdx = wildcard.Search(text, ctx.Culture);
             if (firstIdx < 0)
                 return XLError.IncompatibleValue;
 
@@ -828,14 +828,18 @@ namespace ClosedXML.Excel.CalcEngine
             // Non-convertible values are turned to string
             if (!value.ToNumber(ctx).TryPickT0(out var number, out _) || value.IsLogical)
             {
-                // The format of a text is the last section of the format, e.g. ">@<".
-                if (value.IsText && !string.IsNullOrWhiteSpace(format))
+                // The format of a text is the last section of the format, e.g. ">@<". A logical value has no format, but the format
+                // must be valid.
+                if ((value.IsText || value.IsLogical) && !string.IsNullOrWhiteSpace(format))
                 {
-                    // The names of colors and the meaning of some letters depend on the language, e.g. in "[Rot]@".
-                    if (format.Any(char.IsLetter))
+                    // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
+                    // For example, a space in a fraction is not valid in French.
+                    if (format.Any(static c => char.IsLetter(c) || c is '.' or ',' or ' ' or '\'' or '\u2019' or '\u202F' or '\uFF0C' or '\uFF0E'))
                         CalculationRecorder.Current?.Locale();
 
-                    return FormatValue(TextFormat.TryCreate(format, ctx.Culture), value.GetText());
+                    var textFormat = TextFormat.TryCreate(format, ctx.Culture);
+                    if (textFormat is null || value.IsText)
+                        return FormatValue(textFormat, value.IsText ? value.GetText() : string.Empty);
                 }
 
                 return value
@@ -868,7 +872,7 @@ namespace ClosedXML.Excel.CalcEngine
 
                 try
                 {
-                    return numberFormat.Format(formattedValue, ctx.Culture, ctx.Use1904DateSystem);
+                    return numberFormat.Format(formattedValue, ctx.NumberTextCulture, ctx.Use1904DateSystem);
                 }
                 catch
                 {
@@ -1183,13 +1187,13 @@ namespace ClosedXML.Excel.CalcEngine
             if (groupSeparator.Length == 0)
                 return XLError.IncompatibleValue;
 
-            if (text.Length == 0)
-                return 0;
-
             var decimalSep = decimalSeparator[0];
             var groupSep = groupSeparator[0];
             if (decimalSep == groupSep)
                 return XLError.IncompatibleValue;
+
+            if (text.Length == 0)
+                return 0;
 
             // Protect against taking up too much stack in stackalloc
             if (text.Length > ScalarValue.MaxNumberTextLength)
@@ -1203,19 +1207,32 @@ namespace ClosedXML.Excel.CalcEngine
             foreach (var c in text)
             {
                 ctx.ThrowIfCancelled();
-                if (c == decimalSep)
+                if (c is ' ' or '\t' or '\n' or '\r')
                 {
-                    // Only the first decimal separator is the separator of the culture
-                    textSpan[newLength++] = !decimalSeen ? cultureDecimalSeparator : c;
+                    // Excel ignores these characters, also if one of them is a separator.
+                }
+                else if (c == decimalSep)
+                {
+                    textSpan[newLength++] = cultureDecimalSeparator;
                     decimalSeen = true;
                 }
                 else if (c == groupSep && !decimalSeen)
                 {
                     // Do nothing. Skip all group separators before first encounter of decimal one
                 }
-                else if (c is not (' ' or '\t' or '\n' or '\r'))
+                else if (char.IsWhiteSpace(c) || char.IsControl(c))
                 {
                     // Excel does not ignore the other spaces, e.g. a no-break space.
+                    return XLError.IncompatibleValue;
+                }
+                else if (char.GetUnicodeCategory(c) == UnicodeCategory.Format && !ctx.Culture.NumberFormat.NegativeSign.Contains(c))
+                {
+                    // The minus sign of some cultures has a mark for the direction, e.g. in Hebrew.
+                    CalculationRecorder.Current?.Locale();
+                    return XLError.IncompatibleValue;
+                }
+                else
+                {
                     textSpan[newLength++] = c;
                 }
             }
@@ -1267,7 +1284,7 @@ namespace ClosedXML.Excel.CalcEngine
                 rounded = -0d;
 
             // The format of .NET for the language en-US has a minus sign, but Excel has parentheses.
-            var format = ctx.Culture.NumberFormat;
+            var format = ctx.NumberTextCulture.NumberFormat;
             if (ctx.Culture.Name == "en-US" && format.CurrencyNegativePattern == 1)
             {
                 format = (NumberFormatInfo)format.Clone();

@@ -87,6 +87,7 @@ internal class Criteria
             var criteriaText = criteria.GetText();
             var (prefix, comparison) = GetComparison(criteriaText);
             var operandText = criteriaText[prefix.Length..];
+            var hasForeignEuro = HasForeignEuro(operandText, culture);
             if (CalculationRecorder.Current is { } recorder)
             {
                 // Only a database function accepts a longer text, and the result of Excel can be different.
@@ -95,9 +96,13 @@ internal class Criteria
 
                 if (LocaleNames.Contains(operandText.Trim()))
                     recorder.Locale();
+
+                // The number can be equal in a culture that writes the euro on this side.
+                if (hasForeignEuro)
+                    recorder.LocaleIfDigit(operandText);
             }
 
-            var operand = ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
+            var operand = hasForeignEuro ? operandText : ScalarValue.Parse(operandText, culture, timeProvider, use1904DateSystem);
             return new Criteria(comparison, operand, culture, timeProvider, use1904DateSystem);
         }
 
@@ -107,6 +112,19 @@ internal class Criteria
             return new Criteria(Comparison.Equal, 0, culture, timeProvider, use1904DateSystem);
 
         return new Criteria(Comparison.None, criteria, culture, timeProvider, use1904DateSystem);
+
+        static bool HasForeignEuro(string text, CultureInfo culture)
+        {
+            // VALUE reads the euro in each culture and on each side of the number, but a criterion does not read "€5" in the recorded
+            // cultures. None of them writes the euro there, so the euro of the culture on its usual side is still a part of a number.
+            if (!text.Contains('\u20AC'))
+                return false;
+
+            var format = culture.NumberFormat;
+            var isFirst = text.AsSpan().TrimStart(" -+(").StartsWith("\u20AC");
+            var isFirstInCulture = format.CurrencyPositivePattern is 0 or 2;
+            return format.CurrencySymbol != "\u20AC" || isFirst != isFirstInCulture;
+        }
 
         static (string Prefix, Comparison Comparison) GetComparison(string criteriaText)
         {
@@ -122,10 +140,14 @@ internal class Criteria
 
     /// <summary>
     /// Create a criteria for a cell of a criteria range of a database function. A text without a comparison
-    /// matches each text that starts with it, e.g. <c>Dav</c> matches <c>Davis</c>.
+    /// matches each text that starts with it, e.g. <c>Dav</c> matches <c>Davis</c>. So an empty text matches each text, but
+    /// not a blank cell or a number.
     /// </summary>
     internal static Criteria CreateForDatabase(ScalarValue criteria, CultureInfo culture, TimeProvider timeProvider, bool use1904DateSystem)
     {
+        if (criteria.IsText && criteria.GetText().Length == 0)
+            return new Criteria(Comparison.Equal, "*", culture, timeProvider, use1904DateSystem);
+
         var result = Create(criteria, culture, timeProvider, use1904DateSystem);
         if (result._comparison != Comparison.None || !result._value.IsText)
             return result;
@@ -210,10 +232,10 @@ internal class Criteria
 
     private bool CompareText(ScalarValue value, string actual)
     {
-        // A text criterion can be the name of a logical or an error value in another language. The order of two
-        // texts depends on the language. EqualsText records the equality of two texts.
+        // A text criterion can be the name of a logical or an error value in another language, but the pattern * is not. The order
+        // of two texts depends on the language. EqualsText records the equality of two texts.
         if (CalculationRecorder.Current is { } recorder &&
-            (value.IsLogical || value.IsError || (value.IsText && _comparison is not (Comparison.Equal or Comparison.None or Comparison.NotEqual))))
+            (((value.IsLogical || value.IsError) && actual != "*") || (value.IsText && _comparison is not (Comparison.Equal or Comparison.None or Comparison.NotEqual))))
             recorder.Locale();
 
         if (!value.IsText)

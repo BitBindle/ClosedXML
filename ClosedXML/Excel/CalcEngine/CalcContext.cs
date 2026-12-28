@@ -127,6 +127,9 @@ internal sealed class CalcContext
     /// </summary>
     public CultureInfo Culture { get; }
 
+    /// <inheritdoc cref="XLCalcEngine.NumberTextCulture"/>
+    internal CultureInfo NumberTextCulture => CalcEngine.NumberTextCulture;
+
     /// <summary>
     /// The clock of the calculation (e.g. for <c>TODAY</c> or a date text without a year).
     /// </summary>

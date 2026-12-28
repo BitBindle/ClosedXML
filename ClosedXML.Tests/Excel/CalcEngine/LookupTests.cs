@@ -1282,7 +1282,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("SUM(INDEX({1,2;3,4},2))", 7)]
         [TestCase("INDEX({1,2;3,4},2)", 3)]
         [TestCase("SUM(INDEX({1,2;3,4},0))", 10)]
-        [TestCase("SUM(INDEX(A1:B2,2))", 7)]
+        [TestCase("SUM(INDEX(A1:B2*1,2))", 7)]
         [TestCase("INDEX({1,2,3},2)", 2)]
         [TestCase("INDEX({1;2;3},2)", 2)]
         [Issue("189")]

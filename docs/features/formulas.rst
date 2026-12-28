@@ -179,7 +179,7 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
 * An exact match of ``XLOOKUP`` and ``XMATCH``, ``UNIQUE``, the operator ``=`` and a criterion
   of ``COUNTIF`` without a wildcard have the same equality. For example, ``ß`` is equal to ``ss``.
   In a Turkish or an Azerbaijani culture, a criterion also finds ``I`` with ``i``, but the operator
-  ``=`` does not.
+  ``=`` does not. There, ``SEARCH`` does not find ``I`` with ``i``.
   An exact match of ``MATCH``, ``VLOOKUP`` and ``HLOOKUP`` compares the characters without case.
 
 Spill range
@@ -276,7 +276,11 @@ uses repeated squares, a different power uses a logarithm, and a negative power 
 A product, a quotient or a power below 2.2250738585072014E-308 is ``0``. A sum, a difference, ``EXP`` and a positive
 power that uses a logarithm can be smaller. A number below this limit in the text of a formula is also ``0``.
 The operator ``/`` gives ``#DIV/0!`` for a divisor below this limit, and ``QUOTIENT`` gives ``#NUM!``.
+``CEILING.MATH``, ``FLOOR.MATH``, ``CEILING.PRECISE``, ``FLOOR.PRECISE`` and ``ISO.CEILING`` give ``#DIV/0!`` for such a
+significance.
+
 ``IF``, ``NOT`` and ``SIGN`` read a positive number below 2\ :sup:`-1026` (approximately 1.39E-309) as ``0``.
+``^`` and ``POWER`` also do this for the exponent 0, so the result is ``#NUM!``.
 
 Functions with the steps of Excel
 =================================
@@ -342,8 +346,27 @@ result of a function or an operator. The other functions then read all these res
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
-Only ``INDEX`` still uses the first item of an array. A range in an argument of one value is still the cell in the same row or
-column.
+Only ``INDEX`` still uses the first item of an array.
+
+``INDEX`` of a range with more than one row and more than one column needs two indexes. So ``INDEX(A1:C3,2)`` is ``#REF!``,
+and ``INDEX(A1:C3,2,0)`` is the second row. An array needs only one index, e.g. ``INDEX({1,2;3,4},2)``.
+
+The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an additional rule:
+
+* If the lookup value is an array, each item of the result uses only the first number. So
+  ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
+* If one of the numbers is not valid, the complete result is the error of the first such number, e.g. ``#REF!`` for
+  ``VLOOKUP(2,A1:B9,{1,3},FALSE)``.
+
+The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
+has no such cell or the cell has no number, the result is ``#REF!``.
+
+A range in an argument of one value is still the cell in the same row or column.
+
+``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
+Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.
+The same applies to a range with an operator, e.g. ``A1:A3*1``, in ``FVSCHEDULE``, ``Z.TEST``, ``ZTEST``, ``TEXTBEFORE``,
+``TEXTAFTER`` and ``TEXTSPLIT``.
 
 All rows after the last used row of the sheet have the same result. The calculation of a full column needs only one of them.
 For example, ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` only for the used rows and for one more row.
@@ -409,7 +432,7 @@ The functions read their arguments as Excel does:
   ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``UNIQUE``, ``WRAPCOLS`` and ``WRAPROWS``.
 * Functions such as ``SUM``, ``MAX``, ``NPV`` and ``AND`` read the single values before the arrays and the references. So
   ``SUM(B2,"a")`` is ``#VALUE!``, also if ``B2`` has a different error. ``MODE`` also reads a single cell before a larger
-  range.
+  range. If the single cell is blank, the result is ``#VALUE!``. A single cell with a text or a logical value has no effect.
 * ``AND``, ``OR`` and ``XOR`` skip a text that is not ``TRUE`` or ``FALSE``, e.g. in ``AND(TRUE,"x")``. If no argument has
   a logical value, the result is ``#VALUE!``.
 * A union is ``#VALUE!`` in ``MODE``, ``MODE.MULT``, ``MODE.SNGL``, ``COUNTBLANK`` and the functions with a criterion, e.g.
@@ -433,7 +456,8 @@ The functions read their arguments as Excel does:
   a formula converts to a number, and to the parts of a complex number. A cell with a number keeps all digits.
 * A number in a formula is not always the nearest number of its text. For example, ``=4022800.8089836`` is
   ``4022800.8089835998``, as in Excel. The same applies to a text that a formula or a method such as
-  ``GetValue<double>()`` converts to a number.
+  ``GetValue<double>()`` converts to a number. The zeros at the end have an effect, e.g. ``VALUE("538.9231957760")`` is
+  ``538.9231957760001``.
 * A formula, a cell and a file can have the error ``#GETTING_DATA``. ClosedXML never calculates this error.
 * A text for a number of ``1E308`` or more is ``#VALUE!``. The same applies to a text below ``1E-309`` that is not
   zero. The rule uses the number without its sign. A text between ``1E-309`` and ``2.2250738585072014E-308`` is ``0``.
@@ -458,6 +482,12 @@ The functions read their arguments as Excel does:
   the next day.
 * The euro is a currency symbol in each culture, e.g. ``"12€"*1``. The symbol of the culture must be on the side of the
   number where the culture writes it. So ``"1$"*1`` is ``#VALUE!`` in the culture ``en-US``.
+* A criterion reads the euro only if the culture writes it on this side. So ``COUNTIF(A1:A9,"€5")`` does not count the number
+  5 in the cultures ``en-US`` and ``de-DE``. Excel has this result for ``"€5"``. Its results for other criteria are not
+  recorded.
+* In some cultures, the separator of a date is a point. There, and in Korean, a time can't have a point after its minutes or
+  seconds. For example, ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. Beside a date, the point and the digits
+  after the seconds have no effect.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
@@ -499,11 +529,39 @@ The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a lon
 The number format of ``TEXT`` has these rules:
 
 * A character outside of ASCII and a letter without a meaning are a part of the text, e.g. ``TEXT(123,"0円")``.
-* The names of the colors and the name ``General`` can be in English or in the language of the culture, e.g.
-  ``[Rot]`` in the culture ``de-DE``.
+* The letters of a date are the letters of the language of the culture. In the culture ``de-DE``, write
+  ``TEXT(A1,"TT.MM.JJJJ")``. There, ``TEXT(A1,"yyyy")`` gives the text ``yyyy``, because ``y`` is not a letter of a date in
+  German. Excel does the same with the region of Windows.
+* ClosedXML knows the letters of these languages: Czech, Danish, Dutch, Finnish, French, German, Hungarian, Italian, Norwegian,
+  Polish, Portuguese, Russian, Spanish, Swedish and Turkish. For the other languages, it uses the English letters.
+* The decimal separator and the group separator are also those of the culture. With ``1234.5`` in ``A1`` and the culture
+  ``de-DE``, ``TEXT(A1,"#.##0,00")`` gives ``1.234,50``, and ``TEXT(A1,"#,##0.00")`` gives ``1234,5000``.
+* If the group separator is a space, e.g. in ``fr-FR``, a space after a digit has the function of the comma in English.
+  A space after the last digit divides the number by 1,000. With ``1234567`` in ``A1``, ``TEXT(A1,"# ##0 k")`` gives ``1 235k``.
+  For the full number, write the space in quotes, e.g. ``# ##0" kg"``. A percentage has the same rule, e.g. ``0" "%``.
+  These rules are recorded in an Excel with the region South Africa.
+* In such a culture, a fraction with a space, e.g. ``# ?/?``, is ``#VALUE!``. A no-break space (U+00A0) is a text.
+* A space before the currency symbol of the culture is a text, also if the symbol is in brackets. For example,
+  ``TEXT(A1,"# ##0 €")`` gives ``1 234 567 €`` in the culture ``fr-FR``.
+* For the same result in each culture, set the culture of the calculation, e.g.
+  ``CultureInfo.CurrentCulture = CultureInfo.InvariantCulture``.
+* The names of the colors can be in English or in the language of the culture, e.g. ``[Rot]`` in the culture ``de-DE``.
+  The name ``General`` has the same rule, but it is ``#VALUE!`` in French, German and Japanese.
+  In Turkish, Excel reads the letters of ``General`` one by one.
 * The function does not write the fill character after ``*``.
-* These formats give ``#VALUE!``: the letter ``n`` without quotes, an unknown name in brackets, more than 127 decimal
-  places, a slash without digits or a part of a date, and a fraction with a decimal point.
+* Excel reads the complete format. So a section that is not valid gives ``#VALUE!`` for each value, also for a text.
+* A section has only one kind of parts: the parts of a number, the parts of a date or ``@``. For example, ``0 mmm`` is
+  ``#VALUE!``. The fraction of a second is valid with at most three digits, e.g. ``ss.000``.
+* A format has at most four sections. Only the last section can have ``@``. The fourth section has no number and no date.
+* The exponent has a capital ``E``, e.g. ``0.00E+00``.
+* The languages ``[$-F800]`` and ``[$-x-sysdate]`` select the long date of the culture. The languages ``[$-F400]`` and
+  ``[$-x-systime]`` select the time.
+* A condition reads the longest number after its sign, e.g. ``[>1,5]`` is ``[>1]`` in English. It is valid in the first two
+  sections.
+* An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
+* A slash without digits or a part of a date and a fraction with a decimal point also give ``#VALUE!``.
+* The letter ``n`` without quotes is also ``#VALUE!``, if it is not a letter of a date in the language.
+* A date after a decimal point or a slash is also ``#VALUE!``, e.g. ``jj/mm`` in English.
 * A text of more than 255 characters for a number is ``#VALUE!``. ``FIXED`` and ``DOLLAR`` have the same limit.
 * A language in the format, e.g. ``[$-407]`` or ``[$-de-DE]``, selects the names of the months and the days that Excel
   has for this language. For example, ``TEXT(DATE(2023,3,1),"[$-407]mmm")`` gives ``Mrz``.
@@ -658,6 +716,9 @@ The text of a formula
 ``FORMULATEXT`` gives the formula of a cell as Excel shows it. The text has no prefix of a file, e.g. ``=SORT(A1:A9)``
 for ``_xlfn._xlws.SORT(A1:A9)``. An array formula is in braces, e.g. ``{=A1:A3*2}``.
 
+The text has the separators of the current culture, e.g. ``=SUM(1,5;{1,5\2;3\4})`` in the culture ``de-DE``. The names of the
+functions are in English. ``ARRAYTOTEXT`` and ``VALUETOTEXT`` use the same separators.
+
 * A change of the formula, a new name of a sheet and an insert of cells mark ``FORMULATEXT`` as dirty, although the
   value of the cell can be the same. A protection of the sheet does not.
 * The result is ``#N/A`` for a cell without a formula, for a formula with more than 8,192 characters and for a hidden
@@ -691,6 +752,7 @@ the pattern to a pattern of .NET.
 * The pattern of .NET is longer than the pattern of the formula. If it has more than 500,000 characters, the result is
   ``#VALUE!``. The limit for a usual text is approximately 2,800 times ``\S`` or 12,000 times ``\w``. For a text with an
   emoji, it is 2,700 times ``\b``.
+* The quantifier ``{,2}`` is the same as ``{0,2}``. Spaces and tabs can be before and after its numbers.
 * The language of the workbook does not change the result.
 
 References to a different workbook

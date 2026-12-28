@@ -43,6 +43,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("\"DEC1\"+0", Locale)]
         [TestCase("IFERROR(DATEVALUE(\"JAN\"),0)")]
         [TestCase("COUNTIF(B1:B3,\">1\")", Locale)]
+        [TestCase("COUNTIF(B1:B3,\"\u20AC5\")", Locale)]
         // A number or a logical value to a text.
         [TestCase("\"a\"&1", Locale)]
         [TestCase("\"a\"&TRUE", Locale)]
@@ -51,12 +52,20 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("TEXT(\"abc\",\"0\")")]
         [TestCase("TEXT(\"abc\",\">@<\")")]
         [TestCase("TEXT(\"abc\",\"[Red]@\")", Locale)]
+        [TestCase("TEXT(\"abc\",\"''@\")", Locale)]
+        [TestCase("TEXT(TRUE,\"[Rot]0\")", Locale)]
+        [TestCase("TEXT(\"abc\",\"@\uFF0E\")", Locale)]
+        [TestCase("TEXT(\"abc\",\"0 ?/?\")", Locale)]
         [TestCase("IFERROR(TEXT(\"abc\",\"[Rot]@\"),0)", Locale)]
         // The separators of the culture decide if the text is 0 or an error.
         [TestCase("NUMBERVALUE(\",,\")", Locale)]
         [TestCase("NUMBERVALUE(\",,\",\".\")", Locale)]
         [TestCase("NUMBERVALUE(\",,\",\".\",\",\")")]
         [TestCase("NUMBERVALUE(\" \")")]
+        [TestCase("NUMBERVALUE(\"\u00A0\")", Locale)]
+        [TestCase("NUMBERVALUE(\"\u202F\")", Locale)]
+        [TestCase("NUMBERVALUE(\"\u200E-5\",\".\",\",\")", Locale)]
+        [TestCase("NUMBERVALUE(\"\u00A05\",\".\",\",\")")]
         [TestCase("IFERROR(NUMBERVALUE(\"abc\"),0)")]
         [TestCase("FIXED(1)", Locale)]
         [TestCase("DOLLAR(1)", Locale)]
@@ -114,6 +123,9 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [TestCase("COUNTIF(D1,\"k?wI\")", Locale)]
         [TestCase("MATCH(\"kiwi\",A1:A3,0)")]
         [TestCase("COUNTIF(D1,\"k*\")")]
+        [TestCase("SEARCH(\"i\",\"XI\")", Locale)]
+        [TestCase("SEARCH(\"x\",\"XI\")")]
+        [TestCase("FORMULATEXT(E1)", Locale)]
         [TestCase("MATCH(\"plum\",A1:A3,0)")]
         // The case of a text with the letter i.
         [TestCase("UPPER(\"i\")", Locale)]
@@ -132,6 +144,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         // A label of a database function, when the label and a column both have the letter i. A text criterion with a
         // ~ at the end.
         [TestCase("DCOUNTA(D1:D2,\"KIWI\",A1:A3)", Locale)]
+        [TestCase("DCOUNTA({\"pear\";TRUE},\"pear\",VSTACK(\"pear\",\"\"))")]
+        [TestCase("DCOUNTA({\"pear\";TRUE},\"pear\",VSTACK(\"pear\",\"x\"))", Locale)]
         [TestCase("DCOUNTA({\"pear\";1},\"pear\",{\"pear\";\"a~\"})", Engine)]
         // Each kind once for each cell, in the order of the kinds.
         [TestCase("\"1\"+\"2\"+LEN(1)+COUNTIF(A1:A3,\"a~b\")+DCOUNTA(A1:A3,1,VSTACK(A1,REPT(\"a\",256)))", Locale, Engine)]
