@@ -173,6 +173,7 @@ public class FileReferenceTests
     [TestCase("SUM(T['@x])")]
     [TestCase("SUM(T[[x]:['@x]])")]
     [TestCase("SUM(T[['@x]:[x]])")]
+    [TestCase("SUM(T[['@x]:x])")]
     [TestCase("SUM(T[[#Data],['@x]])")]
     [TestCase("SUM(T[a'@b])")]
     [TestCase("T[@['@x]]")]

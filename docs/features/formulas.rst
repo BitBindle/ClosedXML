@@ -738,6 +738,7 @@ functions are in English. ``ARRAYTOTEXT`` and ``VALUETOTEXT`` use the same separ
 * A structured reference to this row has the short form, e.g. ``=T[@a]`` for ``T[[#This Row],[a]]`` and
   ``=T[@[a b]:[c]]`` for ``T[[#This Row],[a b]:[c]]``. In the table ``T``, the text is ``=[@a]``. A change of a table
   marks ``FORMULATEXT`` as dirty. The text for a reference to the full table is ``=ROWS(T)`` and not ``=ROWS(T[])``.
+* The name of a column has an apostrophe before ``@``, e.g. ``=SUM(T['@a])`` for ``SUM(T[[@a]])``.
 * The names of functions, the references, the logical values and the errors are in upper case. A number has at most 15
   digits, but a number that needs an exponent keeps its text. The names of sheets are as in the workbook, with
   apostrophes only if a name needs them. The names of parameters have the case of their definition.
