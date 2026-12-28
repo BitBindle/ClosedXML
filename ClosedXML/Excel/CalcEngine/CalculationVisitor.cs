@@ -132,9 +132,11 @@ namespace ClosedXML.Excel.CalcEngine
                     : fn.CallAsArray(context, args);
 
                 // Excel has a different error for a range of sheets that is the result of a function.
-                return result.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, IsFunctionResult: false }
-                    ? reference.ToFunctionResult()
-                    : GroupItemResults.Select(functionNode.Name, result);
+                if (result.TryPickReference(out var reference, out _) && reference is { IsThreeDimensional: true, IsFunctionResult: false })
+                    return reference.ToFunctionResult();
+
+                result = GroupItemResults.Select(functionNode.Name, result);
+                return fn.HasOneResultForOperator ? FirstResultArray.Create(context, result) : result;
             }
             finally
             {
@@ -151,9 +153,9 @@ namespace ClosedXML.Excel.CalcEngine
             try
             {
                 foreach (var (name, value) in node.Names)
-                    context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, GroupItemResults.ToFirstValue(value.Accept(context, this)));
+                    context.LocalNames = new LocalNames<AnyValue>(context.LocalNames, name, GroupItemResults.ToFirstValue(FirstResultArray.ToAll(value.Accept(context, this))));
 
-                return GroupItemResults.Select("LET", node.Result.Accept(context, this));
+                return FirstResultArray.Create(context, GroupItemResults.Select("LET", FirstResultArray.ToAll(node.Result.Accept(context, this))));
             }
             finally
             {
@@ -175,7 +177,7 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue Visit(CalcContext context, NameNode node)
         {
             if (node.Prefix is not null || !FunctionLambda.HasPrefix(node.Name))
-                return node.GetValue(context);
+                return FirstResultArray.Create(context, node.GetValue(context));
 
             // The parameters of LET and LAMBDA are names, so a call with values is not possible.
             var function = node.Name[FunctionLambda.Prefix.Length..];
@@ -289,9 +291,9 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 var args = new AnyValue[arguments.Count];
                 for (var i = 0; i < args.Length; ++i)
-                    args[i] = arguments[i].Accept(context, this);
+                    args[i] = FirstResultArray.ToAll(arguments[i].Accept(context, this));
 
-                return lambda.Call(context, args);
+                return FirstResultArray.Create(context, lambda.Call(context, args));
             }
             catch (ExpressionParseException ex) when (ex.IsTooDeep && context.LambdaDepth == 0)
             {

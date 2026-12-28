@@ -58,7 +58,7 @@ internal abstract class LambdaArray : ScalarArray
             if (caller.LambdaDepth >= MaxDepth)
                 throw new ExpressionParseException("A lambda calls itself too many times.") { IsTooDeep = true };
 
-            return Evaluate(caller, args);
+            return FirstResultArray.ToAll(Evaluate(caller, args));
         }
         catch (ExpressionParseException ex) when (ex.IsTooDeep && isOutermost)
         {

@@ -319,13 +319,13 @@ namespace ClosedXML.Excel.CalcEngine
         /// Implicit intersection for arguments of functions that don't accept range as a parameter (Excel 2016).
         /// </summary>
         /// <returns>
-        /// Unchanged value for anything other than reference, <see cref="GroupResultArray"/> and <see cref="RangeItemsArray"/>. Reference is
-        /// changed into a single cell/#VALUE!, and <see cref="RangeItemsArray"/> into the result for ranges with this change.
+        /// Unchanged value for anything other than reference, <see cref="GroupResultArray"/> and <see cref="FirstResultArray"/>. Reference is
+        /// changed into a single cell/#VALUE!, and <see cref="FirstResultArray"/> into its first result.
         /// </returns>
         public AnyValue ImplicitIntersection(CalcContext context)
         {
-            if (TryPickArray(out var items) && items is RangeItemsArray rangeItems)
-                return rangeItems.GetIntersected();
+            if (TryPickArray(out var results) && results is FirstResultArray firstResult)
+                return firstResult.GetFirst();
 
             return Match(
                 () => Blank,
@@ -354,8 +354,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (!TryPickArray(out var array) || array is LambdaArray)
                 return ImplicitIntersection(context);
 
-            if (array is RangeItemsArray rangeItems)
-                return rangeItems.GetIntersected().ImplicitIntersectionOperator(context);
+            if (array is FirstResultArray firstResult)
+                return firstResult.GetFirst().ImplicitIntersectionOperator(context);
 
             return array.HasReferences ? NestedArray.GetFirstValue(array.GetItem(0, 0)).ImplicitIntersection(context) : array[0, 0].ToAnyValue();
         }
