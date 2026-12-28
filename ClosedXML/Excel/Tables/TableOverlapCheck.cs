@@ -69,7 +69,7 @@ internal static class TableOverlapCheck
     }
 
     /// <summary>
-    /// Excel does not have the command "Delete" for the header row of a table. A delete of the full table removes the table.
+    /// In Excel, the command "Delete" is not available for the header row of a table. A delete of the full table removes the table.
     /// </summary>
     private static void ThrowIfDeletesHeaderRow(XLWorksheet sheet, IReadOnlyList<XLCellShift> shifts)
     {

@@ -86,6 +86,21 @@ public class TableHeaderRowDeleteTests
         CollectionAssert.AreEqual(new[] { "One", "Two" }, table.Fields.Select(field => field.Name));
     }
 
+    [Test]
+    [Issue("251")]
+    public void Transpose_can_not_delete_the_header_row_without_the_table()
+    {
+        using var wb = CreateTable();
+        var ws = wb.Worksheet(1);
+        ws.Cell("A1").Value = "first";
+
+        // The new range has two rows, so the transpose deletes the rows below it.
+        var exception = Assert.Throws<InvalidOperationException>(() => ws.Range("B1:C4").Transpose(XLTransposeOptions.MoveCells));
+
+        StringAssert.Contains("header row of the table 'T'", exception!.Message);
+        Assert.AreEqual(("first", "B3:C6"), (ws.Cell("A1").GetText(), ws.Table("T").RangeAddress.ToString()));
+    }
+
     /// <summary>
     /// Creates the table T in B3:C6 with the columns One and Two, and a text in B8.
     /// </summary>

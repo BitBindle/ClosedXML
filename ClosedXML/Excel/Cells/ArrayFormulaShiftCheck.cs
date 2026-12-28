@@ -8,7 +8,8 @@ namespace ClosedXML.Excel
     /// Stops an insert, a delete, a clear or a write that changes only part of an array formula or a data table.
     /// Excel does not allow these operations, because the cells of an array formula must stay
     /// together as one rectangle. The checks of an insert and of a delete also stop a move of only
-    /// a part of a table. They also stop an overlap of tables or autofilters. See <see cref="TableOverlapCheck"/>.
+    /// a part of a table. They also stop an overlap of tables or autofilters, and a delete of a header row without its
+    /// table. See <see cref="TableOverlapCheck"/>.
     /// </summary>
     /// <remarks>
     /// The check uses lines and a cross span. For rows, a line is a row and the cross span is a
@@ -66,12 +67,12 @@ namespace ClosedXML.Excel
 
         /// <summary>
         /// Throw when a delete changes only part of an array formula. Also throw when it moves only part of a table, or puts a
-        /// table on a different table or autofilter.
+        /// table on a different table or autofilter. For the header row of a table, see <see cref="TableOverlapCheck"/>.
         /// </summary>
         /// <param name="sheet">The sheet of the delete.</param>
         /// <param name="rows"><c>true</c> when the delete moves cells up, <c>false</c> when it moves cells left.</param>
         /// <param name="deleted">The deleted cells.</param>
-        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table, or puts a table on cells of a different table or autofilter.</exception>
+        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table, puts a table on cells of a different table or autofilter, or deletes a header row without its table.</exception>
         internal static void ThrowIfDeleteSplits(XLWorksheet sheet, bool rows, Area deleted)
         {
             if (sheet.ArrayFormulaChecksSuspended > 0)
@@ -107,7 +108,7 @@ namespace ClosedXML.Excel
         /// <c>false</c> when the caller deletes the range objects, because the sheet moves a range object after each delete.
         /// </param>
         /// <returns>An object that resumes the check when you dispose it, or <c>null</c> for one part.</returns>
-        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table, or puts a table on cells of a different table or autofilter.</exception>
+        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table, puts a table on cells of a different table or autofilter, or deletes a header row without its table.</exception>
         internal static IDisposable? BeginDeleteOfParts(IReadOnlyList<XLRangeBase> parts, bool rows, bool byFirstLineNumber)
         {
             // An earlier delete can make a range object not valid. The delete of that part does not change the cells.
@@ -719,7 +720,8 @@ namespace ClosedXML.Excel
             /// <returns>An object that resumes the check when you dispose it.</returns>
             /// <exception cref="InvalidOperationException">A step changes only part of an array formula,
             /// or the transpose moves cells of an array formula, or an array formula moves into a table. Or only some cells of a
-            /// table move, or a table moves to cells of a different table or of the autofilter of the sheet.</exception>
+            /// table move, or a table moves to cells of a different table or of the autofilter of the sheet. Or a table loses only
+            /// its header row.</exception>
             internal IDisposable Begin()
             {
                 if (_steps.Count > 0 && _sheet.ArrayFormulaChecksSuspended == 0)
