@@ -864,7 +864,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             return new ConstArray(items);
 
-            ScalarValue GetItem(int index) => isRowNumber ? table[index, found] : table[found, index];
+            ScalarValue GetItem(int index) => isRowNumber
+                ? ReferencesArray.GetValueOrFirstCell(table, index, found, ctx)
+                : ReferencesArray.GetValueOrFirstCell(table, found, index, ctx);
         }
 
         /// <summary>

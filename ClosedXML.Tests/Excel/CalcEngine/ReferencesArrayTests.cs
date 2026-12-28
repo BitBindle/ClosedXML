@@ -231,6 +231,15 @@ public class ReferencesArrayTests
     [TestCase("MAP(VSTACK(OFFSET(K1,{0;1},0),G1),LAMBDA(x,ISOMITTED(x)))", "FALSE;FALSE;FALSE")]
     [TestCase("REDUCE(0,VSTACK(OFFSET(K1,{0;1},0),G1),LAMBDA(a,x,a+ISOMITTED(x)))", "0")]
     [TestCase("AGGREGATE(9,4,A1,{1,2},{1;#N/A})", "#VALUE!,#VALUE!;#N/A,#N/A")]
+    [TestCase("AGGREGATE(9,4,A1,1/0,{1,#N/A})", "#DIV/0!,#DIV/0!")]
+    [TestCase("AGGREGATE(9,4,1/0,{1,#N/A})", "#DIV/0!,#DIV/0!")]
+    [TestCase("AGGREGATE(9,4,A1,{1,#N/A},1/0)", "#DIV/0!,#N/A")]
+    [TestCase("VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),{1,2},FALSE)", "2,10")]
+    [TestCase("SUM(VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),{1,2},FALSE))", "12")]
+    [TestCase("VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),{2},FALSE)", "10")]
+    [TestCase("HLOOKUP(2,VSTACK({1,2},OFFSET(K1,0,{0,1})),{1;2},FALSE)", "2;1000")]
+    [TestCase("XLOOKUP({1;2},{1;2},HSTACK(OFFSET(K1,{0;1},0),{5;6}))", "1;10")]
+    [TestCase("TAKE(OFFSET(K1,{0;1},0),{1;2})", "1;1")]
     [TestCase("ROW(XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),G1)))", "#VALUE!")]
     [TestCase("LAMBDA(x,ISOMITTED(x))(XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),G1)))", "FALSE")]
     [TestCase("XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),5))", "5")]
@@ -269,6 +278,24 @@ public class ReferencesArrayTests
         Assert.AreEqual(expected, CalculateDynamic(wb, formula));
     }
 
+    [TestCase("SUM({0})")]
+    [TestCase("COUNT({0})")]
+    [TestCase("SUMPRODUCT({0})")]
+    [TestCase("LARGE({0},1)")]
+    [TestCase("SUMIF({0},\">1\")")]
+    [TestCase("{0}*2")]
+    [TestCase("IFERROR({0},7)")]
+    [TestCase("MATCH(10,{0},0)")]
+    [TestCase("MAP({0},LAMBDA(x,ROW(x)))")]
+    [TestCase("MAP({{1}},LAMBDA(x,TAKE({0},1)))")]
+    [Issue("401")]
+    public void Part_of_an_array_with_only_references_has_the_result_of_the_references(string formula)
+    {
+        using var wb = CreateWorkbookWithReferences();
+        var expected = CalculateDynamic(wb, string.Format(formula, "OFFSET(K1,{0;1},0)"));
+        Assert.AreEqual(expected, CalculateDynamic(wb, string.Format(formula, "DROP(VSTACK(5,OFFSET(K1,{0;1},0)),1)")));
+    }
+
     [Test]
     [CancelAfter(20_000)]
     [Issue("401")]
@@ -278,7 +305,7 @@ public class ReferencesArrayTests
         Assert.AreEqual("50000", CalculateDynamic(wb, "ROWS(UNIQUE(OFFSET(Other!A1,SEQUENCE(50000)-1,0)))"));
     }
 
-    // The errors #N/A and #CALC! and a reference to the first row have no order without a cycle.
+    // The errors #N/A and #CALC! and a reference to the first row have no order without a cycle. The second result is not recorded.
     [TestCase("SORT(VSTACK(D1,OFFSET(A1,{0},0),D2))")]
     [TestCase("SORT(VSTACK(D2,OFFSET(A1,{0},0),D1))")]
     [Issue("401")]

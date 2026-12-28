@@ -366,7 +366,7 @@ namespace ClosedXML.Excel.CalcEngine
                     // as a result for the item, per tests with FILTERXML.
                     result[row, column] = itemResult.TryPickSingleOrMultiValue(out var scalarResult, out var arrayResult, ctx)
                         ? scalarResult
-                        : arrayResult[0, 0];
+                        : ReferencesArray.GetValueOrFirstCell(arrayResult, 0, 0, ctx);
                 }
             }, ctx);
 

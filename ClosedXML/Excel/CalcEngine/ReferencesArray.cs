@@ -81,6 +81,14 @@ internal sealed class ReferencesArray : Array
         return new ConstArray(values);
     }
 
+    /// <summary>
+    /// Get the value of an item. The value of a reference is its first cell.
+    /// </summary>
+    public static ScalarValue GetValueOrFirstCell(Array array, int row, int column, CalcContext ctx)
+    {
+        return array.HasReferences && array.GetItem(row, column).TryPickReference(out var reference, out _) ? GetFirstCell(reference, ctx) : array[row, column];
+    }
+
     private static ScalarValue GetFirstCell(Reference reference, CalcContext ctx)
     {
         var area = reference.Areas[0];

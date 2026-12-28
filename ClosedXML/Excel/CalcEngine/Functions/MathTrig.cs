@@ -1315,9 +1315,15 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // Only the first reference is not calculated for each item, e.g. AGGREGATE(9,4,A1,{1,2}) has two results.
                 Array? errors = null;
-                foreach (var argument in args[3..])
+                var hasItems = false;
+                for (var i = 2; i < args.Length; ++i)
                 {
-                    if (!argument.TryPickArray(out var items) || items is LambdaArray)
+                    Array? items;
+                    if (args[i].TryPickError(out var argumentError))
+                        items = new ScalarArray(argumentError, 1, 1);
+                    else if (i > 2 && args[i].TryPickArray(out items) && items is not LambdaArray)
+                        hasItems = true;
+                    else
                         continue;
 
                     if (errors is not null)
@@ -1332,7 +1338,7 @@ namespace ClosedXML.Excel.CalcEngine
                     errors = items;
                 }
 
-                return errors is null ? referenceError : errors.Apply(item => item.IsError ? item : referenceError, ctx);
+                return hasItems ? errors!.Apply(static item => item.IsError ? item : XLError.IncompatibleValue, ctx) : referenceError;
             }
 
             switch (function)
