@@ -841,7 +841,7 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             if (collection.TryPickT0(out var array, out var reference))
-                return GroupItemResults.Create(ctx, array, array.Apply(static item => item.IsError || item.IsText ? item : string.Empty, ctx));
+                return GroupItemResults.Create(ctx, array, array.Apply(static item => item.IsError || item.IsText ? item : string.Empty, ctx), ctx.HasGroupItemResultsOfValues);
 
             var area = reference.Areas[0];
             var cellValue = ctx.GetCellValue(area.Worksheet, area.FirstAddress.RowNumber, area.FirstAddress.ColumnNumber);

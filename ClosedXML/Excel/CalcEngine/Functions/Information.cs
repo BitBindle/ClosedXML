@@ -377,7 +377,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return ToNumber(scalar).ToAnyValue();
 
             if (collection.TryPickT0(out var array, out var reference))
-                return GroupItemResults.Create(ctx, array, array.Apply(static v => ToNumber(v), ctx));
+                return GroupItemResults.Create(ctx, array, array.Apply(static v => ToNumber(v), ctx), ctx.HasGroupItemResultsOfValues);
 
             var area = reference.Areas.First();
             var referenceValue = ctx.GetCellValue(area.Worksheet, area.FirstAddress.RowNumber, area.FirstAddress.ColumnNumber);
@@ -487,7 +487,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             if (coll.TryPickT0(out var array, out var reference))
-                return GroupItemResults.Create(ctx, array, array.Apply(x => f(x, ctx), ctx));
+                return GroupItemResults.Create(ctx, array, array.Apply(x => f(x, ctx), ctx), ctx.HasGroupItemResultsOfToolPak);
 
             if (!reference.TryGetSingleCellValue(out var cellValue, ctx))
                 return XLError.IncompatibleValue;

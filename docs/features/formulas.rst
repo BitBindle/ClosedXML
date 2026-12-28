@@ -760,7 +760,10 @@ The argument ``function`` accepts the name of a function or a lambda.
   texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give ``#VALUE!``.
 * If one function calculates several columns with values, the totals and subtotals of the columns in ``PIVOTBY`` are empty
   texts. With one function for each column with values, they have results.
-* An array as the result of a lambda is ``#VALUE!`` in its cell. A formula can read the items of this array. For example,
+* A formula can omit the row fields, the column fields or the values, e.g. ``PIVOTBY(A1:A9,,B1:B9,SUM)``. The result has no rows or
+  columns for them. Without row fields, the result has only the line of the total. If the depth of the row totals is 0, it is
+  ``#VALUE!``.
+* An array or a reference as the result of a lambda is ``#VALUE!`` in its cell. A formula can read the items of this array. For example,
   ``SUM(INDEX(GROUPBY(A1:A9,B1:B9,LAMBDA(x,{7,8}),0,0),1,2))`` is 15.
 * ``SUM``, ``COUNT``, ``COUNTA`` and ``PERCENTOF`` read all values of these arrays. Many functions that calculate one number from
   the values give ``#N/A``, e.g. ``MAX``, ``MEDIAN`` and ``AND``. ``SUMPRODUCT`` ignores the arrays. ``COVAR``
@@ -769,11 +772,13 @@ The argument ``function`` accepts the name of a function or a lambda.
   array formula and a dynamic array formula, they use all values. Excel saves ``INDEX(GROUPBY(...),1,2)*10`` as a normal formula.
   They also use all values in an argument of e.g. ``SUMPRODUCT``, and in a ``LAMBDA``. ``IFERROR``, ``IFNA``, the last argument of
   ``FILTER`` and a ``LET`` in the argument are exceptions. They use only the first value.
-* ``N``, ``T``, ``ISEVEN``, ``ISODD`` and the functions of the former Analysis ToolPak, e.g. ``EDATE``, are different. As a complete
-  dynamic array formula, they give ``#VALUE!`` for such an array. ``SUM(N(...))`` uses all values. A normal formula shows the first
-  value. In a ``LAMBDA``, these functions give all values.
-* If ``IF``, ``CHOOSE`` or ``LET`` returns these results, the cell and the operators use the first value. ``SUMPRODUCT`` uses all
-  values. ``SWITCH`` and ``IFS`` give all values.
+* ``N`` and ``T`` are different. As a complete normal formula, they give ``#VALUE!`` for such an array. A dynamic array formula shows
+  all values. ``SUM(N(...))`` uses all values.
+* ``ISEVEN``, ``ISODD`` and the functions of the former Analysis ToolPak, e.g. ``EDATE``, are the opposite. As a complete dynamic
+  array formula, they give ``#VALUE!``. A normal formula shows the first value. In a ``LAMBDA``, these functions give all values.
+* If ``IF``, ``CHOOSE`` or ``LET`` returns such a result with the error, the cell and the operators use the first value.
+  ``SUMPRODUCT`` uses all values. ``SWITCH`` and ``IFS`` give all values.
+* Two arrays as row fields are in the same group only if they have the same size and the same values.
 * A sort by a column with these arrays compares the items of the arrays, e.g. ``{5}`` is before ``{5,1}``. The arrays are after the
   logical values and before the errors.
 * A total sorts the rows of ``PIVOTBY`` only if the result has the column with the totals. The totals sort the outer groups of the

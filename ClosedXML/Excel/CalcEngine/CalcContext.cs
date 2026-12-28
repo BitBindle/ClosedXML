@@ -170,9 +170,21 @@ internal sealed class CalcContext
     internal bool IntersectsArrayOfGroup => !IsArrayFormula && LambdaDepth == 0;
 
     /// <summary>
-    /// Do some functions of a <see cref="GroupResultArray"/> have <see cref="GroupItemResults"/>?
+    /// Do <c>N</c> and <c>T</c> of a <see cref="GroupResultArray"/> have <see cref="GroupItemResults"/>? An array formula and an argument of a
+    /// function such as <c>SUMPRODUCT</c> use all results.
     /// </summary>
-    internal bool HasGroupItemResults => !HasArrayOperation && LambdaDepth == 0;
+    internal bool HasGroupItemResultsOfValues => IntersectsArrayOfGroup && !IsArrayCalculation;
+
+    /// <summary>
+    /// Do the functions of the former Analysis ToolPak have <see cref="GroupItemResults"/> for a <see cref="GroupResultArray"/>? A normal
+    /// formula uses the first result.
+    /// </summary>
+    internal bool HasGroupItemResultsOfToolPak => IsArrayFormula && !HasArrayOperation && LambdaDepth == 0;
+
+    /// <summary>
+    /// Is the result of an operator or a function for <see cref="GroupItemResults"/> also a <see cref="GroupItemResults"/>?
+    /// </summary>
+    internal bool KeepsGroupItemResults => HasGroupItemResultsOfValues || HasGroupItemResultsOfToolPak;
 
     /// <summary>
     /// Do the operators and the functions with one result for each item use only the first value of a <see cref="GroupResultArray"/>?

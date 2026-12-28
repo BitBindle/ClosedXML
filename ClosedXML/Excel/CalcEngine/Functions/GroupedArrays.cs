@@ -40,9 +40,9 @@ internal static class GroupedArrays
     private static AnyValue GroupBy(CalcContext ctx, Span<AnyValue> args)
     {
         // Excel returns the error of the values or of the function first.
-        if (!TryGetArrayWithoutError(args[1], ctx, out var values, out var error) ||
+        if (!TryGetFields(args[1], ctx, out var values, out var error, isValue: true) ||
             !TryGetColumns(ctx, args[2], values.Width, out var columns, out error) ||
-            !TryGetArray(args[0], ctx, out var rowKeys, out error) ||
+            !TryGetFields(args[0], ctx, out var rowKeys, out error) ||
             !TryGetHeaders(args, 3, ctx, out var headers, out error) ||
             !TryGetDepth(args, 4, ctx, rowKeys.Width, out var totalDepth, out error) ||
             !TryGetSortOrder(args, 5, ctx, rowKeys.Width, columns.Items.Length, out var sortOrder, out error) ||
@@ -87,10 +87,10 @@ internal static class GroupedArrays
 
     private static AnyValue PivotBy(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetArrayWithoutError(args[2], ctx, out var values, out var error) ||
+        if (!TryGetFields(args[2], ctx, out var values, out var error, isValue: true) ||
             !TryGetColumns(ctx, args[3], values.Width, out var columns, out error) ||
-            !TryGetArray(args[0], ctx, out var rowKeys, out error) ||
-            !TryGetArray(args[1], ctx, out var columnKeys, out error) ||
+            !TryGetFields(args[0], ctx, out var rowKeys, out error) ||
+            !TryGetFields(args[1], ctx, out var columnKeys, out error) ||
             !TryGetHeaders(args, 4, ctx, out var headers, out error) ||
             !TryGetDepth(args, 5, ctx, rowKeys.Width, out var rowTotalDepth, out error) ||
             !TryGetSortOrder(args, 6, ctx, rowKeys.Width, columns.Items.Length, out var rowSortOrder, out error) ||
@@ -106,9 +106,13 @@ internal static class GroupedArrays
 
         var rowAxis = new Axis(ctx, rowKeys, source, rowTotalDepth);
         var columnAxis = new Axis(ctx, columnKeys, source, columnTotalDepth);
-        var headerRows = (source.ShowsHeaders ? 2 : 0) + columnKeys.Width + (columns.HasLabels ? 1 : 0);
+        var showsColumnHeaders = source.ShowsHeaders && columnKeys.Width > 0;
+        var headerRows = (source.ShowsHeaders ? 1 : 0) + (showsColumnHeaders ? 1 : 0) + columnKeys.Width + (columns.HasLabels ? 1 : 0);
         var height = headerRows + (long)rowAxis.LineCount;
         var width = rowKeys.Width + (long)columnAxis.LineCount * columns.Items.Length;
+        if (width == 0)
+            return XLError.IncompatibleValue;
+
         if (!ArrayShape.IsValidSize(height, width))
             return XLError.NumberInvalid;
 
@@ -124,7 +128,7 @@ internal static class GroupedArrays
         AnyValue[,]? items = null;
         var result = ctx.AllocateArray<ScalarValue>((int)height, (int)width);
         var row = 0;
-        if (source.ShowsHeaders)
+        if (showsColumnHeaders)
         {
             // The headers of the column fields are next to each other.
             FillRow(result, row++, rowKeys.Width, i => i >= columnKeys.Width ? string.Empty : source.GetHeader(columnKeys, i, "Column Field"));
@@ -226,6 +230,19 @@ internal static class GroupedArrays
     }
 
     /// <summary>
+    /// Get the row fields, the column fields or the values. An omitted argument has no columns.
+    /// </summary>
+    private static bool TryGetFields(in AnyValue argument, CalcContext ctx, out Array fields, out XLError error, bool isValue = false)
+    {
+        if (!argument.IsBlank)
+            return isValue ? TryGetArrayWithoutError(argument, ctx, out fields, out error) : TryGetArray(argument, ctx, out fields, out error);
+
+        fields = OmittedFields.Instance;
+        error = default;
+        return true;
+    }
+
+    /// <summary>
     /// Get the columns of the result from the argument with the functions.
     /// </summary>
     private static bool TryGetColumns(CalcContext ctx, in AnyValue argument, int valueCount, out Columns columns, out XLError error)
@@ -254,11 +271,13 @@ internal static class GroupedArrays
         if (functions.Length > 1 && valueCount > 1 && functions.Length != valueCount)
             return false;
 
+        // Without values, the result has only the fields.
+
         var labels = vector?.Labels;
         if (labels is not null && (labels.Height != 1 || labels.Width != functions.Length))
             return false;
 
-        var items = new Column[Math.Max(functions.Length, valueCount)];
+        var items = new Column[valueCount == 0 ? 0 : Math.Max(functions.Length, valueCount)];
         for (var i = 0; i < items.Length; ++i)
             items[i] = new Column(valueCount == 1 ? 0 : i, functions[functions.Length == 1 ? 0 : i]);
 
@@ -294,9 +313,9 @@ internal static class GroupedArrays
         if (!TryGetNumber(args, index, 1, ctx, out var number, out error))
             return false;
 
-        // Excel does not round the depth.
+        // Excel does not round the depth. An axis without fields has only the line of the total.
         error = XLError.IncompatibleValue;
-        if (Math.Abs(number) > keyCount || number != Math.Truncate(number))
+        if (Math.Abs(number) > Math.Max(keyCount, 1) || number != Math.Truncate(number) || (keyCount == 0 && number == 0))
             return false;
 
         depth = (int)number;
@@ -346,13 +365,17 @@ internal static class GroupedArrays
     {
         source = default;
         error = XLError.IncompatibleValue;
-        var height = values.Height;
+        arrays = System.Array.FindAll(arrays, static x => x != OmittedFields.Instance);
+        if (arrays.Length == 0)
+            return false;
+
+        var height = arrays[0].Height;
         if (System.Array.Exists(arrays, x => x.Height != height))
             return false;
 
         // The first row has headers if a text is above a number.
         if (headers == Headers.Automatic)
-            headers = height > 1 && values[0, 0].IsText && values[1, 0].IsNumber ? Headers.Hidden : Headers.None;
+            headers = height > 1 && values != OmittedFields.Instance && values[0, 0].IsText && values[1, 0].IsNumber ? Headers.Hidden : Headers.None;
 
         var first = headers is Headers.Hidden or Headers.Shown ? 1 : 0;
         int[] rows;
@@ -441,6 +464,77 @@ internal static class GroupedArrays
 
             return values;
         }
+
+        /// <summary>
+        /// Get a number for each item of a column that is an array. Equal arrays have the same number. Other items have the number 0.
+        /// </summary>
+        /// <returns>The numbers, or <c>null</c> if no item can be an array.</returns>
+        internal int[]? ReadArrays(CalcContext ctx, Array array, int column)
+        {
+            if (!array.HasReferences)
+                return null;
+
+            var numbers = ctx.AllocateArray<int>(Rows.Length);
+            var arrays = new Dictionary<Array, int>(new ItemArrayComparer(ctx));
+            for (var i = 0; i < numbers.Length; ++i)
+            {
+                ctx.ThrowIfCancelled();
+                if (!array.GetItem(Rows[i], column).TryPickArray(out var item))
+                    continue;
+
+                if (!arrays.TryGetValue(item, out numbers[i]))
+                {
+                    numbers[i] = arrays.Count + 1;
+                    arrays.Add(item, numbers[i]);
+                }
+            }
+
+            return numbers;
+        }
+    }
+
+    /// <summary>
+    /// Compares arrays that are keys. Two arrays are equal if they have the same size and equal values.
+    /// </summary>
+    private sealed class ItemArrayComparer(CalcContext ctx) : IEqualityComparer<Array>
+    {
+        private readonly ScalarValueComparer _comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
+
+        public bool Equals(Array? x, Array? y)
+        {
+            if (x is null || y is null || x.Width != y.Width || x.Height != y.Height)
+                return x == y;
+
+            for (var row = 0; row < x.Height; ++row)
+            {
+                ctx.ThrowIfCancelled();
+                for (var column = 0; column < x.Width; ++column)
+                {
+                    var (left, right) = (x[row, column], y[row, column]);
+                    if (!left.HaveSameType(right) || _comparer.Compare(left, right) != 0)
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        public int GetHashCode(Array array)
+        {
+            var hash = new HashCode();
+            hash.Add(array.Height);
+            hash.Add(array.Width);
+
+            // The equality of texts depends on the language, so only the numbers are in the hash code.
+            foreach (var value in array)
+            {
+                ctx.ThrowIfCancelled();
+                if (value.IsNumber)
+                    hash.Add(value.GetNumber());
+            }
+
+            return hash.ToHashCode();
+        }
     }
 
     /// <summary>
@@ -491,7 +585,7 @@ internal static class GroupedArrays
             {
                 ctx.ThrowIfCancelled();
                 if (level <= keys!.UsedWidth)
-                    FindGroups(ctx, source.ReadColumn(ctx, keys, level - 1), level);
+                    FindGroups(ctx, source.ReadColumn(ctx, keys, level - 1), source.ReadArrays(ctx, keys, level - 1), level);
                 else
                     CopyGroups(ctx, level, isCopy: level - 1 > keys.UsedWidth);
             }
@@ -546,7 +640,11 @@ internal static class GroupedArrays
         /// <summary>
         /// Divide each group of the previous level by the next key. The first row of a group gives its key.
         /// </summary>
-        private void FindGroups(CalcContext ctx, ScalarValue[] column, int level)
+        /// <param name="ctx">The context of the formula.</param>
+        /// <param name="column">The keys. A key that is an array is <c>#VALUE!</c>.</param>
+        /// <param name="arrays">The numbers of the arrays from <see cref="Source.ReadArrays"/>.</param>
+        /// <param name="level">The level of the new groups.</param>
+        private void FindGroups(CalcContext ctx, ScalarValue[] column, int[]? arrays, int level)
         {
             var comparer = new LineComparer(new LiteralArray(column.Length, 1, column), ctx.Culture);
             var outerGroups = _groups[level - 1];
@@ -560,9 +658,13 @@ internal static class GroupedArrays
             for (var row = 0; row < column.Length; ++row)
             {
                 ctx.ThrowIfCancelled();
-                ref var firstGroup = ref firstGroups[HashCode.Combine(outerGroups[row], comparer.GetHashCode(row)) & (size - 1)];
+                var array = arrays?[row] ?? 0;
+                ref var firstGroup = ref firstGroups[HashCode.Combine(outerGroups[row], array, comparer.GetHashCode(row)) & (size - 1)];
                 var group = firstGroup - 1;
-                while (group >= 0 && (outerGroups[firstRows[group]] != outerGroups[row] || !comparer.Equals(firstRows[group], row)))
+                while (group >= 0 &&
+                       (outerGroups[firstRows[group]] != outerGroups[row] ||
+                        (arrays?[firstRows[group]] ?? 0) != array ||
+                        !comparer.Equals(firstRows[group], row)))
                     group = nextGroups[group] - 1;
 
                 if (group < 0)
@@ -859,15 +961,14 @@ internal static class GroupedArrays
             if (result.TryPickScalar(out var scalar, out var collection))
                 return scalar.ToAnyValue();
 
-            if (!collection.TryPickT0(out _, out var reference) && reference.TryGetSingleCellValue(out scalar, _ctx))
-                return scalar.ToAnyValue();
-
             // A cell of the result has one value, so an array is #VALUE! there, also with one item. Another function can read the array.
             if (result.TryPickArray(out var array))
                 return new GroupResultArray(array);
 
-            // Excel does not give the items of a range to all formulas.
-            CalculationRecorder.Current?.EngineDifference();
+            // A cell of the result also shows #VALUE! for a reference. Excel does not give the items of a range to all formulas.
+            if (!result.TryPickReference(out var reference, out _) || !reference.IsSingleCell())
+                CalculationRecorder.Current?.EngineDifference();
+
             return result;
         }
 
@@ -921,6 +1022,20 @@ internal static class GroupedArrays
         /// <param name="Rows">The rows of the array, sorted by their bucket.</param>
         /// <param name="Starts">The index of the first row of each bucket. The next item is the end.</param>
         private readonly record struct Buckets(int[] Rows, int[] Starts);
+    }
+
+    /// <summary>
+    /// The row fields, the column fields or the values that a formula omits. All rows are in one group.
+    /// </summary>
+    private sealed class OmittedFields : Array
+    {
+        internal static readonly OmittedFields Instance = new();
+
+        public override int Width => 0;
+
+        public override int Height => 0;
+
+        public override ScalarValue this[int y, int x] => throw new ArgumentOutOfRangeException(nameof(x));
     }
 
     /// <summary>
