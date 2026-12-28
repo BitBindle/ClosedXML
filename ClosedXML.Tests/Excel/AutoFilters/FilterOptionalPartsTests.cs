@@ -49,7 +49,7 @@ public class FilterOptionalPartsTests
 
     [TestCase("""<top10 val="2" filterVal="5" />""")]
     [TestCase("""<dynamicFilter type="aboveAverage" val="2.5" maxVal="5" />""")]
-    [Issue("310")]
+    [Issue("280")]
     public void Delete_of_a_different_column_with_a_condition_keeps_the_optional_value(string filter)
     {
         using var file = CreateFile($"""<filterColumn colId="0"><filters><filter val="1" /></filters></filterColumn><filterColumn colId="1">{filter}</filterColumn>""", isInTable: false);
@@ -61,7 +61,7 @@ public class FilterOptionalPartsTests
     }
 
     [Test]
-    [Issue("310")]
+    [Issue("280")]
     public void Delete_of_a_different_column_does_not_write_a_new_average()
     {
         using var wb = new XLWorkbook();

@@ -555,7 +555,8 @@ namespace ClosedXML.Excel
 
             var column = new XLFilterColumn(_autoFilter, _column)
             {
-                FilterType = FilterType,
+                // The property reports a change of the hidden rows, but no row changes.
+                _filterType = FilterType,
                 DynamicType = DynamicType,
                 TopBottomType = TopBottomType,
                 TopBottomPart = TopBottomPart,
