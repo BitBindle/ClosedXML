@@ -453,8 +453,8 @@ namespace ClosedXML.Excel.CalcEngine
                 return Invoke(ctx, args);
             }
 
-            var isGroupResult = HasGroupResult(args);
             ctx.HasArrayOperation |= !HasOnlyArraysOfGroups(args);
+            var isGroupResult = HasGroupResult(ctx, args);
 
             if (HasSingleResults && HasManyItems(args))
                 RejectLargeResults(ctx, args);
@@ -549,7 +549,7 @@ namespace ClosedXML.Excel.CalcEngine
                         result[row, column] = 0;
                 }
             }, ctx);
-            return isGroupResult && ctx.HasGroupItemResults ? new GroupItemResults(results) : results;
+            return isGroupResult ? new GroupItemResults(results) : results;
 
             AnyValue InvokeForItem(int row, int column)
             {
@@ -627,11 +627,14 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Is the result a <see cref="GroupItemResults"/>, if all arrays of the arguments are arrays of a group?
         /// </summary>
-        private bool HasGroupResult(Span<AnyValue> args)
+        private bool HasGroupResult(CalcContext ctx, Span<AnyValue> args)
         {
             for (var i = 0; i < args.Length; ++i)
             {
-                if (IsItemParameter(i, args.Length) && args[i].TryPickArray(out var array) && (array is GroupItemResults || (RefusesRanges && array is GroupResultArray)))
+                if (!IsItemParameter(i, args.Length) || !args[i].TryPickArray(out var array))
+                    continue;
+
+                if (array is GroupItemResults ? ctx.KeepsGroupItemResults : RefusesRanges && array is GroupResultArray && ctx.HasGroupItemResultsOfToolPak)
                     return true;
             }
 
