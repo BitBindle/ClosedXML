@@ -203,7 +203,7 @@ internal class StructuredReferenceDependencyTests
     {
         get
         {
-            yield return Change("Resize", (_, table) => table.Resize(table.Worksheet.Range("C4:E6")), 10);
+            yield return Change("Resize", (_, table) => table.Resize(table.Worksheet.Range("C4:E5")), 10);
             yield return Change("Remove", (_, table) => table.Worksheet.Tables.Remove("Data"), XLError.CellReference);
             yield return Change("Header cell", (_, table) =>
             {

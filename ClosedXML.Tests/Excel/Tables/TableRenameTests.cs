@@ -607,7 +607,7 @@ public class TableRenameTests
     }
 
     [TestCase("A1:B7", 7, 60)]
-    [TestCase("A1:B4", 4, 30)]
+    [TestCase("A1:B3", 4, 30)]
     [TestCase("B1:B5", 5, 60)]
     [Issue("317")]
     public void Resize_of_a_removed_table_with_a_new_name_keeps_its_totals(string range, int totalsRow, double expected)

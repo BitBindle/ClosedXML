@@ -179,8 +179,8 @@ public class FilterRowShiftTests
     {
         ("resize to more rows", table => table.Resize(table.Worksheet.Range("B2:B8")), "B2:B8", [3, 5, 11, 13]),
         ("hide and show the header row", table => { table.ShowHeaderRow = false; table.ShowHeaderRow = true; }, "B2:B6", [3, 5, 11, 13]),
-        ("resize to fewer rows", table => table.Resize(table.Worksheet.Range("B2:B5")), "B2:B5", [3, 13]),
-        ("resize to other rows", table => table.Resize(table.Worksheet.Range("B2:B4")), "B2:B4", [3, 13])
+        ("resize to fewer rows", table => table.Resize(table.Worksheet.Range("B2:B4")), "B2:B5", [3, 13]),
+        ("resize to other rows", table => table.Resize(table.Worksheet.Range("B2:B3")), "B2:B4", [3, 13])
     }.SelectMany(x => new[] { false, true }.Select(isTable =>
         new TestCaseData(isTable, x.Change, x.Table, x.HiddenRows).SetArgDisplayNames(isTable ? "table" : "sheet", x.Name))).ToArray();
 
@@ -367,7 +367,7 @@ public class FilterRowShiftTests
         ("delete of the row and then of a cell", table => { table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp); table.Worksheet.Range("B3").Delete(XLShiftDeletedCells.ShiftCellsUp); }, "B2:B4", [3]),
         ("delete of the row, Reapply", table => { table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp); table.AutoFilter.Reapply(); }, "B2:B5", [3, 5]),
         ("delete of the row, Clear", table => { table.Worksheet.Range("B6").Delete(XLShiftDeletedCells.ShiftCellsUp); table.AutoFilter.Clear(); }, "B2:B5", []),
-        ("resize to fewer rows", table => table.Resize(table.Worksheet.Range("B2:B4")), "B2:B4", [3])
+        ("resize to fewer rows", table => table.Resize(table.Worksheet.Range("B2:B3")), "B2:B4", [3])
     }.Select(x => new TestCaseData(x.Change, x.Table, x.HiddenRows).SetArgDisplayNames(x.Name)).ToArray();
 
     [TestCaseSource(nameof(ChangesOfTotalsRow))]

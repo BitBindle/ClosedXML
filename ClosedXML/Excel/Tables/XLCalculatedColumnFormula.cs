@@ -74,7 +74,10 @@ namespace ClosedXML.Excel
         /// Write the formula to data cells of the column. A formula that the parser can't read keeps the references of its cell,
         /// so the method does not write it to a different cell.
         /// </summary>
-        internal void WriteTo(int firstRow, int lastRow)
+        /// <param name="firstRow">The first row that gets the formula.</param>
+        /// <param name="lastRow">The last row that gets the formula.</param>
+        /// <param name="onlyBlankCells">Do cells with a value or a formula keep it?</param>
+        internal void WriteTo(int firstRow, int lastRow, bool onlyBlankCells = false)
         {
             if (!IsParsable(_text, _origin))
                 return;
@@ -88,6 +91,9 @@ namespace ClosedXML.Excel
             for (var row = firstRow; row <= lastRow; ++row)
             {
                 var cell = sheet.Cell(row, _origin.Column);
+                if (onlyBlankCells && !cell.IsEmpty(XLCellsUsedOptions.Contents))
+                    continue;
+
                 var text = converter.ToA1(formulaR1C1, cell.Point);
                 if (isLegacyArray)
                     cell.WriteArrayFormulaA1(text);

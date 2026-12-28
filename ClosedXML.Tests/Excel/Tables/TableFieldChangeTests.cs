@@ -1062,8 +1062,8 @@ public class TableFieldChangeTests
         CollectionAssert.AreEqual(expected, loaded.Table("T").Fields.Select(f => f.Name));
     }
 
-    [TestCase("A1:B3")]
-    [TestCase("A1:C3")]
+    [TestCase("A1:B2")]
+    [TestCase("A1:C2")]
     [Issue("230")]
     public void Resize_to_fewer_rows_removes_the_old_totals(string newRange)
     {

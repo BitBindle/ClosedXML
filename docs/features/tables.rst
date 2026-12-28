@@ -74,7 +74,13 @@ filled with a auto-generated column name.
   :alt: Excel with a resized table.
 
 The new range needs a header row and at least one data row.
-If the table shows a totals row, the range also needs a row for it.
+If the table shows a totals row, the last row of the new range becomes the totals row. As in Excel, this is
+different if the new range ends above the old totals row. The totals row is then the row below the new range. For
+example, a table has the range *A5:C10* with the totals row 10. `Resize("A5:C8")` gives *A5:C9*, and
+`Resize("A5:C12")` gives *A5:C12*.
+
+If all data cells of a column have the same formula, the blank cells of the new rows below also get it.
+
 The new range can't overlap a different table or the autofilter of the sheet. A move of the totals row also can't
 move only some of their cells, and it can't move the header cells of the new range. `IXLTable.Resize` then throws
 `InvalidOperationException` and does not change the sheet.

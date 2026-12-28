@@ -1812,6 +1812,10 @@ namespace ClosedXML.Excel
             if (this.Worksheet != range.Worksheet)
                 throw new InvalidOperationException("You cannot resize a table to a range on a different sheet.");
 
+            // As in Excel, a range that ends above the totals row does not contain a new totals row.
+            if (ShowTotalsRow && range.LastRow().RowNumber() < ShownTotalsRow().RowNumber())
+                range = Worksheet.Range(Area.FromRangeAddress(range.RangeAddress).ExtendBelow(1));
+
             ArrayFormulaShiftCheck.ThrowIfTableHasArrayFormula(Worksheet, Area.FromRangeAddress(range.RangeAddress));
 
             var totalsRowChanged = this.ShowTotalsRow ? range.LastRow().RowNumber() - ShownTotalsRow().RowNumber() : 0;
@@ -1834,6 +1838,10 @@ namespace ClosedXML.Excel
             // An insert of the new totals row moves the old one out of the table. A new header row can remove a field whose column
             // stays, and its total stays in the old row. With more rows, the table deletes the old totals row.
             var newArea = Area.FromRangeAddress(range.RangeAddress);
+            var totalsRowCount = ShowTotalsRow ? 1 : 0;
+            var firstNewDataRow = Area.BottomRow - totalsRowCount + 1;
+            var lastNewDataRow = newArea.BottomRow - totalsRowCount;
+            using var newRowFormulas = newArea.TopRow == Area.TopRow && firstNewDataRow <= lastNewDataRow ? new NewRowFormulas(this, 0) : null;
             var canRemoveEachField = totalsRowChanged < 0 && newArea.TopRow != Area.TopRow;
             if (totalsRowChanged <= 0)
                 WriteTableNameInTotals(point => canRemoveEachField || point.Column < newArea.LeftColumn || point.Column > newArea.RightColumn);
@@ -1913,6 +1921,8 @@ namespace ClosedXML.Excel
             RescanFieldNames(hasTotalsCells: false);
             foreach (var formula in CalculatedColumnFormulas)
                 formula.OnResized();
+
+            newRowFormulas?.WriteToBlankCells(firstNewDataRow, lastNewDataRow);
 
             // The scan can find new names when the address stays the same.
             OnChanged();
@@ -3321,6 +3331,19 @@ namespace ClosedXML.Excel
                 {
                     if (field.Index >= columnsWithData)
                         field.CalculatedColumnFormula?.WriteTo(previousLastDataRow + 1, lastRow);
+                }
+            }
+
+            /// <summary>
+            /// Write the formulas to the new data rows after a resize. The rows can have data of the user, and the resize can remove
+            /// a field.
+            /// </summary>
+            internal void WriteToBlankCells(int firstRow, int lastRow)
+            {
+                foreach (var field in _fields)
+                {
+                    if (!_table.IsRemovedField(field))
+                        field.CalculatedColumnFormula?.WriteTo(firstRow, lastRow, onlyBlankCells: true);
                 }
             }
 
