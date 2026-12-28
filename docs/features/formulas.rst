@@ -753,10 +753,12 @@ The argument ``function`` accepts the name of a function or a lambda.
 * An array as the result of a lambda is ``#VALUE!`` in its cell. A formula can read the items of this array. For example,
   ``SUM(INDEX(GROUPBY(A1:A9,B1:B9,LAMBDA(x,{7,8}),0,0),1,2))`` is 15.
 * ``SUM``, ``COUNT``, ``COUNTA`` and ``PERCENTOF`` read all values of these arrays. Many functions that calculate one number from
-  the values give ``#N/A``, e.g. ``MAX``, ``MEDIAN`` and ``AND``. ``SUMPRODUCT`` ignores the arrays, and ``COVAR`` gives ``#NUM!``.
+  the values give ``#N/A``, e.g. ``MAX``, ``MEDIAN`` and ``AND``. ``SUMPRODUCT`` ignores the arrays. ``COVAR``
+  gives ``#NUM!`` for the first argument, and it ignores the arrays of the second argument.
 * In a normal formula, an operator and a function with one result for each item use only the first value of such an array. In an
   array formula and a dynamic array formula, they use all values. Excel saves ``INDEX(GROUPBY(...),1,2)*10`` as a normal formula.
-  They also use all values in an argument of e.g. ``SUMPRODUCT``, and in a ``LAMBDA``.
+  They also use all values in an argument of e.g. ``SUMPRODUCT``, and in a ``LAMBDA``. ``IFERROR``, ``IFNA``, the last argument of
+  ``FILTER`` and a ``LET`` in the argument are exceptions. They use only the first value.
 * As a complete formula, ``N`` and ``T`` of such an array give ``#VALUE!``. ``SUM(N(...))`` uses all values.
 * A sort by a column with these arrays compares the items of the arrays, e.g. ``{5}`` is before ``{5,1}``. The arrays are after the
   logical values and before the errors.

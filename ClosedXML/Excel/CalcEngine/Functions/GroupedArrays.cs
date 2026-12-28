@@ -863,7 +863,12 @@ internal static class GroupedArrays
                 return scalar.ToAnyValue();
 
             // A cell of the result has one value, so an array is #VALUE! there, also with one item. Another function can read the array.
-            return result.TryPickArray(out var array) ? new GroupResultArray(array) : result;
+            if (result.TryPickArray(out var array))
+                return new GroupResultArray(array);
+
+            // Excel does not give the items of a range to all formulas.
+            CalculationRecorder.Current?.EngineDifference();
+            return result;
         }
 
         private GroupArray? GetGroup(int value, Line row, Line column)

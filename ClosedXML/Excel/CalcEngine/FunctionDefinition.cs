@@ -91,6 +91,12 @@ namespace ClosedXML.Excel.CalcEngine
         public int LastReferenceItems { get; set; } = int.MaxValue;
 
         /// <summary>
+        /// Does the last argument ignore the references and the arrays of an array, as it ignores a text? The other arguments have the
+        /// rule of <see cref="ReferenceItems"/>, e.g. the first argument of <c>COVAR</c>.
+        /// </summary>
+        public bool IgnoresLastReferenceItems { get; set; }
+
+        /// <summary>
         /// Is the last argument of an even number of arguments one of the <see cref="ResultParameters"/>? It is the default
         /// result of SWITCH. With one more argument, the same parameter is a value for the comparison.
         /// </summary>
@@ -194,6 +200,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
         {
+            if (HasGroupItemResults(args))
+                return XLError.IncompatibleValue;
+
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
@@ -217,10 +226,27 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup))
                 ReadFirstValuesOfGroups(args);
 
+            if (ctx.IsArrayFormula && HasGroupItemResults(args))
+                return XLError.IncompatibleValue;
+
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args);
             return Call(ctx, args, callItems: true);
+        }
+
+        /// <summary>
+        /// Does a parameter of one value get the results of <c>N</c> or <c>T</c> for an array of a group? They have no single value.
+        /// </summary>
+        private bool HasGroupItemResults(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (args[i].TryPickArray(out var array) && array is GroupItemResults && HasResultForEachItem(i, args.Length))
+                    return true;
+            }
+
+            return false;
         }
 
         private void ReadFirstValuesOfGroups(Span<AnyValue> args)
@@ -350,6 +376,9 @@ namespace ClosedXML.Excel.CalcEngine
 
         private ReferenceItems GetReferenceItems(int paramIndex, int argCount)
         {
+            if (IgnoresLastReferenceItems && paramIndex == argCount - 1)
+                return ReferenceItems.Text;
+
             if (paramIndex < FirstReferenceItems || paramIndex > LastReferenceItems)
                 return ReferenceItems.ValueError;
 

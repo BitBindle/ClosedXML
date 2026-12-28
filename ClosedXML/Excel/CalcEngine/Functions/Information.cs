@@ -426,8 +426,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue Type(CalcContext ctx, AnyValue value)
         {
-            if (ctx.UsesFirstValueOfGroup)
-                value = GroupResultArray.ToFirstValue(value);
+            // The first value can also be an array. TYPE gives the type of this array.
+            if (ctx.UsesFirstValueOfGroup && value.TryPickArray(out var group) && group is GroupResultArray)
+                value = group.GetItem(0, 0);
 
             if (!value.TryPickScalar(out var scalar, out var collection))
             {

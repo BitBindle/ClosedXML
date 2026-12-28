@@ -454,6 +454,8 @@ public class GroupedArrayFunctionTests
     [TestCase("SUMPRODUCT(FILTER({1;2},{0;0},@I))", "3")]
     [TestCase("SUMPRODUCT(@I*2)", "32")]
     [TestCase("LET(q,1,TYPE(@I))", "1")]
+    [TestCase("TYPE(INDEX(GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,DROP(GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(y,{7,8}),0,0),0,1)),0,0),1,2))", "64")]
+    [TestCase("ISTEXT(T(@I))", "#VALUE!")]
     [TestCase("SUM(TYPE(@I))", "1")]
     [TestCase("LET(b,@I,SUMPRODUCT(TYPE(b)))", "64")]
     [TestCase("LET(b,@I,LET(c,1,SUMPRODUCT(TYPE(b))))", "64")]
@@ -467,6 +469,11 @@ public class GroupedArrayFunctionTests
     [TestCase("LET(b,@I,LET(f,TYPE,f(b)))", "64")]
     [TestCase("LAMBDA(v,LET(q,v,TYPE(q)))(@I)", "64")]
     [TestCase("SUMPRODUCT(TRANSPOSE(@I))", "3")]
+
+    [TestCase("INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0,1)", "9")]
+    [TestCase("COUNTA(INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0,1)+0)", "1")]
+    [TestCase("N(INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),0,1))", "#VALUE!")]
+    [TestCase("SUM(INDEX(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)+0,0,1))", "13")]
 
     // This result is not recorded. The operators in LET have the rule of the functions.
     [TestCase("SUMPRODUCT(LET(q,1,@I*2))", "6")]
@@ -508,6 +515,13 @@ public class GroupedArrayFunctionTests
     [TestCase("T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2))", "#VALUE!")]
     [TestCase("LET(b,@I,z,SEQUENCE(2)+1,N(b))", "3|9|4")]
     [TestCase("N(INDEX(PIVOTBY({\"a\";\"b\";\"a\"},{\"p\";\"p\";\"p\"},{1;2;3},LAMBDA(x,x+0),0,0,,0),2,2))", "1;3")]
+
+    // The recorded results for the functions of one value. DnaCalc/DnaCalc has them for a group of one or two texts.
+    [TestCase("ISTEXT(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "#VALUE!")]
+    [TestCase("ISERR(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "#VALUE!")]
+    [TestCase("ROWS(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "2")]
+    [TestCase("TYPE(T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2)))", "64")]
+    [TestCase("LET(b,@I,COUNT(N(b)+0))", "3")]
 
     // These results are not recorded. They have the rule of the last formula for the other operations.
     [TestCase("N(INDEX(GROUPBY({\"a\";\"a\"},{1;3},LAMBDA(x,-x),0,0),1,2))", "-1;-3")]
@@ -583,6 +597,12 @@ public class GroupedArrayFunctionTests
     [TestCase("AGGREGATE(16,6,@X,0.5)", "#N/A")]
     [TestCase("AGGREGATE(14,4,VSTACK(@X,HSTACK(1/0,1)),1)", "#DIV/0!")]
     [TestCase("COVAR(GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0),{1,2;3,4})", "#NUM!")]
+    [TestCase("COVAR({1,2;3,4},GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0))", "#DIV/0!")]
+    [TestCase("CORREL({1,2;3,4},GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0))", "#DIV/0!")]
+    [TestCase("SLOPE({1,2;3,4},GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0))", "#DIV/0!")]
+    [TestCase("STEYX({1,2;3,4},GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0))", "#DIV/0!")]
+    [TestCase("FORECAST(2,{1,2;3,4},GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0))", "#DIV/0!")]
+    [TestCase("T.TEST({1;2;4},GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},LAMBDA(x,x),0,0),2,3)", "#NUM!")]
     [TestCase("AND(@X)", "#N/A")]
     [TestCase("OR(@X,{FALSE,#DIV/0!})", "#N/A")]
     [TestCase("OR({FALSE,#DIV/0!},@X)", "#DIV/0!")]

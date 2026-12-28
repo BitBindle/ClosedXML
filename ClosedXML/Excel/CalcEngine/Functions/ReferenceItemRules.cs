@@ -39,6 +39,10 @@ internal static class ReferenceItemRules
         ce.ReadReferenceItems(ReferenceItems.NumberError,
             "CHISQ.TEST", "CHITEST", "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "F.TEST", "FORECAST", "FORECAST.LINEAR", "FTEST",
             "INTERCEPT", "PEARSON", "PROB", "RSQ", "SLOPE", "STEYX", "SUMX2MY2", "SUMX2PY2", "SUMXMY2");
+        ce.ReadReferenceItems("T.TEST", ReferenceItems.NumberError, first: 0, last: 1);
+        ce.ReadReferenceItems("TTEST", ReferenceItems.NumberError, first: 0, last: 1);
+        ce.IgnoreLastReferenceItems(
+            "CORREL", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "FORECAST", "FORECAST.LINEAR", "INTERCEPT", "PEARSON", "RSQ", "SLOPE", "STEYX");
         ce.ReadReferenceItems(ReferenceItems.NotAvailableError, "AND", "OR", "XOR");
 
         ce.UseFirstValueOfGroup("IFERROR", "IFNA");

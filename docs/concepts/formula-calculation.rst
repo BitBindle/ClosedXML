@@ -305,6 +305,7 @@ overload with records to find the formula cells that use such an operation:
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
 * A criterion of a database function with a ``~`` at the end and without a comparison such as ``=`` or ``<>``.
 * Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``.
+* A lambda of ``GROUPBY`` or ``PIVOTBY`` that returns a range, e.g. ``LAMBDA(x,A1:B2)``.
 
 A cell gets at most one record of each kind. The records don't change the
 values. ``RecalculateDirtyFormulas(failed, records)`` gives the records of the

@@ -341,14 +341,21 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
                 // Return one column at colNumber
                 if (rowNumber == 0)
-                    return new SlicedArray(array, 0, array.Height, colNumber - 1, 1);
+                    return Select(array, 0, array.Height, colNumber - 1, 1);
 
                 // Return one row at rowNumber
                 if (colNumber == 0)
-                    return new SlicedArray(array, rowNumber - 1, 1, 0, array.Width);
+                    return Select(array, rowNumber - 1, 1, 0, array.Width);
 
                 // Return single value
                 return array.GetItem(rowNumber - 1, colNumber - 1);
+            }
+
+            // A row or a column of the array of a group keeps the rule of a normal formula.
+            static AnyValue Select(Array array, int row, int rows, int column, int columns)
+            {
+                var selected = new SlicedArray(array, row, rows, column, columns);
+                return array is GroupResultArray ? new GroupResultArray(selected) : selected;
             }
         }
 
