@@ -13,6 +13,7 @@ namespace ClosedXML.Excel.CalcEngine;
 /// <list type="bullet">
 ///   <item>A hyphen and an apostrophe matter only if the texts are otherwise the same. The text without them is first.</item>
 ///   <item>The symbols have the order of Excel.</item>
+///   <item>The accents have the order of Excel. See <see cref="AccentWeights"/>.</item>
 ///   <item>The letter <c>ß</c> is the same as <c>ss</c>. Other letters of this kind are, for example, <c>æ</c> and <c>œ</c>.</item>
 /// </list>
 /// </summary>
@@ -81,6 +82,7 @@ internal sealed class XLTextComparer : StringComparer
     private readonly bool _hasAe;
     private readonly bool _hasOe;
     private readonly bool _hasThorn;
+    private readonly bool _hasOwnAccents;
 
     private XLTextComparer(CompareInfo compareInfo, bool ignoreCase)
     {
@@ -96,6 +98,12 @@ internal sealed class XLTextComparer : StringComparer
 
         // Some language libraries sort þ after z in each language.
         _hasThorn = language is "is" or "fo";
+
+        // In Canadian French, the last different accent decides. The accents of Vietnamese are tones with a different order. In
+        // the Nordic languages, letters without the same accents are variants of one letter of the alphabet, e.g. ä and æ.
+        _hasOwnAccents = language is "vi" ||
+                         _compareInfo.Compare("cot\u00E9", "c\u00F4te", CompareOptions.IgnoreCase) > 0 ||
+                         _compareInfo.Compare("\u00E4", "\u00E6", CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0;
 
         // Without language data, .NET compares the code of the characters. Then é is also after z.
         bool IsAfterZ(string letter) =>
@@ -165,7 +173,7 @@ internal sealed class XLTextComparer : StringComparer
     private int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
         if (IsPlain(x) && IsPlain(y))
-            return CompareLetters(x, y);
+            return CompareLettersAndAccents(x, y);
 
         if (x.SequenceEqual(y))
             return 0;
@@ -178,7 +186,7 @@ internal sealed class XLTextComparer : StringComparer
 
         var result = CompareParts(replacedX, replacedY, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
         if (result == 0)
-            result = CompareLetters(replacedX, replacedY);
+            result = CompareLettersAndAccents(replacedX, replacedY);
 
         if (result == 0)
             result = ComparePositions(x, y, ScriptDigits);
@@ -193,6 +201,21 @@ internal sealed class XLTextComparer : StringComparer
     }
 
     private static bool IsPlain(ReadOnlySpan<char> text) => !text.ContainsAnyExcept(LetterValues) || !text.ContainsAny(SpecialValues);
+
+    /// <summary>
+    /// Compare two texts in the order of the language, but with the accents in the order of Excel. The accents matter only if the
+    /// letters are the same.
+    /// </summary>
+    private int CompareLettersAndAccents(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
+    {
+        var result = CompareLetters(x, y);
+        if (result == 0 || _hasOwnAccents || (!AccentWeights.HasAccent(x) && !AccentWeights.HasAccent(y)) ||
+            CompareParts(x, y, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) != 0)
+            return result;
+
+        var accents = AccentWeights.Compare(x, y);
+        return accents == 0 ? result : accents;
+    }
 
     /// <summary>
     /// Compare two texts in the order of the language. The case matters only if the texts are otherwise the same. With

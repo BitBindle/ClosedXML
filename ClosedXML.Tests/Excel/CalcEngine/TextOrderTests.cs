@@ -235,7 +235,7 @@ internal class TextOrderTests
     [Test]
     [Issue("253")]
     public void Comparer_gives_one_order_for_all_texts(
-        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "es-ES", "is-IS", "ja-JP", "hu-HU", "th-TH", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
+        [Values("en-US", "de-DE", "cs-CZ", "tr-TR", "da-DK", "sv-SE", "fi-FI", "fr-CA", "vi-VN", "pl-PL", "es-ES", "is-IS", "ja-JP", "hu-HU", "th-TH", "en-US-POSIX", "")] string culture, [Values] bool ignoreCase)
     {
         // The comparer does not have the order of all these texts, but the order must stay the same with each other text.
         string[] letters =
@@ -262,7 +262,12 @@ internal class TextOrderTests
             "\u0635\u0644\u0649 \u0628", "\u0635\u0644\u0649 \u0628!", "\u062C\u0644 \u062C", "\u062C\u0644 \u062C!",
             "\uAC00", "\u1100\u1161", "\uAC00-", "\u1100\u1161-", "\u09CB-", "\u09C7\u09BE-", "a\u200D-", "\u33A1-", "m2-", "\u2116-", "No-",
         ];
-        var texts = Groups.SelectMany(group => group).Concat(letters).Concat(digits).Concat(japanese).Concat(others).ToArray();
+        string[] accents =
+        [
+            "\u00E1", "\u00E0", "\u00E4", "\u00E3", "a\u0304", "\u01E3", "\u00F8", "\u00F6", "\u00F8\u0301", "\u0111e", "d\u00E8", "\u0111\u00E9",
+            "\u00F1", "\u0148", "\u00E1a\u0308", "\u00E4\u00E1", "a\u00E4", "a\u0001\u0301", "a\u0323\u0308", "\u0142\u00F3", "l\u00F2", "\u00FC", "\u0171",
+        ];
+        var texts = Groups.SelectMany(group => group).Concat(letters).Concat(accents).Concat(digits).Concat(japanese).Concat(others).ToArray();
         var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo(culture), ignoreCase);
         System.Array.Sort(texts, comparer);
         var ranks = new int[texts.Length];
@@ -385,6 +390,49 @@ internal class TextOrderTests
         }
 
         string GetText() => new(Enumerable.Range(0, random.Next(5)).Select(_ => characters[random.Next(characters.Length)]).ToArray());
+    }
+
+    // Excel 16 for Windows has this order. The texts are before the sort in the opposite order.
+    [TestCase("a á à â ä ă ā ã å ą æ b")]
+    [TestCase("o ó ò ô ö ō õ ő ø œ p")]
+    [TestCase("c ć ċ ĉ č ç d")]
+    [TestCase("z ź ż ž")]
+    [TestCase("u ú ù û ü ŭ ū ũ ů ų ű")]
+    [TestCase("e é è ė ê ë ě ĕ ē ę")]
+    [TestCase("cote coté côte côté")]
+    [TestCase("aa åa ab äb")]
+    // These results are not recorded. An accent as a character has the same order as in a letter.
+    [TestCase("a a\u0301 a\u0300 \u00E2 a\u0308 a\u0304 \u00E5")]
+    [TestCase("ca-\u00E4 ca-\u0101 c\u00E1a")]
+    [TestCase("a1 \u00E41 \u00E51 \u00E12")]
+    [TestCase("\u1E01 \u00E5\u0323 b")]
+    [Issue("453")]
+    public void Accents_have_the_order_of_Excel(string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(expected.Split(' ').Reverse());
+        ws.Cell("C1").SetDynamicFormulaA1("TEXTJOIN(\" \",TRUE,SORT(A:A))");
+        Assert.AreEqual(expected, ws.Cell("C1").Value.ToString().TrimEnd());
+    }
+
+    // The accents of these languages are letters or have a different order. The results are not recorded.
+    [TestCase("sv-SE", "\u00E4", "\u00E5", 1)]
+    [TestCase("sv-SE", "\u00E4", "z", 1)]
+    [TestCase("fr-CA", "cot\u00E9", "c\u00F4te", 1)]
+    [TestCase("fr-FR", "cot\u00E9", "c\u00F4te", -1)]
+    [TestCase("de-DE", "\u00E4", "\u00E5", -1)]
+    [TestCase("de-DE", "\u00E5", "\u00E4b", -1)]
+    [TestCase("en-US", "e\u0301", "\u00E9", 0)]
+    [TestCase("en-US", "\u00E9\u200D", "\u00E9", 0)]
+    [TestCase("en-US", "a\u200D\u00E9\u0001", "a\u00EA", -1)]
+    [TestCase("en-US", "\u1EA5", "\u00E2\u0301", 0)]
+    [Issue("453")]
+    public void Accents_have_the_order_of_the_alphabet(string culture, string left, string right, int expected)
+    {
+        var comparer = XLTextComparer.Get(CultureInfo.GetCultureInfo(culture));
+        Assert.AreEqual(expected, Math.Sign(comparer.Compare(left, right)));
+        Assert.AreEqual(-expected, Math.Sign(comparer.Compare(right, left)));
     }
 
     [Test]

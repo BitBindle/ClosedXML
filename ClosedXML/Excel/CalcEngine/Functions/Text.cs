@@ -212,12 +212,23 @@ namespace ClosedXML.Excel.CalcEngine
             return result!;
         }
 
+        /// <summary>
+        /// Do <c>ASC</c> and <c>DBCS</c> change the text? In Excel, they need a display language with full-width characters.
+        /// Recorded results with the English display language have no change in the regions en-CH and ja-JP.
+        /// </summary>
+        private static bool ConvertsWidth()
+        {
+            CalculationRecorder.Current?.Locale();
+            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is "ja" or "ko" or "zh";
+        }
+
         internal static ScalarValue Asc(CalcContext ctx, string text)
         {
-            // Excel version only works when authoring language is set to a specific languages (e.g Japanese).
-            // Function doesn't do anything when Excel is set to most locales (e.g. English). There is no further
-            // info. For practical purposes, it converts full-width characters from Halfwidth and Fullwidth Forms
-            // unicode block to half-width variants.
+            if (!ConvertsWidth())
+                return text;
+
+            // The function converts full-width characters from the Unicode block "Halfwidth and Fullwidth Forms" to half-width
+            // variants.
 
             // Because fullwidth code points are in base multilingual plane, I just skip over surrogates.
             var sb = new StringBuilder(text.Length);
@@ -296,6 +307,9 @@ namespace ClosedXML.Excel.CalcEngine
         internal static ScalarValue Dbcs(CalcContext ctx, string text)
         {
             // The characters from U+FF61 to U+FF9F
+            if (!ConvertsWidth())
+                return text;
+
             const string katakana = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";
             var sb = new StringBuilder(text.Length);
             foreach (var c in text)

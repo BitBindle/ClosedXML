@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using ClosedXML.Excel.Formatting;
@@ -76,7 +78,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 case "filename":
                     return GetFileName(sheet ?? ctx.Worksheet);
                 case "format":
-                    return GetFormatCode().Code;
+                    return HasLocalDateCode(GetFormat().NumberFormat, ctx.Culture) ? "D1" : GetFormatCode().Code;
                 case "parentheses":
                     return GetFormatCode().HasParentheses ? 1 : 0;
                 case "prefix":
@@ -101,6 +103,24 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             XLCellFormatValue GetFormat() => (sheet ?? ctx.Worksheet).GetStyleValue(point);
 
             CellFormatCode GetFormatCode() => CellFormatCode.Parse(GetFormat().NumberFormat.Format);
+        }
+
+        /// <summary>
+        /// Does the short date of Windows, which is the number format 14, have the code of a date that starts with the day? The other
+        /// code is the one of the format in the file.
+        /// </summary>
+        /// <remarks>
+        /// The recorded results of Excel have this code for <c>de-CH</c>, <c>de-DE</c>, <c>en-CH</c>, <c>fr-FR</c> and <c>tr-TR</c>.
+        /// The regions <c>en-GB</c>, <c>en-IN</c>, <c>en-US</c>, <c>en-ZA</c> and <c>ja-JP</c> have the other one.
+        /// </remarks>
+        private static bool HasLocalDateCode(XLNumberFormat format, CultureInfo culture)
+        {
+            if (XLPredefinedFormat.NumberFormatIds.GetValueOrDefault(format) != (int)XLPredefinedFormat.DateTime.DayMonthYear4WithSlashes)
+                return false;
+
+            CalculationRecorder.Current?.Locale();
+            return culture.Name == "en-CH" ||
+                   (culture.TwoLetterISOLanguageName != "en" && culture.DateTimeFormat.ShortDatePattern.StartsWith('d'));
         }
 
         /// <summary>
