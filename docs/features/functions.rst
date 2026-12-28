@@ -129,9 +129,9 @@ ClosedXML can evaluate formula functions.
      ``XLWorkbook.RecalculateAllFormulas``.
 
 .. note::
-   ``INFO`` supports ``"numfile"``, ``"recalc"``, ``"mode"`` and ``"osreturncode"``. The value of ``"numfile"`` is
-   the number of sheets in the workbook. The other types describe the Excel application or its computer, for
-   example ``"directory"`` and ``"release"``. Their result is ``#N/A``.
+   ``INFO`` supports ``"numfile"``, ``"recalc"``, ``"mode"``, ``"osreturncode"`` and ``"release"``. The value of ``"numfile"`` is
+   the number of sheets in the workbook. The value of ``"release"`` is ``16.0``. The other types describe the Excel application or its computer, for
+   example ``"directory"`` and ``"system"``. Their result is ``#N/A``.
 
 Standard functions
 ##################

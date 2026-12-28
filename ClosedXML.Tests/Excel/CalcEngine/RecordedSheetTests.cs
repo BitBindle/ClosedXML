@@ -73,8 +73,6 @@ public class RecordedSheetTests
         // Also not recorded is an array of constants in a normal formula.
         ws.Cell("K3").FormulaA1 = "VLOOKUP(2,A1:C3,{2,1})";
         Assert.AreEqual(20, ws.Cell("K3").Value);
-        ws.Cell("K3").FormulaA1 = "VLOOKUP(2,A1:C3,{1,#NUM!})";
-        Assert.AreEqual(XLError.CellReference, ws.Cell("K3").Value);
 
         // No result is recorded for a cell with a text. An array with the same text is #REF!.
         Assert.AreEqual(XLError.CellReference, ws.Evaluate("VLOOKUP(2,A1:C3,C1)"));

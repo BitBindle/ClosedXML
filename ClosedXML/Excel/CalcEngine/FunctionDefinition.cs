@@ -180,7 +180,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
-            ReplaceRefusedReferences(args);
+            ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args);
             if (HasLargeCellArgument(args))
                 return XLError.IncompatibleValue;
@@ -199,7 +199,7 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
             ReadReferences(ctx, args);
-            ReplaceRefusedReferences(args);
+            ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args);
             return Call(ctx, args, callItems: true);
         }
@@ -374,7 +374,7 @@ namespace ClosedXML.Excel.CalcEngine
                         if (IsRefusedExternalReference(reference))
                             itemArg[i] = XLError.IncompatibleValue;
                         else
-                            itemArg[i] = IsRefusedSheetRange(reference) ? SheetRangeError!.Value : reference;
+                            itemArg[i] = IsRefusedSheetRange(reference) ? GetSheetRangeError(ctx) : reference;
 
                         continue;
                     }
@@ -468,7 +468,7 @@ namespace ClosedXML.Excel.CalcEngine
                 arg = XLError.CellReference;
         }
 
-        private void ReplaceRefusedReferences(Span<AnyValue> args)
+        private void ReplaceRefusedReferences(CalcContext ctx, Span<AnyValue> args)
         {
             if (!RefusesRanges && !RefusesExternalReferences && SheetRangeError is null)
                 return;
@@ -492,7 +492,7 @@ namespace ClosedXML.Excel.CalcEngine
                 }
                 else if (IsRefusedSheetRange(args[i]))
                 {
-                    args[i] = SheetRangeError!.Value;
+                    args[i] = reference.IsFunctionResult ? GetSheetRangeError(ctx) : SheetRangeError!.Value;
                 }
             }
         }
@@ -506,6 +506,11 @@ namespace ClosedXML.Excel.CalcEngine
         {
             return SheetRangeError is not null && value.TryPickReference(out var reference, out _) && reference.IsThreeDimensional;
         }
+
+        /// <summary>
+        /// Get the error for a range of sheets that is the result of a function. An array formula has a different error.
+        /// </summary>
+        private XLError GetSheetRangeError(CalcContext ctx) => ctx.IsArrayFormula ? XLError.IncompatibleValue : SheetRangeError!.Value;
 
         private bool HasLargeCellArgument(Span<AnyValue> args)
         {

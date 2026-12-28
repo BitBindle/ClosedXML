@@ -187,10 +187,12 @@ namespace ClosedXML.Excel.CalcEngine
 
                     // A reference can have all cells of a sheet, so read only the cells with a value and count the others.
                     blankCount += CountValues(arg);
+                    var readCount = 0L;
                     foreach (var value in ctx.GetNonBlankValues(arg))
                     {
                         ctx.ThrowIfCancelled();
                         blankCount--;
+                        readCount++;
                         if (!TryGetComplex(value, ctx, out var number, out var error))
                             return error;
 
@@ -198,20 +200,38 @@ namespace ClosedXML.Excel.CalcEngine
                             return XLError.IncompatibleValue;
 
                         var next = f(result, number, suffix);
+                        if (!next.IsFinite && !ignoresBlank && blankCount > 0 && HasBlankBefore(ctx, arg, readCount))
+                            next = f(result, default, suffix);
+
                         if (!next.IsFinite)
                             return value.IsText ? XLError.IncompatibleValue : errorOfLargeNumber;
 
                         result = next;
                     }
 
-                    // The product is 0 for the next arguments, so it can't become too large. The cells after the blank cell in the same
-                    // argument can still make it too large.
+                    // The product is 0 for the next arguments, so it can't become too large.
                     if (blankCount > 0 && !ignoresBlank)
                         result = f(result, default, result.Suffix);
                 }
 
                 return ToResult(result, ctx);
             };
+
+            // A product is 0 after a blank cell, so the next numbers can't make it too large.
+            static bool HasBlankBefore(CalcContext ctx, in AnyValue arg, long count)
+            {
+                foreach (var value in ctx.GetAllValues(arg))
+                {
+                    ctx.ThrowIfCancelled();
+                    if (value.IsBlank)
+                        return true;
+
+                    if (--count == 0)
+                        break;
+                }
+
+                return false;
+            }
 
             static long CountValues(in AnyValue arg)
             {

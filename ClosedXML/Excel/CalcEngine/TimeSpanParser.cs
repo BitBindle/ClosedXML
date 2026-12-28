@@ -31,9 +31,6 @@ namespace ClosedXML.Excel.CalcEngine
         {
             var timeSeparator = ci.DateTimeFormat.TimeSeparator;
             var decimalSeparator = ci.NumberFormat.NumberDecimalSeparator;
-
-            // If a date of the culture can have points, Excel does not read a point in a time, e.g. in de-CH.
-            var hasFraction = decimalSeparator != "." || !DateTimeParser.HasPointInDate(ci);
             result = default;
             var i = 0;
             SkipWhitespace(ref i, s);
@@ -63,7 +60,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return hoursOrMinutes < 24 || minutesOrSeconds < 60;
             }
 
-            if (hasFraction && InputMatches(ref i, s, decimalSeparator))
+            if (HasFraction(i, s, decimalSeparator, ci) && InputMatches(ref i, s, decimalSeparator))
             {
                 SkipWhitespace(ref i, s);
                 var ms = ReadFractionInMs(ref i, s); // '10:20.' is allowed without digits
@@ -102,7 +99,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return true;
             }
 
-            if (!hasFraction || !InputMatches(ref i, s,
+            if (!HasFraction(i, s, decimalSeparator, ci) || !InputMatches(ref i, s,
                     decimalSeparator)) // The only allowed character is a decimal separator for '1:0:0.'
                 return false;
 
@@ -119,6 +116,12 @@ namespace ClosedXML.Excel.CalcEngine
             }
 
             return false; // There was some unexpected chars at the end
+
+            // If a date of the culture can have points, Excel does not read a point in a time, e.g. in de-CH.
+            static bool HasFraction(int i, string text, string decimalSeparator, CultureInfo culture)
+            {
+                return text[i] != '.' || decimalSeparator != "." || !DateTimeParser.HasPointOnlyInDate(culture);
+            }
 
             static bool TryReadNumber(ref int i, string t, out int num, bool isFirst = false)
             {

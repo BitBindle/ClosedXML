@@ -385,6 +385,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (node is BinaryNode binaryNode)
                     binaryNode.IsInBraces = true;
 
+                // Excel does not read a range of sheets in parentheses. It reads the name of the first sheet as a defined name.
+                if (node is ReferenceNode { Prefix: { FirstSheet: { } firstSheet, LastSheet: { } lastSheet } } && !XLHelper.SheetComparer.Equals(firstSheet, lastSheet))
+                    return new ScalarNode(XLError.NameNotRecognized);
+
                 return node;
             }
 

@@ -179,7 +179,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 case "memavail" or "memused" or "totmem":
                     // Excel does not support these values any more.
                     return XLError.NoValueAvailable;
-                case "directory" or "origin" or "osversion" or "release" or "setlang" or "system":
+                case "release":
+                    // Each version of Excel since 2016 has this number.
+                    return "16.0";
+                case "directory" or "origin" or "osversion" or "setlang" or "system":
                     // These values describe the application, its window or its computer.
                     return XLError.NoValueAvailable;
                 default:

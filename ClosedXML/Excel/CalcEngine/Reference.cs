@@ -95,25 +95,11 @@ namespace ClosedXML.Excel.CalcEngine
 
         public static OneOf<Reference, XLError> RangeOp(Reference lhs, Reference rhs, XLWorksheet contextWorksheet)
         {
-            var lhsWorksheets = lhs.Areas.Count == 1
-                ? lhs.Areas.Select(a => a.Worksheet).Where(ws => ws is not null).ToList()!
-                : lhs.Areas.Select(a => a.Worksheet ?? contextWorksheet).Where(ws => ws is not null).Distinct().ToList();
-            if (lhsWorksheets.Count() > 1)
-                return XLError.IncompatibleValue;
-
-            var lhsWorksheet = lhsWorksheets.SingleOrDefault();
-
-            var rhsWorksheets = rhs.Areas.Count == 1
-                ? rhs.Areas.Select(a => a.Worksheet).Where(ws => ws is not null).ToList()!
-                : rhs.Areas.Select(a => a.Worksheet ?? contextWorksheet).Where(ws => ws is not null).Distinct().ToList();
-            if (rhsWorksheets.Count() > 1)
-                return XLError.IncompatibleValue;
-
-            var rhsWorksheet = rhsWorksheets.SingleOrDefault();
-
-            if (rhsWorksheet is not null)
+            // A reference without a sheet is on the sheet of the formula. For example, Sheet2!A:A:B2 in Sheet1 has cells of two sheets.
+            var sheet = lhs.Areas[0].Worksheet;
+            foreach (var area in lhs.Areas.Concat(rhs.Areas))
             {
-                if ((lhsWorksheet ?? contextWorksheet) != rhsWorksheet)
+                if (area.Worksheet != sheet && (area.Worksheet ?? contextWorksheet) != (sheet ?? contextWorksheet))
                     return XLError.IncompatibleValue;
             }
 
@@ -130,7 +116,7 @@ namespace ClosedXML.Excel.CalcEngine
                 maxCol = Math.Max(maxCol, area.LastAddress.ColumnNumber);
             }
 
-            var sheet = lhsWorksheet ?? rhsWorksheet;
+            sheet ??= rhs.Areas[0].Worksheet;
             return new Reference(new XLRangeAddress(
                 new XLAddress(sheet, minRow, minCol, false, false),
                 new XLAddress(sheet, maxRow, maxCol, false, false)));

@@ -48,11 +48,9 @@ internal sealed class JoinDelimiters
         delimiters = new JoinDelimiters();
         if (value.TryPickReference(out var reference, out _) && !reference.IsSingleCell())
         {
-            // IF and CHOOSE do not return a reference to more than one sheet.
-            var isSheetsResult = reference is { IsThreeDimensional: true, IsFunctionResult: true };
-            if (reference.IsUnion || isSheetsResult)
+            if (reference.IsUnion)
             {
-                error = isSheetsResult && !ctx.IsArrayFormula ? XLError.CellReference : XLError.IncompatibleValue;
+                error = XLError.IncompatibleValue;
                 return false;
             }
 

@@ -87,7 +87,7 @@ namespace ClosedXML.Excel.CalcEngine
         public static bool MayHaveDateWithSeconds(string s, CultureInfo culture)
         {
             var text = s.AsSpan().Trim();
-            if (text.IndexOfAny(' ', '\t') < 0)
+            if (!text.Contains(' '))
                 return false;
 
             // A ':' in a pattern matches a ':' or the time separator of the culture.
@@ -130,6 +130,16 @@ namespace ClosedXML.Excel.CalcEngine
         public static bool HasPointInDate(CultureInfo culture)
         {
             return culture.DateTimeFormat.DateSeparator == "." || culture.TwoLetterISOLanguageName == "ko";
+        }
+
+        /// <summary>
+        /// Is a point in a time not a decimal separator, because a date can have points? The user can change the date separator in
+        /// Windows. A point as the default separator of the culture then still has this effect. The recorded computer has English
+        /// (Switzerland) and the changed separator <c>/</c>.
+        /// </summary>
+        public static bool HasPointOnlyInDate(CultureInfo culture)
+        {
+            return HasPointInDate(culture) || CultureInfo.GetCultureInfo(culture.Name).DateTimeFormat.DateSeparator == ".";
         }
 
         /// <summary>

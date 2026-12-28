@@ -150,7 +150,6 @@ public class CellAndInfoFunctionTests
     [TestCase("INFO(\"directory\")", XLError.NoValueAvailable)] // The values describe the application
     [TestCase("INFO(\"origin\")", XLError.NoValueAvailable)]
     [TestCase("INFO(\"osversion\")", XLError.NoValueAvailable)]
-    [TestCase("INFO(\"release\")", XLError.NoValueAvailable)]
     [TestCase("INFO(\"setlang\")", XLError.NoValueAvailable)]
     [TestCase("INFO(\"system\")", XLError.NoValueAvailable)]
     [TestCase("INFO(\"memavail\")", XLError.NoValueAvailable)]
