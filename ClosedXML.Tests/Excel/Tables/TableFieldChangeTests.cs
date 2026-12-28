@@ -348,7 +348,7 @@ public class TableFieldChangeTests
 
         loadedSheet.Table("T").Field(name).Name = "A";
         Assert.AreEqual("SUM(T[A])", loadedSheet.Cell("F1").FormulaA1);
-        Assert.AreEqual("ROWS([A])", loadedSheet.Cell("A2").FormulaA1);
+        Assert.AreEqual("ROWS(T[A])", loadedSheet.Cell("A2").FormulaA1);
     }
 
     [TestCase(" ")]
