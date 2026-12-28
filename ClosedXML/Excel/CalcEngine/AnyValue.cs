@@ -318,7 +318,10 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Implicit intersection for arguments of functions that don't accept range as a parameter (Excel 2016).
         /// </summary>
-        /// <returns>Unchanged value for anything other than reference. Reference is changed into a single cell/#VALUE!</returns>
+        /// <returns>
+        /// Unchanged value for anything other than reference and <see cref="GroupResultArray"/>. Reference is changed into a single
+        /// cell/#VALUE!
+        /// </returns>
         public AnyValue ImplicitIntersection(CalcContext context)
         {
             return Match(
@@ -327,7 +330,7 @@ namespace ClosedXML.Excel.CalcEngine
                 number => number,
                 text => text,
                 logical => logical,
-                array => array, // Array is unaffected by implicit intersection for operands - e.g. MMULT(COS({0,0});COS({0;0})) = 2
+                array => array is GroupResultArray && !context.IsArrayFormula ? NestedArray.GetFirstValue(array) : array, // Array is unaffected by implicit intersection for operands - e.g. MMULT(COS({0,0});COS({0;0})) = 2
                 reference =>
                 {
                     if (reference.IsSingleCell())

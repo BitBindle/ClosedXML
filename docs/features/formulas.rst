@@ -752,10 +752,14 @@ The argument ``function`` accepts the name of a function or a lambda.
   texts. With one function for each column with values, they have results.
 * An array as the result of a lambda is ``#VALUE!`` in its cell. A formula can read the items of this array. For example,
   ``SUM(INDEX(GROUPBY(A1:A9,B1:B9,LAMBDA(x,{7,8}),0,0),1,2))`` is 15.
-* ``SUM``, ``COUNT``, ``COUNTA`` and ``PERCENTOF`` read all values of these arrays. Functions that calculate one number from
-  the values give ``#N/A``, e.g. ``MAX``, ``MEDIAN`` and ``AND``.
+* ``SUM``, ``COUNT``, ``COUNTA`` and ``PERCENTOF`` read all values of these arrays. Many functions that calculate one number from
+  the values give ``#N/A``, e.g. ``MAX``, ``MEDIAN`` and ``AND``. ``SUMPRODUCT`` ignores the arrays, and ``COVAR`` gives ``#NUM!``.
+* In a normal formula, an operator and a function with one result for each item use only the first value of such an array. In an
+  array formula and a dynamic array formula, they use all values. Excel saves ``INDEX(GROUPBY(...),1,2)*10`` as a normal formula.
 * A sort by a column with these arrays compares the items of the arrays, e.g. ``{5}`` is before ``{5,1}``. The arrays are after the
   logical values and before the errors.
+* A total sorts the rows of ``PIVOTBY`` only if the result has the column with the totals. The totals sort the outer groups of the
+  columns only if these groups have a subtotal.
 * The texts of the totals and of the generated headers are always English, e.g. ``Total`` and ``Row Field 1``.
 
 The text of a formula

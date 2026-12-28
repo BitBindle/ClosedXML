@@ -407,6 +407,80 @@ public class GroupedArrayFunctionTests
         Assert.AreEqual(expected, cell.Value.ToString(CultureInfo.InvariantCulture));
     }
 
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows.
+    [TestCase("PIVOTBY(@K,@H,@V,SUM,0,0,-2,0)", "|x|y;a|9|1;b|2|20;c|5|6")]
+    [TestCase("PIVOTBY(@K,@H,@V,SUM,0,0,-2,1)", "|x|y|Total;b|2|20|22;c|5|6|11;a|9|1|10")]
+    [TestCase("PIVOTBY(@K,@H,@V,SUM,0,0,-2,-1)", "|Total|x|y;b|22|2|20;c|11|5|6;a|10|9|1")]
+    [TestCase("PIVOTBY(@K,@H,@V,SUM,0,1,-2,0)", "|x|y;a|9|1;b|2|20;c|5|6;Total|16|27")]
+    [TestCase("PIVOTBY(@K,@H,@V,SUM,0,0,-1,0)", "|x|y;c|5|6;b|2|20;a|9|1")]
+    [TestCase("PIVOTBY(@H,@K,@V,SUM,0,0,,0,-2)", "|b|c|a;x|2|5|9;y|20|6|1")]
+    [TestCase("PIVOTBY(@K,@H,@V,LAMBDA(x,x),0,0,-2,0)", "|x|y;a|#VALUE!|#VALUE!;b|#VALUE!|#VALUE!;c|#VALUE!|#VALUE!")]
+    [TestCase("PIVOTBY(@K,@H,@V,LAMBDA(x,x),0,0,-2,1)", "|x|y|Total;a|#VALUE!|#VALUE!|#VALUE!;c|#VALUE!|#VALUE!|#VALUE!;b|#VALUE!|#VALUE!|#VALUE!")]
+    // The regions with their values are not in the source, so the numbers are not recorded. The order of the columns is recorded.
+    [TestCase("CHOOSEROWS(PIVOTBY({\"C\";\"B\";\"C\";\"A\"},{\"C\",\"Y\";\"B\",\"X\";\"C\",\"Z\";\"A\",\"X\"},{70;50;5;30},SUM,0,0,,1,-3),1,2)", "|A|B|C|C|Total;|X|X|Y|Z|")]
+    [TestCase("CHOOSEROWS(PIVOTBY({\"C\";\"B\";\"C\";\"A\"},{\"C\",\"Y\";\"B\",\"X\";\"C\",\"Z\";\"A\",\"X\"},{70;50;5;30},SUM,0,0,,1,3),1,2)", "|A|B|C|C|Total;|X|X|Z|Y|")]
+    [TestCase("CHOOSEROWS(PIVOTBY({\"C\";\"B\";\"C\";\"A\"},{\"C\",\"Y\";\"B\",\"X\";\"C\",\"Z\";\"A\",\"X\"},{70;50;5;30},SUM,0,0,,2,-3),1,2)", "|C|C|C|B|B|A|A|Grand Total;|Y|Z||X||X||")]
+    [Issue("382")]
+    public void Pivot_sorts_only_by_the_totals_of_the_result(string formula, string expected)
+    {
+        formula = formula
+            .Replace("@K", "{\"a\";\"a\";\"b\";\"b\";\"c\";\"c\"}")
+            .Replace("@H", "{\"x\";\"y\";\"x\";\"y\";\"x\";\"y\"}")
+            .Replace("@V", "{9;1;2;20;5;6}");
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows. @I is an array from the result of GROUPBY. Excel saves these
+    // formulas as normal formulas.
+    [TestCase("@I", "3")]
+    [TestCase("@I*10", "30")]
+    [TestCase("SUM(@I)", "16")]
+    [TestCase("SUM(@I*10)", "30")]
+    [TestCase("ABS(@I)", "3")]
+    [TestCase("SUM(ABS(@I))", "3")]
+    [TestCase("COUNT(ABS(@I))", "1")]
+    [TestCase("SUM(N(@I))", "16")]
+    [TestCase("SUM(TRANSPOSE(@I))", "3")]
+    [TestCase("COLUMNS(@I)", "3")]
+    [TestCase("MATCH(9,@I,0)", "2")]
+    [TestCase("SUM(MAP(@I,LAMBDA(v,v)))", "16")]
+    [TestCase("CONCAT(@I&\"-\")", "3-")]
+    [TestCase("LET(b,@I,SUM(ROUND(b/2,0)))", "2")]
+    [Issue("382")]
+    public void Normal_formula_uses_the_first_value_of_the_array_of_a_group(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = formula.Replace("@I", ArrayOfGroup);
+        Assert.AreEqual(expected, cell.Value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows. The operator with SEQUENCE is the reason that Excel saves the
+    // formula as an array formula.
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,b)", "3|9|4")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,SUM(b*10))", "160")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,b*10)", "30|90|40")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,ABS(b))", "3|9|4")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,N(b))", "3|9|4")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,TYPE(b))", "64")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,TRANSPOSE(b))", "3;9;4")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,SUM(TRANSPOSE(b)))", "16")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,IFERROR(b,0))", "3|9|4")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,MAX(b*2))", "18")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,LARGE(b,2))", "4")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,CONCAT(b&\"-\"))", "3-9-4-")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,INDEX(b,1,2))", "9")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,XMATCH(4,b))", "3")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,EDATE(b,1))", "34|40|35")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,CHOOSE(1,b))", "3|9|4")]
+    [Issue("382")]
+    public void Array_formula_uses_the_complete_array_of_a_group(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula.Replace("@I", ArrayOfGroup)));
+    }
+
+    private const string ArrayOfGroup = "INDEX(GROUPBY({\"m\";\"n\"},{4;6},LAMBDA(x,{3,9,4}),0,0),1,2)";
+
     // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows. Excel shows the complete table. Each test reads the order of its
     // keys.
     [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,HSTACK(25,1),SUM(x))),0,0,2),,1))", "dcba")]
@@ -478,7 +552,7 @@ public class GroupedArrayFunctionTests
     [TestCase("ARRAYTOTEXT(@G)", "#CALC!")]
     [TestCase("ARRAYTOTEXT(GROUPBY({1;1;2},{1;2;3},TRANSPOSE,0,0))", "#CALC!")]
     [TestCase("ARRAYTOTEXT(GROUPBY({1;1;2},{1;2;3},SORT,0,0))", "#CALC!")]
-    // These results are not recorded.
+    // These results are not recorded. Excel saves some of these formulas as normal formulas.
     [TestCase("INDEX(@G,1,2)", "7|8")]
     [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},TRANSPOSE,0,0),1,2)", "1|2")]
     [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},LAMBDA(x,A1:B2),0,0),1,2)", "Year|Category;2023|Bikes")]

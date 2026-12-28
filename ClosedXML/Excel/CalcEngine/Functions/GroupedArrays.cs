@@ -62,7 +62,7 @@ internal static class GroupedArrays
             return XLError.NumberInvalid;
 
         var calculator = new Calculator(ctx, values, source, rowAxis, new Axis(ctx, null, source, totalDepth: 1), columns.Items, relativeTo: 0);
-        rowAxis.Sort(ctx, sortOrder, isTable, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
+        rowAxis.Sort(ctx, sortOrder, isTable, sortsHiddenTotals: true, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
 
         AnyValue[,]? items = null;
         var result = ctx.AllocateArray<ScalarValue>(headerRows + rowAxis.LineCount, (int)width);
@@ -113,8 +113,13 @@ internal static class GroupedArrays
             return XLError.NumberInvalid;
 
         var calculator = new Calculator(ctx, values, source, rowAxis, columnAxis, columns.Items, (int)relativeTo);
-        rowAxis.Sort(ctx, rowSortOrder, isTable: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
-        columnAxis.Sort(ctx, columnSortOrder, isTable: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: false));
+
+        // Excel sorts the rows by a total only if the result has the column with this total.
+        if (columnTotalDepth == 0)
+            rowSortOrder.RemoveAll(x => Math.Abs(x) > rowKeys.Width);
+
+        rowAxis.Sort(ctx, rowSortOrder, isTable: false, sortsHiddenTotals: true, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
+        columnAxis.Sort(ctx, columnSortOrder, isTable: false, sortsHiddenTotals: false, (level, column) => calculator.GetTotals(level, column, isRowAxis: false));
 
         AnyValue[,]? items = null;
         var result = ctx.AllocateArray<ScalarValue>((int)height, (int)width);
@@ -606,8 +611,12 @@ internal static class GroupedArrays
         /// <param name="isTable">
         /// If <c>true</c>, the sort does not keep the groups with the same first key together.
         /// </param>
+        /// <param name="sortsHiddenTotals">
+        /// If <c>false</c>, the totals sort only the groups with all keys and the groups that have a subtotal in the result. The keys sort
+        /// the other groups. Excel has this rule for the columns.
+        /// </param>
         /// <param name="getTotals">Gets the results of a column for all groups of a level.</param>
-        internal void Sort(CalcContext ctx, List<int> sortOrder, bool isTable, Func<int, int, AnyValue[]> getTotals)
+        internal void Sort(CalcContext ctx, List<int> sortOrder, bool isTable, bool sortsHiddenTotals, Func<int, int, AnyValue[]> getTotals)
         {
             var resultOrder = sortOrder.Find(x => Math.Abs(x) > _keyCount);
             if (isTable)
@@ -630,7 +639,7 @@ internal static class GroupedArrays
 
                 var outerRanks = System.Array.ConvertAll(_parents[level], x => ranks[x]);
                 var sortKeys = new List<SortKey> { ToSortKey(outerRanks) };
-                if (resultOrder != 0)
+                if (resultOrder != 0 && (sortsHiddenTotals || level == _keyCount || level < Math.Abs(_totalDepth)))
                     sortKeys.Add(ToSortKey(GetSortValues(ctx, getTotals(level, Math.Abs(resultOrder) - _keyCount - 1)), resultOrder < 0));
 
                 sortKeys.Add(ToSortKey(_keys[level], sortOrder.Contains(-level)));
@@ -854,7 +863,7 @@ internal static class GroupedArrays
                 return scalar.ToAnyValue();
 
             // A cell of the result has one value, so an array is #VALUE! there, also with one item. Another function can read the array.
-            return result;
+            return result.TryPickArray(out var array) ? new GroupResultArray(array) : result;
         }
 
         private GroupArray? GetGroup(int value, Line row, Line column)
