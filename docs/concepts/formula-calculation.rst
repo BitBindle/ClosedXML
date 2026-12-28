@@ -306,7 +306,8 @@ overload with records to find the formula cells that use such an operation:
 * A criterion of a database function that is a formula below an unknown or empty label.
 * A wildcard pattern of ``XLOOKUP`` or ``XMATCH`` longer than 255 characters.
 * A criterion of a database function with a ``~`` at the end and without a comparison such as ``=`` or ``<>``.
-* Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``.
+* Functions below each other in ``GROUPBY`` or ``PIVOTBY``, e.g. ``VSTACK(SUM,COUNT)``. This also applies to ``HSTACK(SUM,1)``.
+* ``PIVOTBY`` with column fields and headers, but without values. Excel does not end this calculation.
 * A lambda of ``GROUPBY`` or ``PIVOTBY`` that returns a range, e.g. ``LAMBDA(x,A1:B2)``.
 
 A cell gets at most one record of each kind. The records don't change the

@@ -11,13 +11,10 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 internal static class GroupedArrays
 {
     /// <summary>
-    /// The value of the argument <c>field_headers</c>. A negative number is not a value of the argument.
+    /// The value of the argument <c>field_headers</c>.
     /// </summary>
     private enum Headers
     {
-        /// <summary>The function finds out if the first row has the headers. The result does not have them.</summary>
-        Automatic = -1,
-
         /// <summary>The arrays have no headers.</summary>
         None = 0,
 
@@ -39,20 +36,19 @@ internal static class GroupedArrays
 
     private static AnyValue GroupBy(CalcContext ctx, Span<AnyValue> args)
     {
-        // Excel returns the error of the values or of the function first.
-        if (!TryGetFields(args[1], ctx, out var values, out var error, isValue: true) ||
-            !TryGetColumns(ctx, args[2], values.Width, out var columns, out error) ||
-            !TryGetFields(args[0], ctx, out var rowKeys, out error) ||
-            !TryGetHeaders(args, 3, ctx, out var headers, out error) ||
+        if (!CheckArguments(ctx, args, fieldCount: 1, [3, 4, 7], out var error) ||
+            !TryGetFields(args[0], ctx, isKey: true, out var rowKeys, out error) ||
+            !TryGetFields(args[1], ctx, isKey: false, out var values, out error) ||
+            !TryGetColumns(args[2], values.Width, out var columns, out error) ||
+            !TryGetHeaders(ctx, args, 3, values, out var headers, out error) ||
             !TryGetDepth(args, 4, ctx, rowKeys.Width, out var totalDepth, out error) ||
             !TryGetSortOrder(args, 5, ctx, rowKeys.Width, columns.Items.Length, out var sortOrder, out error) ||
-            !TryGetRows(args, 6, ctx, headers, values, [rowKeys, values], out var source, out error) ||
+            !TryGetRows(args, 6, ctx, headers, [rowKeys, values], out var source, out error) ||
             !TryGetNumber(args, 7, 0, ctx, out var relationship, out error))
             return error;
 
-        relationship = Math.Truncate(relationship);
         var isTable = relationship == 1;
-        if (relationship is not (0 or 1) || (isTable && Math.Abs(totalDepth) > 1))
+        if (relationship is not (0 or 1) || (isTable && Math.Abs(totalDepth) > 1) || IsCellWithError(args[0], rowKeys, source))
             return XLError.IncompatibleValue;
 
         var rowAxis = new Axis(ctx, rowKeys, source, totalDepth);
@@ -87,31 +83,38 @@ internal static class GroupedArrays
 
     private static AnyValue PivotBy(CalcContext ctx, Span<AnyValue> args)
     {
-        if (!TryGetFields(args[2], ctx, out var values, out var error, isValue: true) ||
-            !TryGetColumns(ctx, args[3], values.Width, out var columns, out error) ||
-            !TryGetFields(args[0], ctx, out var rowKeys, out error) ||
-            !TryGetFields(args[1], ctx, out var columnKeys, out error) ||
-            !TryGetHeaders(args, 4, ctx, out var headers, out error) ||
+        if (!CheckArguments(ctx, args, fieldCount: 2, [4, 5, 7, 10], out var error) ||
+            !TryGetFields(args[0], ctx, isKey: true, out var rowKeys, out error) ||
+            !TryGetFields(args[1], ctx, isKey: true, out var columnKeys, out error) ||
+            !TryGetFields(args[2], ctx, isKey: false, out var values, out error) ||
+            !TryGetColumns(args[3], values.Width, out var columns, out error) ||
+            !TryGetHeaders(ctx, args, 4, values, out var headers, out error) ||
             !TryGetDepth(args, 5, ctx, rowKeys.Width, out var rowTotalDepth, out error) ||
             !TryGetSortOrder(args, 6, ctx, rowKeys.Width, columns.Items.Length, out var rowSortOrder, out error) ||
             !TryGetDepth(args, 7, ctx, columnKeys.Width, out var columnTotalDepth, out error) ||
-            !TryGetSortOrder(args, 8, ctx, columnKeys.Width, columns.Items.Length, out var columnSortOrder, out error) ||
-            !TryGetRows(args, 9, ctx, headers, values, [rowKeys, columnKeys, values], out var source, out error) ||
+            !TryGetSortOrder(args, 8, ctx, columnKeys.Width, Math.Min(columns.Items.Length, 1), out var columnSortOrder, out error) ||
+            !TryGetRows(args, 9, ctx, headers, [rowKeys, columnKeys, values], out var source, out error) ||
             !TryGetNumber(args, 10, 0, ctx, out var relativeTo, out error))
             return error;
 
-        relativeTo = Math.Truncate(relativeTo);
-        if (relativeTo is < 0 or > 4)
+        if (relativeTo is not (0 or 1 or 2 or 3 or 4) || IsCellWithError(args[0], rowKeys, source) || IsCellWithError(args[1], columnKeys, source))
+            return XLError.IncompatibleValue;
+
+        // An omitted axis can't have a depth of the totals or a sort order.
+        if ((rowKeys.Width == 0 && (HasArgument(args, 5) || HasArgument(args, 6))) ||
+            (columnKeys.Width == 0 && (HasArgument(args, 7) || HasArgument(args, 8))))
             return XLError.IncompatibleValue;
 
         var rowAxis = new Axis(ctx, rowKeys, source, rowTotalDepth);
         var columnAxis = new Axis(ctx, columnKeys, source, columnTotalDepth);
         var showsColumnHeaders = source.ShowsHeaders && columnKeys.Width > 0;
         var headerRows = (source.ShowsHeaders ? 1 : 0) + (showsColumnHeaders ? 1 : 0) + columnKeys.Width + (columns.HasLabels ? 1 : 0);
-        var height = headerRows + (long)rowAxis.LineCount;
-        var width = rowKeys.Width + (long)columnAxis.LineCount * columns.Items.Length;
-        if (width == 0)
-            return XLError.IncompatibleValue;
+
+        // Without values, each group of the columns has one empty column. If the row fields are also omitted, the result has only the labels.
+        var lineWidth = columns.Items.Length == 0 && columnKeys.Width > 0 ? 1 : columns.Items.Length;
+        var hasRows = rowKeys.Width > 0 || columns.Items.Length > 0;
+        var height = headerRows + (hasRows ? (long)rowAxis.LineCount : 0);
+        var width = rowKeys.Width + (long)columnAxis.LineCount * lineWidth;
 
         if (!ArrayShape.IsValidSize(height, width))
             return XLError.NumberInvalid;
@@ -139,7 +142,7 @@ internal static class GroupedArrays
 
         for (var column = rowKeys.Width; column < width; ++column)
         {
-            var line = columnAxis.Lines[(column - rowKeys.Width) / columns.Items.Length];
+            var line = columnAxis.Lines[(column - rowKeys.Width) / lineWidth];
             columnAxis.FillLabels(line, (i, label) => result[row + i, column] = label);
         }
 
@@ -148,12 +151,21 @@ internal static class GroupedArrays
             FillRow(result, row++, rowKeys.Width, i => columns.GetLabel(i % columns.Items.Length));
 
         if (source.ShowsHeaders)
-            FillHeaders(result, row++, rowKeys, values, columns, source);
+        {
+            // Excel does not end the calculation of headers without values.
+            if (columns.Items.Length < lineWidth)
+                CalculationRecorder.Current?.EngineDifference();
 
-        foreach (var line in rowAxis.Lines)
+            FillHeaders(result, row++, rowKeys, values, columns, source);
+        }
+
+        foreach (var line in hasRows ? rowAxis.Lines : [])
         {
             rowAxis.FillLabels(line, (i, label) => result[row, i] = label);
             var column = rowKeys.Width;
+            if (columns.Items.Length < lineWidth)
+                FillEmpty(result, row, column);
+
             foreach (var columnLine in columnAxis.Lines)
             {
                 // Excel does not calculate the totals and subtotals of the columns, if one function is for several columns with values.
@@ -219,9 +231,19 @@ internal static class GroupedArrays
             result[row, column] = column < firstColumn ? string.Empty : getValue(column - firstColumn);
     }
 
+    private static void FillEmpty(ScalarValue[,] result, int row, int firstColumn)
+    {
+        for (var column = firstColumn; column < result.GetLength(1); ++column)
+            result[row, column] = string.Empty;
+    }
+
     private static void FillHeaders(ScalarValue[,] result, int row, Array rowKeys, Array values, Columns columns, Source source)
     {
-        for (var column = 0; column < result.GetLength(1); ++column)
+        if (columns.Items.Length == 0)
+            FillEmpty(result, row, rowKeys.Width);
+
+        var width = columns.Items.Length == 0 ? rowKeys.Width : result.GetLength(1);
+        for (var column = 0; column < width; ++column)
         {
             result[row, column] = column < rowKeys.Width
                 ? source.GetHeader(rowKeys, column, "Row Field")
@@ -230,26 +252,80 @@ internal static class GroupedArrays
     }
 
     /// <summary>
+    /// Check the arguments from left to right. Excel returns the first error of an argument, before it reads the items of the arguments.
+    /// </summary>
+    /// <param name="ctx">The context of the formula.</param>
+    /// <param name="args">The arguments.</param>
+    /// <param name="fieldCount">The number of arguments with fields. The next argument has the values.</param>
+    /// <param name="numbers">The indexes of the arguments that are a number.</param>
+    /// <param name="error">The first error.</param>
+    private static bool CheckArguments(CalcContext ctx, Span<AnyValue> args, int fieldCount, ReadOnlySpan<int> numbers, out XLError error)
+    {
+        error = default;
+        for (var i = 0; i < args.Length; ++i)
+        {
+            // A cell with an error can be a field.
+            if (i < fieldCount ? args[i].TryPickError(out error) : args[i].TryPickSingleError(ctx, out error))
+                return false;
+
+            if (numbers.Contains(i) && !TryGetNumber(args, i, 0, ctx, out _, out error))
+                return false;
+
+            // A reference with more than one area is not an array.
+            if (i == fieldCount && args[i].IsReference && !args[i].TryPickArea(out _, out _))
+            {
+                error = XLError.IncompatibleValue;
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsOmitted(in AnyValue argument) => argument.IsBlank || FunctionDefinition.IsBlankResult(argument);
+
+    private static bool HasArgument(Span<AnyValue> args, int index) => index < args.Length && !args[index].IsBlank;
+
+    /// <summary>
     /// Get the row fields, the column fields or the values. An omitted argument has no columns.
     /// </summary>
-    private static bool TryGetFields(in AnyValue argument, CalcContext ctx, out Array fields, out XLError error, bool isValue = false)
+    private static bool TryGetFields(in AnyValue argument, CalcContext ctx, bool isKey, out Array fields, out XLError error)
     {
-        if (!argument.IsBlank)
-            return isValue ? TryGetArrayWithoutError(argument, ctx, out fields, out error) : TryGetArray(argument, ctx, out fields, out error);
-
-        fields = OmittedFields.Instance;
         error = default;
-        return true;
+        if (IsOmitted(argument))
+        {
+            fields = OmittedFields.Instance;
+            return true;
+        }
+
+        // A cell can't have a function. As a value, it is #VALUE!.
+        if (isKey && argument.IsLambda)
+        {
+            fields = new ScalarArray(XLError.Calculation, 1, 1);
+            return true;
+        }
+
+        return TryGetArray(argument, ctx, out fields, out error);
+    }
+
+    /// <summary>
+    /// Is a reference to one cell with an error the only field? Excel accepts such a field only in an array or with more rows.
+    /// </summary>
+    private static bool IsCellWithError(in AnyValue argument, Array fields, Source source)
+    {
+        return argument.IsReference && fields.Width == 1 && fields.Height == source.FirstRow + 1 && fields[source.FirstRow, 0].IsError;
     }
 
     /// <summary>
     /// Get the columns of the result from the argument with the functions.
     /// </summary>
-    private static bool TryGetColumns(CalcContext ctx, in AnyValue argument, int valueCount, out Columns columns, out XLError error)
+    private static bool TryGetColumns(in AnyValue argument, int valueCount, out Columns columns, out XLError error)
     {
-        columns = default;
-        if (argument.TryPickSingleError(ctx, out error))
-            return false;
+        // Without values, Excel does not read the argument with the functions.
+        error = default;
+        columns = new Columns([], HasLabels: false, HasOneFunction: true, Labels: null);
+        if (valueCount == 0)
+            return true;
 
         error = XLError.IncompatibleValue;
         if (!argument.TryPickArray(out var array))
@@ -258,7 +334,13 @@ internal static class GroupedArrays
         var vector = array as LambdaVector;
         var functions = vector?.Functions ?? (array is LambdaArray lambda ? [lambda] : []);
         if (functions.Length == 0)
+        {
+            // Excel also accepts functions below each other. The calculation does not have this layout.
+            if (vector is not null)
+                CalculationRecorder.Current?.EngineDifference();
+
             return false;
+        }
 
         // A function gets the values of the group. A function that needs two arguments also gets the values of the total.
         foreach (var function in functions)
@@ -271,13 +353,11 @@ internal static class GroupedArrays
         if (functions.Length > 1 && valueCount > 1 && functions.Length != valueCount)
             return false;
 
-        // Without values, the result has only the fields.
-
         var labels = vector?.Labels;
         if (labels is not null && (labels.Height != 1 || labels.Width != functions.Length))
             return false;
 
-        var items = new Column[valueCount == 0 ? 0 : Math.Max(functions.Length, valueCount)];
+        var items = new Column[Math.Max(functions.Length, valueCount)];
         for (var i = 0; i < items.Length; ++i)
             items[i] = new Column(valueCount == 1 ? 0 : i, functions[functions.Length == 1 ? 0 : i]);
 
@@ -285,22 +365,51 @@ internal static class GroupedArrays
         return true;
     }
 
-    private static bool TryGetHeaders(Span<AnyValue> args, int index, CalcContext ctx, out Headers headers, out XLError error)
+    private static bool TryGetHeaders(CalcContext ctx, Span<AnyValue> args, int index, Array values, out Headers headers, out XLError error)
     {
-        headers = Headers.Automatic;
-        if (index >= args.Length || args[index].IsBlank)
+        if (!HasArgument(args, index))
         {
-            error = default;
-            return true;
+            error = XLError.IncompatibleValue;
+            return TryFindHeaders(ctx, values, out headers);
         }
 
+        headers = Headers.None;
         if (!TryGetNumber(args, index, 0, ctx, out var number, out error))
             return false;
 
-        number = Math.Truncate(number);
-        headers = number is >= 0 and <= 3 ? (Headers)number : default;
         error = XLError.IncompatibleValue;
-        return number is >= 0 and <= 3;
+        if (number is not (0 or 1 or 2 or 3))
+            return false;
+
+        headers = (Headers)number;
+        return true;
+    }
+
+    /// <summary>
+    /// Find out if the first row has the headers. It has them if its first value is a text and the next value is not a text. A column with only
+    /// texts has no headers.
+    /// </summary>
+    /// <returns><c>false</c> if two texts are above a value that is not a text.</returns>
+    private static bool TryFindHeaders(CalcContext ctx, Array values, out Headers headers)
+    {
+        headers = Headers.None;
+        if (values == OmittedFields.Instance || !values[0, 0].IsText)
+            return true;
+
+        if (values.Height == 1 || !values[1, 0].IsText)
+        {
+            headers = Headers.Hidden;
+            return true;
+        }
+
+        for (var row = 2; row < values.UsedHeight; ++row)
+        {
+            ctx.ThrowIfCancelled();
+            if (values[row, 0] is { IsText: false, IsBlank: false })
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -330,38 +439,38 @@ internal static class GroupedArrays
     {
         sortOrder = [];
         error = default;
-        if (index >= args.Length || args[index].IsBlank)
+        if (!HasArgument(args, index))
             return true;
 
         if (!TryGetArray(args[index], ctx, out var array, out error))
             return false;
 
-        // A column with results can sort the groups only without other columns.
-        var maxColumn = array is { Width: 1, Height: 1 } ? keyCount + resultCount : keyCount;
+        error = XLError.IncompatibleValue;
         var columns = new HashSet<int>();
         foreach (var item in array)
         {
             ctx.ThrowIfCancelled();
-            if (!item.ToNumber(ctx).TryPickT0(out var number, out error))
+
+            // Excel does not convert a text or a logical value to a number. Omitted values count as one column that sorts nothing.
+            if (!item.TryPickNumber(out var number) || number == 0 || number != Math.Truncate(number) || Math.Abs(number) > keyCount + Math.Max(resultCount, 1))
                 return false;
 
-            number = Math.Truncate(number);
-            error = XLError.IncompatibleValue;
-            if (number == 0 || Math.Abs(number) > maxColumn)
+            var column = Math.Abs((int)number);
+            if (!columns.Add(column))
                 return false;
 
-            // The first number of a column decides its order.
-            if (columns.Add(Math.Abs((int)number)))
+            if (column <= keyCount + resultCount)
                 sortOrder.Add((int)number);
         }
 
-        return true;
+        // A column with results can sort the groups only without other columns.
+        return columns.Count == 1 || !columns.Any(x => x > keyCount);
     }
 
     /// <summary>
     /// Get the rows of the arrays that have a value and that the filter includes.
     /// </summary>
-    private static bool TryGetRows(Span<AnyValue> args, int filterIndex, CalcContext ctx, Headers headers, Array values, Array[] arrays, out Source source, out XLError error)
+    private static bool TryGetRows(Span<AnyValue> args, int filterIndex, CalcContext ctx, Headers headers, Array[] arrays, out Source source, out XLError error)
     {
         source = default;
         error = XLError.IncompatibleValue;
@@ -373,14 +482,23 @@ internal static class GroupedArrays
         if (System.Array.Exists(arrays, x => x.Height != height))
             return false;
 
-        // The first row has headers if a text is above a number.
-        if (headers == Headers.Automatic)
-            headers = height > 1 && values != OmittedFields.Instance && values[0, 0].IsText && values[1, 0].IsNumber ? Headers.Hidden : Headers.None;
-
         var first = headers is Headers.Hidden or Headers.Shown ? 1 : 0;
+        if (!TryGetFilter(args, filterIndex, ctx, out var filter, out error))
+            return false;
+
+        // One item is for all rows. The filter can also have no item for the row with the headers.
+        error = XLError.IncompatibleValue;
+        if (filter is { Width: 1, Height: 1 } && height != 1)
+        {
+            if (!filter[0, 0].TryCoerceLogicalOrBlankOrNumberOrText(out var includesAll, out _) || !includesAll)
+                return false;
+
+            filter = null;
+        }
+
         int[] rows;
         var lastRowCount = 1;
-        if (filterIndex >= args.Length || args[filterIndex].IsBlank)
+        if (filter is null)
         {
             // All rows after the last row with a value are equal. One row represents them, so a full column is fast.
             var used = Math.Clamp(arrays.Max(static x => x.UsedHeight), first, height);
@@ -392,18 +510,15 @@ internal static class GroupedArrays
         }
         else
         {
-            if (!TryGetArray(args[filterIndex], ctx, out var filter, out error))
-                return false;
-
-            error = XLError.IncompatibleValue;
-            if (filter.Width != 1 || filter.Height != height)
+            if (filter.Width != 1 || (filter.Height != height && filter.Height != height - first))
                 return false;
 
             var included = new List<int>();
-            for (var row = first; row < filter.UsedHeight; ++row)
+            var offset = height - filter.Height;
+            for (var row = first; row < filter.UsedHeight + offset; ++row)
             {
                 ctx.ThrowIfCancelled();
-                if (!filter[row, 0].TryCoerceLogicalOrBlankOrNumberOrText(out var isIncluded, out error))
+                if (!filter[row - offset, 0].TryCoerceLogicalOrBlankOrNumberOrText(out var isIncluded, out _))
                     return false;
 
                 if (isIncluded)
@@ -411,11 +526,20 @@ internal static class GroupedArrays
             }
 
             rows = included.ToArray();
-            error = XLError.IncompatibleValue;
         }
 
         source = new Source(rows, lastRowCount, headers);
         return rows.Length > 0;
+    }
+
+    /// <summary>
+    /// Get the argument <c>filter_array</c>. It is <c>null</c> if the formula omits it.
+    /// </summary>
+    private static bool TryGetFilter(Span<AnyValue> args, int index, CalcContext ctx, out Array? filter, out XLError error)
+    {
+        filter = null;
+        error = default;
+        return !HasArgument(args, index) || TryGetArray(args[index], ctx, out filter, out error);
     }
 
     /// <param name="Value">The index of the column with the values.</param>
@@ -438,6 +562,8 @@ internal static class GroupedArrays
     /// <param name="Headers">The kind of the headers.</param>
     private readonly record struct Source(int[] Rows, int LastRowCount, Headers Headers)
     {
+        internal int FirstRow => Headers is Headers.Hidden or Headers.Shown ? 1 : 0;
+
         internal bool ShowsHeaders => Headers is Headers.Generated or Headers.Shown;
 
         internal ScalarValue GetHeader(Array array, int column, string name)
@@ -468,7 +594,7 @@ internal static class GroupedArrays
         /// <summary>
         /// Get a number for each item of a column that is an array. Equal arrays have the same number. Other items have the number 0.
         /// </summary>
-        /// <returns>The numbers, or <c>null</c> if no item can be an array.</returns>
+        /// <returns>The numbers, or <c>null</c> if no item is an array.</returns>
         internal int[]? ReadArrays(CalcContext ctx, Array array, int column)
         {
             if (!array.HasReferences)
@@ -489,7 +615,7 @@ internal static class GroupedArrays
                 }
             }
 
-            return numbers;
+            return arrays.Count > 0 ? numbers : null;
         }
     }
 
@@ -498,7 +624,7 @@ internal static class GroupedArrays
     /// </summary>
     private sealed class ItemArrayComparer(CalcContext ctx) : IEqualityComparer<Array>
     {
-        private readonly ScalarValueComparer _comparer = ScalarValueComparer.SortIgnoreCaseWithCulture(ctx.Culture);
+        private readonly XLTextComparer _textComparer = XLTextComparer.Get(ctx.Culture);
 
         public bool Equals(Array? x, Array? y)
         {
@@ -511,7 +637,11 @@ internal static class GroupedArrays
                 for (var column = 0; column < x.Width; ++column)
                 {
                     var (left, right) = (x[row, column], y[row, column]);
-                    if (!left.HaveSameType(right) || _comparer.Compare(left, right) != 0)
+                    var isEqual = left.HaveSameType(right) &&
+                                  (left.IsText ? _textComparer.Equals(left.GetText(), right.GetText()) :
+                                      left.TryPickError(out var leftError) && right.TryPickError(out var rightError) ? leftError == rightError :
+                                      ScalarValueComparer.SortIgnoreCase.Compare(left, right) == 0);
+                    if (!isEqual)
                         return false;
                 }
             }
@@ -525,11 +655,12 @@ internal static class GroupedArrays
             hash.Add(array.Height);
             hash.Add(array.Width);
 
-            // The equality of texts depends on the language, so only the numbers are in the hash code.
             foreach (var value in array)
             {
                 ctx.ThrowIfCancelled();
-                if (value.IsNumber)
+                if (value.IsText)
+                    hash.Add(value.GetText(), _textComparer);
+                else if (value.IsNumber)
                     hash.Add(value.GetNumber());
             }
 
@@ -563,6 +694,11 @@ internal static class GroupedArrays
         private readonly ScalarValue[][] _keys;
 
         /// <summary>
+        /// The keys of the levels that have an array as a key.
+        /// </summary>
+        private readonly AnyValue[]?[] _arrayKeys;
+
+        /// <summary>
         /// The group of the previous level that contains each group, for each level.
         /// </summary>
         private readonly int[][] _parents;
@@ -577,6 +713,7 @@ internal static class GroupedArrays
             _totalDepth = totalDepth;
             _groups = new int[_keyCount + 1][];
             _keys = new ScalarValue[_keyCount + 1][];
+            _arrayKeys = new AnyValue[_keyCount + 1][];
             _parents = new int[_keyCount + 1][];
             _groups[0] = ctx.AllocateArray<int>(source.Rows.Length);
             _keys[0] = [ScalarValue.Blank];
@@ -585,7 +722,7 @@ internal static class GroupedArrays
             {
                 ctx.ThrowIfCancelled();
                 if (level <= keys!.UsedWidth)
-                    FindGroups(ctx, source.ReadColumn(ctx, keys, level - 1), source.ReadArrays(ctx, keys, level - 1), level);
+                    FindGroups(ctx, keys, source, level);
                 else
                     CopyGroups(ctx, level, isCopy: level - 1 > keys.UsedWidth);
             }
@@ -629,23 +766,31 @@ internal static class GroupedArrays
                 setLabel(line.Level - 1, _keys[line.Level][line.Group]);
         }
 
-        private ScalarValue GetKey(Line line, int level)
+        private int GetGroup(Line line, int level)
         {
             while (line.Level > level)
                 line = GetParent(line);
 
-            return _keys[level][line.Group];
+            return line.Group;
         }
+
+        /// <summary>
+        /// Get values that have the order of the keys of a level.
+        /// </summary>
+        private ScalarValue[] GetSortableKeys(CalcContext ctx, int level) => _arrayKeys[level] is { } keys ? GetSortValues(ctx, keys) : _keys[level];
 
         /// <summary>
         /// Divide each group of the previous level by the next key. The first row of a group gives its key.
         /// </summary>
         /// <param name="ctx">The context of the formula.</param>
-        /// <param name="column">The keys. A key that is an array is <c>#VALUE!</c>.</param>
-        /// <param name="arrays">The numbers of the arrays from <see cref="Source.ReadArrays"/>.</param>
+        /// <param name="keys">The keys.</param>
+        /// <param name="source">The rows.</param>
         /// <param name="level">The level of the new groups.</param>
-        private void FindGroups(CalcContext ctx, ScalarValue[] column, int[]? arrays, int level)
+        private void FindGroups(CalcContext ctx, Array keys, Source source, int level)
         {
+            // A key that is an array has the value #VALUE!.
+            var column = source.ReadColumn(ctx, keys, level - 1);
+            var arrays = source.ReadArrays(ctx, keys, level - 1);
             var comparer = new LineComparer(new LiteralArray(column.Length, 1, column), ctx.Culture);
             var outerGroups = _groups[level - 1];
             var groups = ctx.AllocateArray<int>(column.Length);
@@ -680,6 +825,9 @@ internal static class GroupedArrays
 
             _groups[level] = groups;
             _keys[level] = firstRows.ConvertAll(x => column[x]).ToArray();
+            if (arrays is not null)
+                _arrayKeys[level] = firstRows.ConvertAll(x => keys.GetItem(source.Rows[x], level - 1)).ToArray();
+
             _parents[level] = firstRows.ConvertAll(x => outerGroups[x]).ToArray();
         }
 
@@ -744,7 +892,7 @@ internal static class GroupedArrays
                 if (resultOrder != 0 && (sortsHiddenTotals || level == _keyCount || level < Math.Abs(_totalDepth)))
                     sortKeys.Add(ToSortKey(GetSortValues(ctx, getTotals(level, Math.Abs(resultOrder) - _keyCount - 1)), resultOrder < 0));
 
-                sortKeys.Add(ToSortKey(_keys[level], sortOrder.Contains(-level)));
+                sortKeys.Add(ToSortKey(GetSortableKeys(ctx, level), sortOrder.Contains(-level)));
                 sorted = GetSortedLines(ctx, GetGroupCount(level), sortKeys.ToArray());
             }
 
@@ -767,9 +915,10 @@ internal static class GroupedArrays
 
             foreach (var key in keyOrder)
             {
+                var levelKeys = GetSortableKeys(ctx, Math.Abs(key));
                 var keys = ctx.AllocateArray<ScalarValue>(GetGroupCount(_keyCount));
                 for (var group = 0; group < keys.Length; ++group)
-                    keys[group] = GetKey(new Line(_keyCount, group), Math.Abs(key));
+                    keys[group] = levelKeys[GetGroup(new Line(_keyCount, group), Math.Abs(key))];
 
                 sortKeys.Add(ToSortKey(keys, key < 0));
             }
@@ -778,7 +927,7 @@ internal static class GroupedArrays
         }
 
         /// <summary>
-        /// Get values that have the order of the totals. If a total is an array or a reference, the values are the positions of the totals.
+        /// Get values that have the order of the totals or of the keys. If one of them is an array or a reference, the values are the positions.
         /// </summary>
         private static ScalarValue[] GetSortValues(CalcContext ctx, AnyValue[] totals)
         {

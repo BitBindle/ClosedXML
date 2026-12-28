@@ -218,6 +218,9 @@ internal sealed class LambdaVector : ScalarArray
         Labels = labels;
     }
 
+    /// <summary>
+    /// The functions next to each other. The array is empty if they have a different layout, e.g. in <c>VSTACK(SUM,COUNT)</c>.
+    /// </summary>
     internal LambdaArray[] Functions { get; }
 
     /// <summary>

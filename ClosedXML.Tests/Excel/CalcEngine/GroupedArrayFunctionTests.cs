@@ -159,14 +159,14 @@ public class GroupedArrayFunctionTests
     [TestCase("TYPE(_xleta.SUM)", "128")]
     [TestCase("_xleta.SUM", "#CALC!")]
     [TestCase("_xleta.NotFunction", "#NAME?")]
-    // The error of the values is first, then the error of the function
-    [TestCase("GROUPBY(1/0,NA(),1)", "#N/A")]
-    [TestCase("GROUPBY(1/0,1,NA())", "#N/A")]
+    // The first argument with an error gives the error
+    [TestCase("GROUPBY(1/0,NA(),1)", "#DIV/0!")]
+    [TestCase("GROUPBY(1/0,1,NA())", "#DIV/0!")]
     [TestCase("GROUPBY(1,1/0,NA())", "#DIV/0!")]
-    [TestCase("GROUPBY(1/0,1,1)", "#VALUE!")]
+    [TestCase("GROUPBY(1/0,1,1)", "#DIV/0!")]
     [TestCase("GROUPBY(1/0,1,SUM)", "#DIV/0!")]
     [TestCase("PIVOTBY(1,1/0,1,SUM)", "#DIV/0!")]
-    [TestCase("PIVOTBY(1/0,1,NA(),1)", "#N/A")]
+    [TestCase("PIVOTBY(1/0,1,NA(),1)", "#DIV/0!")]
     // The other arguments
     [TestCase("GROUPBY(B1:B7,C1:C6,SUM)", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,4)", "#VALUE!")]
@@ -179,11 +179,19 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,0)", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,\"x\")", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,1/0)", "#DIV/0!")]
-    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,{-1,1,2})", "2024|Bikes|50;2024|Clothing|100;2023|Bikes|40;2023|Clothing|20")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,{-1,1,2})", "#VALUE!")]
+    [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,0,{-1,2})", "2024|Bikes|50;2024|Clothing|100;2023|Bikes|40;2023|Clothing|20")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,1/0)", "#DIV/0!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,B1:B7)", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A1:B7)", "#VALUE!")]
-    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A2:A7)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A2:A7)", "Bikes|90;Clothing|120;Total|210")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A2:A6)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,,VSTACK(TRUE,{0;0;0;0;1}))", "Bikes|10;Clothing|60")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,1.5)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,1.5)", "#VALUE!")]
+    [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,TRUE)", "#VALUE!")]
+    // A blank cell below two texts
+    [TestCase("GROUPBY(A2:A9,VSTACK({\"u\";\"v\"},A10:A15),COUNTA,,0)", "2023|3;2024|3;0|2")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A11:A17)", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,,,2)", "#VALUE!")]
     [TestCase("GROUPBY(A1:B7,C1:C7,SUM,,2,,,1)", "#VALUE!")]
@@ -617,6 +625,32 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY({1;2},,SUM)", "1;2;Total")]
     [TestCase("GROUPBY(,{1;2},SUM,0,0)", "#VALUE!")]
     [TestCase("GROUPBY(,{1;2},SUM)", "3")]
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows
+    [TestCase("GROUPBY({1;2},,HSTACK(SUM,MAX),0,0)", "1;2")]
+    [TestCase("GROUPBY({1;2},,HSTACK(SUM,MAX),3,0)", "1;2")]
+    [TestCase("GROUPBY({1;2},,VSTACK(SUM,MAX),0,0)", "1;2")]
+    [TestCase("GROUPBY({1;2},,HSTACK(SUM,1),0,0)", "1;2")]
+    [TestCase("GROUPBY({1;2},,5,0,0)", "1;2")]
+    [TestCase("GROUPBY({1;2},IF(TRUE,),SUM,0,0)", "1;2")]
+    [TestCase("GROUPBY({1;2},,SUM,0,0,-1)", "2;1")]
+    [TestCase("GROUPBY({1;2},,SUM,0,0,2)", "1;2")]
+    [TestCase("GROUPBY({1;2},,SUM,0,0,-2)", "1;2")]
+    [TestCase("GROUPBY({1;2},,SUM,0,0,3)", "#VALUE!")]
+    [TestCase("GROUPBY({1;2},,SUM,0,0,{1,2})", "#VALUE!")]
+    [TestCase("GROUPBY({1;2},,SUM,0,0,,{TRUE;FALSE})", "1")]
+    [TestCase("GROUPBY({1,3;1,2},,SUM,0,2)", "1|2;1|3;1|;Grand Total|")]
+    [TestCase("PIVOTBY({1;2},{3;4},,SUM,0,0,,0)", "|3|4;1||;2||")]
+    [TestCase("PIVOTBY({1;2},{3;4},,SUM)", "|3|4|Total;1|||;2|||;Total|||")]
+    [TestCase("PIVOTBY({1;2},{3;4},,HSTACK(SUM,MAX),0,0,,0)", "|3|4;1||;2||")]
+    [TestCase("PIVOTBY({1;2},{3;4},,SUM,0,0,2,1)", "|3|4|Total;1|||;2|||")]
+    [TestCase("PIVOTBY({1;2},{3;4},,SUM,0,0,,0,-2)", "|3|4;1||;2||")]
+    [TestCase("PIVOTBY({1;2},{3;4},,SUM,0,0,,0,-1)", "|4|3;1||;2||")]
+    [TestCase("PIVOTBY(,{1;2},,SUM,0)", "1|2|Total")]
+    [TestCase("PIVOTBY(,{1;2},,SUM,0,,,0)", "1|2")]
+    [TestCase("PIVOTBY({1;2},,,SUM,3)", "1;2;Total")]
+    [TestCase("PIVOTBY(,,5,SUM,0)", "5")]
+    [TestCase("PIVOTBY(,,,SUM,0)", "#VALUE!")]
+    [TestCase("PIVOTBY(1,,1,SUM,0,0,,1,,TRUE)", "#VALUE!")]
     // These results are not recorded.
     [TestCase("PIVOTBY(,,{1;2},SUM)", "3")]
     [TestCase("GROUPBY(,,SUM)", "#VALUE!")]
@@ -625,8 +659,9 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(,{1,5;2,3},SUM,0,-1,-1)", "3|8")]
     [TestCase("GROUPBY(,{1;2},SUM,0,1,1,,1)", "3")]
     [TestCase("PIVOTBY({\"a\";\"b\"},,,SUM,0,0)", "a;b")]
-    [TestCase("PIVOTBY(,{\"a\";\"b\"},,SUM)", "#VALUE!")]
-    [TestCase("GROUPBY({1;2},,HSTACK(SUM,MAX),0,0)", ";1;2")]
+    [TestCase("PIVOTBY({1;2},{3;4},,SUM,2,0,,0)", "|Column Field 1|;|3|4;Row Field 1||;1||;2||")]
+    [TestCase("PIVOTBY(,{\"a\";\"b\"},{1;2},SUM,0,,1)", "#VALUE!")]
+    [TestCase("PIVOTBY({\"a\";\"b\"},,{1;2},SUM,0,,,,1)", "#VALUE!")]
     [TestCase("PIVOTBY({\"a\";\"b\"},,{1;2},SUM,2,0)", "Row Field 1|Value 1;a|1;b|2")]
     [TestCase("GROUPBY({1;2;3},{1;2},SUM)", "#VALUE!")]
     [Issue("495")]
@@ -643,13 +678,72 @@ public class GroupedArrayFunctionTests
     [TestCase("INDEX(GROUPBY({\"a\";\"b\"},{10;40},LAMBDA(x,C3),0,0),1,2)", "20")]
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;6},LAMBDA(x,HSTACK(x,1)),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|1;#VALUE!|2")]
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;4},LAMBDA(x,HSTACK(x,1)),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|3")]
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,HSTACK(4,x)),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|1;#VALUE!|2")]
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,HSTACK(4,x)),0,0),0,1),{1;2},SUM,0,0,-1)", "#VALUE!|2;#VALUE!|1")]
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,{4,1},{4;1})),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|2;#VALUE!|1")]
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,{4,1,1},{4,1})),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|2;#VALUE!|1")]
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,{4,1},4)),0,0),0,1),{1;2},SUM,0,0)", "4|2;#VALUE!|1")]
     // These results are not recorded.
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,HSTACK(4,x)),0,0),0,1),{1;2},SUM,0,0,-1,,1)", "#VALUE!|2;#VALUE!|1")]
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,{#N/A,1},{#DIV/0!,1})),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|1;#VALUE!|2")]
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\";\"o\"},{4;5;6},LAMBDA(x,IF(SUM(x)=4,{\"A\",1},IF(SUM(x)=5,{\"a\",1},{\"a\",\"b\"}))),0,0),0,1),{1;2;4},SUM,0,0)", "#VALUE!|3;#VALUE!|4")]
-    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\";\"o\"},{4;5;6},LAMBDA(x,IF(SUM(x)=4,7,IF(SUM(x)=5,{7,1},{7;1}))),0,0),0,1),{1;2;4},SUM,0,0)", "7|1;#VALUE!|2;#VALUE!|4")]
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\";\"o\"},{4;5;6},LAMBDA(x,IF(SUM(x)=4,7,IF(SUM(x)=5,{7,1},{7;1}))),0,0),0,1),{1;2;4},SUM,0,0)", "7|1;#VALUE!|4;#VALUE!|2")]
     [Issue("495")]
     public void Reference_or_array_is_an_item_of_the_result_and_a_field(string formula, string expected)
     {
         Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows
+    [TestCase("GROUPBY(@N,1,SUM,0,0)", "#VALUE!")]
+    [TestCase("GROUPBY(@N:@N,1,SUM,0,0)", "#VALUE!")]
+    [TestCase("GROUPBY(IF(TRUE,@N),1,SUM,0,0)", "#VALUE!")]
+    [TestCase("GROUPBY(#N/A,#DIV/0!,SUM,0,0)", "#N/A")]
+    [TestCase("GROUPBY(@T:@N,{3;4},SUM,3,0)", "#VALUE!")]
+    [TestCase("GROUPBY(@T:@N,{3;4},SUM,0,0)", "a|3;#N/A|4")]
+    [TestCase("PIVOTBY(@N,2,1,SUM,0,0)", "#VALUE!")]
+    [TestCase("PIVOTBY(2,@N,1,SUM,0,0)", "#VALUE!")]
+    [TestCase("GROUPBY({1;2},{3;4},SUM,7,0,,@N)", "#N/A")]
+    [TestCase("GROUPBY({1;2},{3;4;5},SUM,0,0,,@N)", "#N/A")]
+    [TestCase("GROUPBY({1;2},{3;4},5,0,0,,@N)", "#N/A")]
+    [TestCase("GROUPBY(,1,SUM,0,0,,@N)", "#N/A")]
+    [TestCase("GROUPBY({1;2},{3;4},SUM,0,0,,@N,1/0)", "#N/A")]
+    [TestCase("GROUPBY(1,1,,0,0,,@N)", "#N/A")]
+    [TestCase("GROUPBY(1,1,5,1/0,0)", "#DIV/0!")]
+    [TestCase("GROUPBY(1,1,SUM,0.5,#N/A)", "#N/A")]
+    [TestCase("GROUPBY({1;2},{1;2},SUM,0,0,,{TRUE;#N/A},1/0)", "#DIV/0!")]
+    [TestCase("GROUPBY((@T,@N),1,SUM,0,0,,@N)", "#N/A")]
+    [TestCase("GROUPBY(1,(@T,@N),SUM,0,0,,@N)", "#VALUE!")]
+    [TestCase("GROUPBY(LAMBDA(x,x),1,SUM,0,0)", "#CALC!|1")]
+    [TestCase("GROUPBY(1,LAMBDA(x,x),SUM,0,0)", "1|#VALUE!")]
+    [TestCase("GROUPBY({1;2},{3;4},SUM,0,0,{#DIV/0!,1})", "#VALUE!")]
+    [TestCase("GROUPBY(1,1,SUM,0,0,VSTACK(@N))", "#VALUE!")]
+    [TestCase("GROUPBY(1,1,SUM,0,0,@N,1/0)", "#N/A")]
+    [TestCase("PIVOTBY({1;2},{3;4},{5;6},SUM,0,0,{1,#DIV/0!},0)", "#VALUE!")]
+    [TestCase("PIVOTBY({1;2},{3;4},{5;6},SUM,0,0,9,0,,@N)", "#N/A")]
+    [TestCase("PIVOTBY({1;2},{3;4},{5;6},SUM,0,0,,0,,{#N/A;TRUE})", "#VALUE!")]
+    [TestCase("GROUPBY({\"g\";\"g\";\"f\";\"f\"},{11;22;33;44},SUM,0,0,,{TRUE})", "f|77;g|33")]
+    [TestCase("GROUPBY({\"g\";\"g\";\"f\";\"f\"},{11;22;33;44},SUM,0,0,,{#N/A})", "#VALUE!")]
+    [TestCase("GROUPBY({\"g\";\"g\";\"f\";\"f\"},{11;22;33;44},SUM,0,0,,{TRUE;#DIV/0!;TRUE;FALSE})", "#VALUE!")]
+    [TestCase("GROUPBY({\"g\";\"g\";\"f\";\"f\"},{11;22;33;44},SUM,0,0,,HSTACK(TRUE,TRUE))", "#VALUE!")]
+    [TestCase("GROUPBY({1;2;3;4},{\"h\";\"t\";3;5},SUM,,0,,@T)", "#VALUE!")]
+    [TestCase("GROUPBY({1;2;3;4},{\"h\";\"t\";3;5},SUM,,0,{1,#DIV/0!})", "#VALUE!")]
+    // These results are not recorded.
+    [TestCase("GROUPBY(1,\"x\",COUNTA)", "#VALUE!")]
+    [TestCase("GROUPBY({1;2;3},{\"h\";\"t\";3},COUNTA,,0)", "#VALUE!")]
+    [TestCase("GROUPBY({1;2;3},{\"h\";\"t\";\"u\"},COUNTA,,0)", "1|1;2|1;3|1")]
+    [TestCase("GROUPBY({1;2;3},{1;2;3},SUM,0,0,,{0})", "#VALUE!")]
+    [Issue("495")]
+    public void Arguments_have_the_errors_of_Excel(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").Value = "a";
+        ws.Cell("A2").Value = XLError.NoValueAvailable;
+        ws.Cell("K20").SetDynamicFormulaA1(formula.Replace("@T", "A1").Replace("@N", "A2"));
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual(expected, GetText(ws, "K20"));
     }
 
     private const string ArrayOfGroup = "INDEX(GROUPBY({\"m\";\"n\"},{4;6},LAMBDA(x,{3,9,4}),0,0),1,2)";
@@ -772,6 +866,9 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(A2:A7,C2:C7,SUM,2,0)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,MAX),,0)", XLCalculationRecordKind.EngineDifference)]
+    [TestCase("GROUPBY(B1:B7,C1:C7,HSTACK(SUM,1),,0)", XLCalculationRecordKind.EngineDifference)]
+    [TestCase("GROUPBY(A1:A7,,VSTACK(SUM,MAX),,0)")]
+    [TestCase("PIVOTBY(A1:A7,A1:A7,,SUM,3,0,,0)", XLCalculationRecordKind.EngineDifference)]
     [TestCase("GROUPBY(A1:A7,C1:C7,LAMBDA(x,{7,8}),,0)")]
     public void Possible_difference_to_Excel_has_record(string formula, params object[] expected)
     {

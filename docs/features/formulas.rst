@@ -757,12 +757,19 @@ The argument ``function`` accepts the name of a function or a lambda.
   ``_xlfn.GROUPBY(A1:A9,B1:B9,_xleta.SUM)``. A set of a cell formula or of a defined name adds the prefix. If a
   defined name has the same name as a function, the formula uses the function.
 * ``HSTACK(SUM,COUNT)`` calculates several functions. ``VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})`` also gives the
-  texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give ``#VALUE!``.
+  texts above the results. Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, and a function with
+  another value next to it, e.g. ``HSTACK(SUM,1)``, give ``#VALUE!``.
 * If one function calculates several columns with values, the totals and subtotals of the columns in ``PIVOTBY`` are empty
   texts. With one function for each column with values, they have results.
 * A formula can omit the row fields, the column fields or the values, e.g. ``PIVOTBY(A1:A9,,B1:B9,SUM)``. The result has no rows or
-  columns for them. Without row fields, the result has only the line of the total. If the depth of the row totals is 0, it is
-  ``#VALUE!``.
+  columns for omitted fields. ``GROUPBY`` without row fields has only the line of the total. If the depth of this total is 0, the result
+  is ``#VALUE!``. ``PIVOTBY`` gives ``#VALUE!`` for a depth or a sort order of omitted fields.
+* Without values, the formula does not read the function. The result has only the fields. ``PIVOTBY`` has an empty column for each group
+  of the columns.
+* A sort order with a text, a logical value, a number that is not whole or the same column two times gives ``#VALUE!``.
+* The filter has one item for each row. It can omit the item for the row with the headers. A filter with one item is for all rows.
+* The first argument with an error gives the error of the formula. An error in an array of the filter or of the sort order gives
+  ``#VALUE!``. A reference to one cell with an error as the only field also gives ``#VALUE!``.
 * An array or a reference as the result of a lambda is ``#VALUE!`` in its cell. A formula can read the items of this array. For example,
   ``SUM(INDEX(GROUPBY(A1:A9,B1:B9,LAMBDA(x,{7,8}),0,0),1,2))`` is 15.
 * ``SUM``, ``COUNT``, ``COUNTA`` and ``PERCENTOF`` read all values of these arrays. Many functions that calculate one number from
@@ -778,7 +785,8 @@ The argument ``function`` accepts the name of a function or a lambda.
   array formula, they give ``#VALUE!``. A normal formula shows the first value. In a ``LAMBDA``, these functions give all values.
 * If ``IF``, ``CHOOSE`` or ``LET`` returns such a result with the error, the cell and the operators use the first value.
   ``SUMPRODUCT`` uses all values. ``SWITCH`` and ``IFS`` give all values.
-* Two arrays as row fields are in the same group only if they have the same size and the same values.
+* Two arrays as row fields are in the same group only if they have the same size and the same values. Their order is the order of
+  these arrays in a sort.
 * A sort by a column with these arrays compares the items of the arrays, e.g. ``{5}`` is before ``{5,1}``. The arrays are after the
   logical values and before the errors.
 * A total sorts the rows of ``PIVOTBY`` only if the result has the column with the totals. The totals sort the outer groups of the

@@ -330,7 +330,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return function;
 
                 if (!function.TryPickArray(out var array) || array is not LambdaArray lambda)
-                    return XLError.IncompatibleValue;
+                    return new LambdaVector([], labels: null);
 
                 functions[i] = lambda;
             }
@@ -339,14 +339,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (isLabeled && !DynamicArrays.TryGetArray(stack.Parameters[1].Accept(context, this), context, out labels, out var error))
                 return error;
 
-            // Excel also accepts functions below each other. The calculation does not have this layout.
-            if (labels is LambdaArray)
-            {
-                CalculationRecorder.Current?.EngineDifference();
-                return XLError.IncompatibleValue;
-            }
-
-            return new LambdaVector(functions, labels);
+            return labels is LambdaArray ? new LambdaVector([], labels: null) : new LambdaVector(functions, labels);
         }
 
         /// <summary>
