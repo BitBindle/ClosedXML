@@ -52,8 +52,8 @@ namespace ClosedXML.Graphics
                 if (placeable is { Inch: > 0, BoundingBox: { Width: not 0, Height: not 0 } })
                 {
                     // Excel ignores inch field of placeable header, but we don't
-                    var widthHiMetric = ToHiMetric(placeable.BoundingBox.Width, placeable.Inch);
-                    var heightHiMetric = ToHiMetric(placeable.BoundingBox.Height, placeable.Inch);
+                    var widthHiMetric = ToHiMetric(Math.Abs(placeable.BoundingBox.Width), placeable.Inch);
+                    var heightHiMetric = ToHiMetric(Math.Abs(placeable.BoundingBox.Height), placeable.Inch);
                     return new XLPictureInfo(XLPictureFormat.Wmf, Size.Empty, new Size(widthHiMetric, heightHiMetric));
                 }
             }

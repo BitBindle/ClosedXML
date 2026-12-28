@@ -223,6 +223,23 @@ namespace ClosedXML.Tests.Graphics
             return memoryStream.ToArray();
         }
 
+        [Test]
+        public void Wmf_with_a_mirrored_box_has_a_positive_size()
+        {
+            using var resourceStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClosedXML.Tests.Resource.Images.SampleImagePlaceableWmf.wmf");
+            using var stream = new MemoryStream();
+            resourceStream.CopyTo(stream);
+            var data = stream.GetBuffer();
+
+            // The bytes 6 to 13 have the left, the top, the right and the bottom edge.
+            for (var i = 6; i < 10; i++)
+                (data[i], data[i + 4]) = (data[i + 4], data[i]);
+
+            var info = DefaultGraphicEngine.Instance.Value.GetPictureInfo(stream, XLPictureFormat.Unknown);
+
+            Assert.AreEqual(new Size(9997, 4997), info.SizePhys);
+        }
+
         /// <summary>
         /// Remove the APPn segments of a JPEG and put <paramref name="newSegments"/> after the start of image.
         /// </summary>

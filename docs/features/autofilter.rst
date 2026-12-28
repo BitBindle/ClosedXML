@@ -148,7 +148,9 @@ A loaded file can contain an extension list in the autofilter. A save writes it 
 or remove the autofilter. ClosedXML does not change references in it.
 
 If you delete a column with a condition, the rows that match the conditions of the other columns become visible. If no
-column has a condition after the delete, all rows of the filter become visible.
+column has a condition after the delete, all rows of the filter become visible. The delete does not calculate formulas.
+If cells or formulas changed after the last filter, call ``IXLAutoFilter.Reapply``.
+
 The rows stay hidden if a different column has a condition that ClosedXML does not apply. Examples are a color, an icon
 or a month. They also stay hidden in a table without a header row. A row also stays hidden if the filter of a different
 table has a condition and the same row.

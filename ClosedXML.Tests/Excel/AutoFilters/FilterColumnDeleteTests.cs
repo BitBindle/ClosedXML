@@ -14,7 +14,7 @@ namespace ClosedXML.Tests.Excel.AutoFilters;
 public class FilterColumnDeleteTests
 {
     // The filter shows the rows with the number 1 and the letter "x". It hides the rows 4 and 6.
-    // The delete of the first column in a sheet is recorded in Excel 16 for Windows. The other results are not recorded.
+    // Excel 16 for Windows has a recorded result only for the first case.
     [TestCase(false, "B:B", "4:4", "B2:C6", "6")]
     [TestCase(true, "B:B", "4:4", "B2:C6", "6")]
     [TestCase(false, "C:C", "6:6", "B2:C6", "4")]
