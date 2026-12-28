@@ -146,13 +146,16 @@ public class TableNewRowFormulaTests
     }
 
     [Test]
-    public void Column_with_a_constant_gives_the_type_of_its_first_array_formula([Values] bool isDynamic)
+    public void Column_with_a_different_first_cell_gives_the_type_of_its_first_array_formula([Values] bool isDynamic, [Values] bool isFormula)
     {
         using var source = CreateTableWithArrayFormulas(isDynamic, out _);
         using var wb = SaveAndLoad(source);
         var ws = wb.Worksheet(1);
         ws.Cell("C2").Clear(XLClearOptions.Contents);
-        ws.Cell("C2").Value = 0;
+        if (isFormula)
+            ws.Cell("C2").FormulaA1 = "1+1";
+        else
+            ws.Cell("C2").Value = 0;
 
         ws.Table("T").AppendData(new[] { 7 });
 
