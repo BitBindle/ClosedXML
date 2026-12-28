@@ -34,7 +34,7 @@ namespace ClosedXML.Examples.Tables
 
                 var ws2 = ws1.CopyTo("Sheet2");
                 var table2 = ws2.Tables.First();
-                table2.Resize(table2.FirstCell(), table2.LastCell().CellLeft().CellAbove(3));
+                table2.Resize(table2.FirstCell(), table2.LastCell().CellLeft().CellAbove(4));
 
                 var ws3 = ws2.CopyTo("Sheet3");
                 var table3 = ws3.Tables.First();

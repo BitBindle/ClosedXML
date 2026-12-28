@@ -254,7 +254,8 @@ namespace ClosedXML.Tests.Excel.Ranges
             table.Field("b").TotalsRowFunction = XLTotalsRowFunction.Sum;
             table.Field("c").TotalsRowFormulaA1 = "SUM(C1048571:C1048572)+F1";
 
-            table.Resize(ws.Range(1048570, 1, newLastRow, 3));
+            // A range that ends above the totals row ends with the last data row.
+            table.Resize(ws.Range(1048570, 1, newLastRow < oldLastRow ? newLastRow - 1 : newLastRow, 3));
 
             AssertTable(table);
             using var loaded = SaveAndLoad(wb);
@@ -384,7 +385,8 @@ namespace ClosedXML.Tests.Excel.Ranges
             table.Field("a").TotalsRowFunction = XLTotalsRowFunction.Sum;
             table.Field("c").TotalsRowFormulaA1 = $"A{oldLastRow}+SUM(B1048571:B{oldLastRow})";
 
-            table.Resize(ws.Range(1048570, 1, newLastRow, 3));
+            // A range that ends above the totals row ends with the last data row.
+            table.Resize(ws.Range(1048570, 1, newLastRow < oldLastRow ? newLastRow - 1 : newLastRow, 3));
 
             Assert.AreEqual($"A{newLastRow}+SUM(B1048571:B{newLastRow})", table.Field("c").TotalsRowFormulaA1);
             Assert.AreEqual(12, ws.Cell(newLastRow, 3).Value);

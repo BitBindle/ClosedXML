@@ -65,14 +65,14 @@ internal class TableResizeCheckTests
         AssertThrowsWithoutChange(table, "A1:B3", "changes only some cells of the worksheet's autofilter");
     }
 
-    [TestCase("A8:B9", "A1:B3", "A9:B10")]
-    [TestCase("B8:B9", "A1:B3", "B9:B10")]
+    [TestCase("A8:B9", "A1:B2", "A9:B10", "A1:B3")]
+    [TestCase("B8:B9", "A1:B2", "B9:B10", "A1:B3")]
     [TestCase("B7:B8", "A1:A9", "B6:B7")]
     [TestCase("A8:C9", "A1:B7", "A8:C9")]
-    [TestCase("D1:E9", "A1:C3", "D1:E9")]
+    [TestCase("D1:E9", "A1:C2", "D1:E9", "A1:C3")]
     [TestCase("D1:E9", "A1:C7", "D1:E9")]
     [Issue("267")]
-    public void Resize_keeps_the_cells_of_a_different_table_together(string otherRange, string newRange, string expectedOtherRange)
+    public void Resize_keeps_the_cells_of_a_different_table_together(string otherRange, string newRange, string expectedOtherRange, string expectedRange = null)
     {
         using var wb = CreateWorkbook(out var ws);
         var table = ws.Range("A1:B4").CreateTable("T");
@@ -82,13 +82,13 @@ internal class TableResizeCheckTests
 
         table.Resize(newRange);
 
-        Assert.AreEqual(newRange, table.RangeAddress.ToString());
+        Assert.AreEqual(expectedRange ?? newRange, table.RangeAddress.ToString());
         Assert.AreEqual(expectedOtherRange, other.RangeAddress.ToString());
         CollectionAssert.AreEqual(otherValues, GetValues(other));
         using var stream = new MemoryStream();
         wb.SaveAs(stream);
         using var loaded = new XLWorkbook(stream);
-        CollectionAssert.AreEquivalent(new[] { newRange, expectedOtherRange }, loaded.Worksheet(1).Tables.Select(t => t.RangeAddress.ToString()));
+        CollectionAssert.AreEquivalent(new[] { expectedRange ?? newRange, expectedOtherRange }, loaded.Worksheet(1).Tables.Select(t => t.RangeAddress.ToString()));
     }
 
     [Test]
@@ -120,24 +120,25 @@ internal class TableResizeCheckTests
         StringAssert.Contains("more than one field name 'v1_1'", exception.Message);
     }
 
-    [TestCase("A1:B1", false, 2)]
-    [TestCase("D6:E6", false, 2)]
-    [TestCase("A1:B1", true, 3)]
-    [TestCase("A1:B2", true, 3)]
-    [TestCase("A4:B5", true, 3)]
-    [TestCase("D6:E7", true, 3)]
+    [TestCase("A1:B1", false)]
+    [TestCase("D6:E6", false)]
+    [TestCase("A1:B1", true)]
+    [TestCase("D5:E5", true)]
+    [TestCase("A4:B5", true)]
+    [TestCase("D6:E7", true)]
     [Issue("267")]
-    public void Resize_to_a_range_without_a_data_row_throws_before_the_first_change(string range, bool showTotalsRow, int minRowCount)
+    public void Resize_to_a_range_without_a_data_row_throws_before_the_first_change(string range, bool showTotalsRow)
     {
         using var wb = CreateWorkbook(out var ws);
         var table = ws.Range("A1:B3").CreateTable("T");
         table.ShowTotalsRow = showTotalsRow;
 
-        AssertThrowsWithoutChange(table, range, $"must have at least {minRowCount} rows");
+        var totalsRow = showTotalsRow ? " A range that does not end above the old totals row needs one more row." : "";
+        AssertThrowsWithoutChange(table, range, "must have at least 2 rows for the header row and the data." + totalsRow);
     }
 
     [TestCase("A1:B2", false)]
-    [TestCase("A1:B3", true)]
+    [TestCase("A1:B2", true)]
     [Issue("267")]
     public void Resize_to_a_range_with_one_data_row_keeps_the_header_row_and_the_totals_row(string range, bool showTotalsRow)
     {
@@ -147,7 +148,7 @@ internal class TableResizeCheckTests
 
         table.Resize(range);
 
-        Assert.AreEqual(range, table.RangeAddress.ToString());
+        Assert.AreEqual(showTotalsRow ? "A1:B3" : "A1:B2", table.RangeAddress.ToString());
         CollectionAssert.AreEqual(new XLCellValue[] { "v1_1", "v1_2", "v2_1", "v2_2" }, GetValues(ws.Range("A1:B2")));
         Assert.AreEqual(showTotalsRow ? "" : "v3_1", ws.Cell("A3").GetString());
         Assert.AreEqual("A2:B2", table.DataRange.RangeAddress.ToString());
