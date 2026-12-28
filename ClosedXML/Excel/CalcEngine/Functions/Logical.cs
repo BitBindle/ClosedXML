@@ -79,8 +79,9 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!CoerceToLogical(args[i], ctx).TryPickT0(out var isTrue, out var error))
                     return error;
 
+                // A blank value that is not a cell becomes 0, for example in IFS(TRUE,IFERROR(A1,1)).
                 if (isTrue)
-                    return GetSelectedValue(args[i + 1]);
+                    return args[i + 1].IsBlank ? 0 : GetSelectedValue(args[i + 1]);
             }
 
             return XLError.NoValueAvailable;

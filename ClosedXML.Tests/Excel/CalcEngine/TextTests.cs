@@ -1315,7 +1315,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
 
             ws.Cell("C1").FormulaA1 = formula;
 
-            Assert.AreEqual(XLError.Calculation, ws.Cell("C1").Value);
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C1").Value);
         }
 
         [TestCase("TEXTJOIN(\",\", \"Invalid\", \"Hello\", \"World\")")]

@@ -49,11 +49,14 @@ public class TextJoinTests
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("D5").Value);
     }
 
-    // The results are not recorded. In Excel, IF does not return a reference to more than one sheet.
-    [TestCase("TEXTJOIN(IF(TRUE,Ja:Ma!A1),1,\"a\",\"b\")", XLError.CellReference, XLError.IncompatibleValue)]
+    // Only the results with a dynamic formula are recorded, but not the one of SORT.
+    [TestCase("TEXTJOIN(IF(TRUE,Ja:Ma!A1),1,\"a\",\"b\")", "a1b", "a1b")]
+    [TestCase("TEXTAFTER(1,IF(TRUE,Ja:Ma!A1))", XLError.CellReference, XLError.IncompatibleValue)]
+    [TestCase("CHOOSECOLS(IF(TRUE,Ja:Ma!A1),1)", XLError.IncompatibleValue, XLError.IncompatibleValue)]
     [TestCase("CHOOSECOLS(1,IF(TRUE,Ja:Ma!A1))", XLError.IncompatibleValue, XLError.IncompatibleValue)]
+    [TestCase("SORT(IF(TRUE,Ja:Ma!A1))", XLError.CellReference, XLError.IncompatibleValue)]
     [Issue("460")]
-    public void Reference_to_sheets_from_a_function_is_an_error(string formula, XLError normal, XLError dynamic)
+    public void Reference_to_sheets_from_a_function_gives_the_result_of_Excel(string formula, object normal, object dynamic)
     {
         using var wb = new XLWorkbook();
         foreach (var name in new[] { "Ja", "Fe", "Ma" })
@@ -61,9 +64,9 @@ public class TextJoinTests
 
         var ws = wb.AddWorksheet();
         ws.Cell("C5").FormulaA1 = formula;
-        Assert.AreEqual(normal, ws.Cell("C5").Value);
+        Assert.AreEqual(XLCellValue.FromObject(normal), ws.Cell("C5").Value);
         ws.Cell("C6").SetDynamicFormulaA1(formula);
-        Assert.AreEqual(dynamic, ws.Cell("C6").Value);
+        Assert.AreEqual(XLCellValue.FromObject(dynamic), ws.Cell("C6").Value);
     }
 
     [Test]
@@ -99,7 +102,7 @@ public class TextJoinTests
     }
 
     [TestCase(32768, 32767)]
-    [TestCase(32769, XLError.Calculation)]
+    [TestCase(32769, XLError.IncompatibleValue)]
     [Issue("460")]
     public void Delimiters_can_fill_the_result(int textCount, object expected)
     {
@@ -154,15 +157,22 @@ public class TextJoinTests
     [TestCase("TEXTJOIN(1/0,\"x\",\"a\")", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(\",\",\"x\",1/0)", XLError.IncompatibleValue)]
     [TestCase("TEXTJOIN(A5,A8,\"a\")", XLError.NoValueAvailable)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2)", XLError.Calculation)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.Calculation)]
     [TestCase("TEXTJOIN(\"\",TRUE,F1,A5)", XLError.DivisionByZero)]
     [TestCase("CONCAT(A8,1/0)", XLError.DivisionByZero)]
     [TestCase("CONCAT(F1,\"b\",NA())", XLError.NoValueAvailable)]
     [TestCase("CONCAT(F1,\"b\",A8)", XLError.Calculation)]
+    // Excel for Windows and the documentation of Microsoft have this error for a long text. The sources of DnaCalc have #CALC!.
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2)", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A2:A3)", XLError.IncompatibleValue)]
     // The results are not recorded.
-    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A1:A1048576)", XLError.IncompatibleValue)]
+    [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2:A3,F1))", 32767)]
+    [TestCase("LEN(TEXTJOIN(\"\",TRUE,F1,A2:A3))", 32767)]
+    [TestCase("LEN(TEXTJOIN(\",\",TRUE,E1:F1))", 32767)]
+    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.IncompatibleValue)]
     [TestCase("TEXTJOIN(\",\",TRUE,A8,1/0)", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(A5,TRUE,\"a\")", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(A5:A8,TRUE,\"a\",A8)", XLError.DivisionByZero)]
