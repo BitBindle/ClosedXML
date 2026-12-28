@@ -67,7 +67,6 @@ The C# code is a new implementation of the rules. The rules and the names are in
 - `ElementaryMath.cs`
 - `ErrorFunction.cs`
 - `ExponentialSmoothing.cs`
-- `FormatSection.cs`
 - `Financial.cs`
 - `GammaFunction.cs`
 - `IncompleteBeta.cs`

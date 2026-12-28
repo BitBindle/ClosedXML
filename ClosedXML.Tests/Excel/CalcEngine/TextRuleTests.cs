@@ -328,10 +328,11 @@ public class TextRuleTests
     [TestCase(1.005, "0 1/8", "1")]
     [TestCase(0.5, "0 2/4", "0 2/4")]
     [TestCase(0.5, "# 1/2", " 1/2")]
+    [TestCase(0.5, "# 1/#", " 1/2")]
+    [TestCase(0.5, "#-1/2", "-1/2")]
     [TestCase(2.9999, "# 1/2", "3")]
     [TestCase(-2.5, "0 12/34", "-2 12/34")]
     [TestCase(-0.5, "0 1/8 x", "-0 1/8 x")]
-    [TestCase(0.5, "# 1/#", " 1/2")]
     [TestCase(0.045, "00 00/00", "00 04/89")]
     // A slash in a text or after a backslash is not the slash of the fraction.
     [TestCase(1.5, "\"a/b \"0 1/8", "a/b 1 1/8")]
@@ -671,7 +672,7 @@ public class TextRuleTests
     [TestCase("de-DE", "TEXT(1234.5,\"#.##0 ?/?\")", "1.234 1/2")]
     [TestCase("de-DE", "TEXT(\"a\",\"x..@\")", "x.a")]
     [TestCase("de-CH", "TEXT(5,\"x\u2019 0\")", "x\u2019 5")]
-    [TestCase("fr-FR", "TEXT(\"a\",\"  @\")", " a")]
+    [TestCase("fr-FR", "TEXT(\"a\",\"  @\")", "\u202Fa")]
     [TestCase("fr-FR", "TEXT(0,\"  m\")", " 1")]
     // A bracket needs an end.
     [TestCase("de-DE", "TEXT(9,\"0[>5\")", "#VALUE!")]
@@ -714,22 +715,22 @@ public class TextRuleTests
     [TestCase("de-DE", "TEXT(60,\"[ss]:mm\")", "00:720")]
     [TestCase("de-DE", "TEXT(1,\"mm:[ss]\")", "#VALUE!")]
     [TestCase("de-DE", "TEXT(1,\"mm:[m]\")", "#VALUE!")]
-    [TestCase("de-DE", "TEXT(46000.75,\"mm [h]\")", "00 1104018")] // A limit of ClosedXML: Excel does not show all hours after a different part
-    [TestCase("de-DE", "TEXT(46000.75,\"[m]:ss m [$-407]\")", "66241080:00 0 ")]
-    [TestCase("de-DE", "TEXT(60,\"[ss]:mm mm[Rot]\")", "00:720 00")]
+    [TestCase("de-DE", "TEXT(46000.75,\"mm [h]\")", "00 12")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[m]:ss m [$-407]\")", "66241080:00 720 ")]
+    [TestCase("de-DE", "TEXT(60,\"[ss]:mm mm[Rot]\")", "00:720 720")]
     [TestCase("tr-TR", "TEXT(46022.999995,\"aa.yyyy,0\")", "12.2025,6")]
     [TestCase("tr-TR", "TEXT(46022.9999999,\"aa.yyyy,0\")", "01.2026,0")]
-    [TestCase("de-DE", "TEXT(46000.75,\"[m]:ss m\")", "66241080:00 0")]
+    [TestCase("de-DE", "TEXT(46000.75,\"[m]:ss m\")", "66241080:00 720")]
     [TestCase("de-DE", "TEXT(46000.75,\"[h]:mmm\")", "1104018:00")]
     [TestCase("de-DE", "TEXT(60,\"[ss]:mm MM\")", "00:720 02")]
     [TestCase("de-DE", "TEXT(1.123456,\"[hh] mm ss mm\")", "26 57 47 57")]
-    // These results are not recorded. The number meets no condition, or the format also has a section for text. Or a section with a
-    // condition has only a text or no text.
+    // These formulas are not recorded. The number meets no condition, or the format also has a section for text. Or a section with a
+    // condition has only a text or no text. The repository DnaCalc/DnaCalc has the recorded rule for [>5]0;@.
     [TestCase("en-US", "TEXT(45000,\"[>50000]yyyy-mm-dd\")", "45000")]
     [TestCase("en-US", "TEXT(-5,\"[<0]yyyy-mm-dd\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(1,\"[>5]0\")", "1")]
     [TestCase("en-US", "TEXT(1/3,\"[>5]0\")", "0.333333333")]
-    [TestCase("en-US", "TEXT(-5,\"[>0]0\")", "-5")]
+    [TestCase("en-US", "TEXT(-5,\"[>0]0\")", "5")]
     [TestCase("en-US", "TEXT(-10,\"[>5]\"\"big\"\"\")", "-10")]
     [TestCase("en-US", "TEXT(-1/3,\"[>5]\"\"big\"\"\")", "-0.333333333")]
     [TestCase("en-US", "TEXT(-5,\"[<0]\"\"neg\"\"\")", "neg")]
@@ -738,28 +739,28 @@ public class TextRuleTests
     [TestCase("en-US", "TEXT(1234567890123445,\"[<5]0\")", "1.23457E+15")]
     [TestCase("en-US", "TEXT(1234567890123445,\"?/?\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(5,\"[=0];General\")", "5")]
-    [TestCase("en-US", "TEXT(0,\"[=0];General\")", "")]
-    [TestCase("en-US", "TEXT(1,\"[>5]0;[<3]\")", "")]
-    [TestCase("en-US", "TEXT(-5,\"[<0]\")", "")]
+    [TestCase("en-US", "TEXT(0,\"[=0];General\")", "0")]
+    [TestCase("en-US", "TEXT(1,\"[>5]0;[<3]\")", "1")]
+    [TestCase("en-US", "TEXT(-5,\"[<0]\")", "-5")]
     [TestCase("en-US", "TEXT(5,\"[<0]\")", "5")]
-    [TestCase("en-US", "TEXT(-5,\"[<5]\")", "-")]
+    [TestCase("en-US", "TEXT(-5,\"[<5]\")", "-5")]
     [TestCase("en-US", "TEXT(5,\"[Red][=0];General\")", "5")]
     [TestCase("en-US", "TEXT(-5,\"[=0][Red];General\")", "-5")]
     [TestCase("en-US", "TEXT(-5,\"[$-409][=0];General\")", "-5")]
-    [TestCase("en-US", "TEXT(1,\"[>5]0;[Red][<3]\")", "")]
-    [TestCase("en-US", "TEXT(-5,\"[Red][<0]\")", "")]
-    [TestCase("en-US", "TEXT(1,\"[>5]0;@\")", "1")]
+    [TestCase("en-US", "TEXT(1,\"[>5]0;[Red][<3]\")", "1")]
+    [TestCase("en-US", "TEXT(-5,\"[Red][<0]\")", "-5")]
+    [TestCase("en-US", "TEXT(1,\"[>5]0;@\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(-5,\"[=0]\"\"-\"\";0;@\")", "-5")]
     [TestCase("en-US", "TEXT(-1.25,\"[>=100]0;0.00;@\")", "-1.25")]
     [TestCase("en-US", "TEXT(123456789.12,\"[=0]\"\"-\"\";0.00;@\")", "123456789.12")]
     [TestCase("en-US", "TEXT(123456789012,\"[<5]0;0;@\")", "123456789012")]
-    [TestCase("en-US", "TEXT(5,\"b1%;yyyy\")", "5")]
+    [TestCase("en-US", "TEXT(5,\"b1%;yyyy\")", "%")]
     [TestCase("en-US", "TEXT(-5,\"[<0]yyyy;@\")", "#VALUE!")]
-    [TestCase("en-US", "TEXT(5,\"[=0]\"\"\"\";@\")", "5")]
-    [TestCase("en-US", "TEXT(5,\"[=1]\"\"Yes\"\";[=0]\"\"No\"\";@\")", "5")]
+    [TestCase("en-US", "TEXT(5,\"[=0]\"\"\"\";@\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(5,\"[=1]\"\"Yes\"\";[=0]\"\"No\"\";@\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(1,\"[>5]0;[>3]0\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(1,\"[>5]yyyy;[>3]0\")", "#VALUE!")]
-    [TestCase("en-US", "TEXT(5,\"b1%;0\")", "5")]
+    [TestCase("en-US", "TEXT(5,\"b1%;0\")", "%")]
     [TestCase("tr-TR", "TEXT(1.75,\"[s]:dd:nn\")", "42:00:00")]
     // A condition does not change how the section shows a number. The results are not recorded.
     [TestCase("en-US", "TEXT(1234567,\"[Red][>5]0,\")", "1235")]
@@ -828,6 +829,10 @@ public class TextRuleTests
     // The decimal separator is a text after AM/PM, as for the other parts of a date.
     [TestCase("de-DE", "TEXT(0.75,\"AM/PM, hh:mm\")", "PM, 06:00")]
     [TestCase("de-DE", "TEXT(0.75,\"A/P,\")", "P,")]
+    // Only the result of the region English (South Africa) is recorded.
+    [TestCase("en-US", "TEXT(0.75,\"h:mm A/P\")", "6:00 P")]
+    [TestCase("en-GB", "TEXT(0.75,\"h:mm A/P\")", "6:00 P")]
+    [TestCase("en-ZA", "TEXT(0.75,\"h A/P\")", "18 A/P")]
     [TestCase("en-US", "TEXT(0.75,\"AM/PM. hh:mm\")", "PM. 06:00")]
     [TestCase("tr-TR", "TEXT(0.7504,\"s:d AM/PM aa d\")", "6:0 \u00D6S 01 0")]
     // Each part rounds to the same second, also if the minute is the only part of the time.
@@ -956,7 +961,7 @@ public class TextRuleTests
     [TestCase(45000.5, "B2yyyy-mm-dd", "1444-08-23")]
     // These results are not recorded.
     [TestCase(0.004, "ss.000", "45.600")]
-    [TestCase(0.75, "0 AM/PM", "#VALUE!")]
+    [TestCase(0.75, "0 AM/PM", "1 PM")]
     [TestCase(0.5, "hh\\.0", "#VALUE!")]
     [TestCase(0.5, "\\b1yyyy", "#VALUE!")]
     [Issue("359")]
@@ -1116,8 +1121,8 @@ public class TextRuleTests
         Assert.AreEqual(expected, ws.Cell("A2").Value);
     }
 
-    // In French, a is the letter of the year. Only Japanese has an era.
-    [TestCase("ja-JP", "ggg", "\u897F\u66A6")]
+    // In French, a is the letter of the year. Only Japanese has an era. The era without its year is not recorded.
+    [TestCase("ja-JP", "ggg", "\u4EE4\u548C")]
     [TestCase("en-US", "ggg", "")]
     [TestCase("fr-FR", "aa", "24")]
     [TestCase("es-ES", "aaaa", "2024")]
@@ -1127,14 +1132,74 @@ public class TextRuleTests
         Assert.AreEqual(expected, TextFormat.TryCreate(format, CultureInfo.GetCultureInfo(culture)).Format(45383d, CultureInfo.GetCultureInfo(culture), use1904DateSystem: false));
     }
 
-    // A number below 2.2250738585072014E-308 is zero, but it selects the section of the format.
+    // The results for en-US are recorded in the repository DnaCalc/DnaCalc.
+    [TestCase("en-US", "TEXT(2958465+0.999994213,\"[$-407]mmmm\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(0.004,\"m.0\")", "5.6")]
+    [TestCase("en-US", "TEXT(\"a\",\"b1@\")", "a")]
+    [TestCase("en-US", "TEXT(1.25,\"./0\")", "5./4")]
+    [TestCase("en-US", "TEXT(-0.1,\"\")", "-")]
+    [TestCase("en-US", "TEXT(0.1,\"\")", "")]
+    // The other results are not recorded. They have the rules of the recorded results.
+    [TestCase("en-US", "TEXT(5,\" \")", " ")]
+    [TestCase("en-US", "TEXT(-5,\" \")", "- ")]
+    [TestCase("en-US", "TEXT(42,\"[Red]*-\")", "")]
+    [TestCase("en-US", "TEXT(42,\"*-[Red]\")", "")]
+    [TestCase("en-US", "TEXT(0,\"[=0]*-;0.00\")", "")]
+    [TestCase("en-US", "TEXT(\"a\",\"0;0;0;[Red]*-\")", "")]
+    [TestCase("en-US", "TEXT(42,\"[Red]*-0\")", "42")]
+    [TestCase("en-US", "TEXT(30/24,\"*-[h]\")", "30")]
+    [TestCase("en-US", "TEXT(5.25,\"#,##0 AM/PM\")", "5 AM")]
+    [TestCase("en-US", "TEXT(1234567.25,\"#,##0 AM/PM\")", "1,234,567 AM")]
+    [TestCase("en-US", "TEXT(5,\"0 AM/PM,\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(0.25,\"AM/PM, h\")", "AM, 6")]
+    [TestCase("de-DE", "TEXT(5.25,\"#.##0 AM/PM\")", "5 AM")]
+    [TestCase("de-DE", "TEXT(1234567.25,\"#.##0,0 AM/PM\")", "1.234.567,3 AM")]
+    [TestCase("de-DE", "TEXT(5,\"0 AM/PM,\")", "#VALUE!")]
+    // Beside AM/PM, a space is a text and not the group separator of French. If not, a number with AM/PM is always divided by 1,000.
+    [TestCase("fr-FR", "TEXT(5,\"0 AM/PM \"\"x\"\"\")", "5 AM x")]
+    [TestCase("fr-FR", "TEXT(5.25,\"0 AM/PM\")", "5 AM")]
+    [TestCase("fr-FR", "TEXT(1234567.25,\"# ##0 AM/PM\")", "1\u202F234\u202F567 AM")]
+    [TestCase("en-US", "TEXT(46022.999999,\"dd.mm.yyyy\")", "01.01.2026")]
+    [TestCase("de-DE", "TEXT(0.004,\"m,0\")", "5,6")]
+    [TestCase("de-DE", "TEXT(59.96/86400,\"mm:ss,000 ss,0\")", "00:59,960 59,9")]
+    [TestCase("de-DE", "TEXT(0.75,\"hh:MM\")", "18:00")]
+    [TestCase("de-DE", "TEXT(45000.75,\"TT.MM.JJJJ hh:mm\")", "15.03.2023 18:00")]
+    [TestCase("de-DE", "TEXT(45000.75,\"MM mm\")", "03 00")]
+    [TestCase("de-DE", "TEXT(45000.75,\"MM ss\")", "00 00")]
+    [TestCase("de-DE", "TEXT(45000.75,\"hh MMMM mm\")", "18 M\u00E4rz 00")]
+    [TestCase("tr-TR", "TEXT(46022.9999999,\"aa.yyyy,0\")", "01.2026,0")]
+    [TestCase("en-US", "TEXT(12,\"[DBNum1][$-804]0\")", "\u4E00\u4E8C")]
+    [TestCase("en-US", "TEXT(5,\"\\\U0001F600_\U0001F6000\")", "\U0001F600 5")]
+    [TestCase("en-US", "TEXT(5,\"*\")", "#VALUE!")]
+    [TestCase("en-US", "TEXT(45000,\"d*-d\")", "1515")]
+    [TestCase("ja-JP", "TEXT(45000,\"ggge\")", "\u4EE4\u548C5")]
+    [Issue("474")]
+    public void Format_of_a_date_has_the_rules_of_excel(string culture, string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // Excel accepts these formats.
+    [TestCase("./0")]
+    [TestCase("34/ Z3014")]
+    [TestCase(".5X32a/5")]
+    // The format has 32 parts, and this is the limit of Excel. The rule is from the repository DnaCalc/DnaCalc.
+    [TestCase("0x0x0x0x0x0x0x0x0x0x0x0x0x0x0x/0")]
+    [Issue("474")]
+    public void Format_with_a_slash_is_valid(string format)
+    {
+        Assert.IsNotNull(TextFormat.TryCreate(format, CultureInfo.InvariantCulture));
+    }
+
+    // A number below 2.2250738585072014E-308 is zero, but it selects the section of the format. Its exponent is -1. The repository
+    // DnaCalc/DnaCalc has this rule from recorded results. The exact formulas are not recorded.
     [TestCase(2E-309, "0.00", "0.00")]
     [TestCase(-2E-309, "0.00", "0.00")]
-    [TestCase(2E-309, "0.00E+00", "0.00E+00")]
+    [TestCase(2E-309, "0.00E+00", "0.00E-01")]
     [TestCase(2E-309, "0;(0);\"z\"", "0")]
     [TestCase(-2E-309, "0;(0);\"z\"", "(0)")]
     [TestCase(9E-310, "0;(0);\"z\"", "z")]
-    [TestCase(-9E-310, "0E+0;(0E+0)", "0E+0")]
+    [TestCase(-9E-310, "0E+0;(0E+0)", "(0E+0)")]
     [TestCase(1.7976931348623157E+308, "0.00E+00", "1.80E+308")]
     public void Format_shows_zero_for_very_small_number(double number, string format, string expected)
     {

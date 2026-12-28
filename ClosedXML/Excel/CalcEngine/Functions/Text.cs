@@ -834,7 +834,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 // The format of a text is the last section of the format, e.g. ">@<". A logical value has no format, but the format
                 // must be valid.
-                if ((value.IsText || value.IsLogical) && !string.IsNullOrWhiteSpace(format))
+                if ((value.IsText || value.IsLogical) && format.Length > 0)
                 {
                     // The names of colors, the meaning of some letters and the separators depend on the language, e.g. in "[Rot]@".
                     // For example, a space in a fraction is not valid in French.
@@ -854,35 +854,20 @@ namespace ClosedXML.Excel.CalcEngine
             // The text of a number depends on the locale, also for a format without a number part.
             CalculationRecorder.Current?.Locale();
 
-            // Library doesn't format whitespace formats
-            if (string.IsNullOrWhiteSpace(format))
-                return format;
+            // An empty format shows only the sign of a number.
+            if (format.Length == 0)
+                return number < 0 ? "-" : string.Empty;
 
             var numberFormat = TextFormat.TryCreate(format, ctx.Culture);
 
-            // Values formated as date/time must be in the limit for dates. Other formats accept each number.
-            // The 1904 date system has negative dates. The text has a minus sign and the date of the positive number. In the 1900
-            // date system, only an elapsed time without other parts can be negative, e.g. [h].
-            var date = ctx.Use1904DateSystem ? Math.Abs(number) : number;
-            if (numberFormat is { IsDate: true } && date >= ctx.DateSystemUpperLimit)
-                return XLError.IncompatibleValue;
-
+            // The library refuses a number that has no date. An elapsed time without other parts accepts each number, e.g. [h].
             var result = FormatValue(numberFormat, number);
             return result.TryPickText(out var numberText, out _) ? LimitLength(numberText) : result;
 
             ScalarValue FormatValue(TextFormat? numberFormat, object formattedValue)
             {
-                if (numberFormat is null)
-                    return XLError.IncompatibleValue;
-
-                try
-                {
-                    return numberFormat.Format(formattedValue, ctx.NumberTextCulture, ctx.Use1904DateSystem);
-                }
-                catch
-                {
-                    return XLError.IncompatibleValue;
-                }
+                var text = numberFormat?.Format(formattedValue, ctx.NumberTextCulture, ctx.Use1904DateSystem);
+                return text is null ? XLError.IncompatibleValue : text;
             }
         }
 

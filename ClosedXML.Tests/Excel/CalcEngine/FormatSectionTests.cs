@@ -1,6 +1,7 @@
 using System.Globalization;
 using ClosedXML.Excel;
 using ClosedXML.Excel.CalcEngine.Functions;
+using ExcelNumberFormat;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -14,7 +15,7 @@ public class FormatSectionTests
     [
         "_", "4_", "-_", "*", "\\", "\"", "/", "/0", "X/Y", "%/0", "-/0", "0/a", "0/", "E", "0E", "aE", "Y0", "0Y", "Y1", "1Y",
         "e0", "0e", ".Y", "Y.#", "Y.1", "b10", "b1#", "@0", "0@", "@.", "@%", "Y@", "@Y", "@;", "@;0", "c/ac./c", "1e2",
-        "/4_YXZab-1", "E-0", "0E-", "%E-", "E-;", "Y2a", "5b", "40ab", " b1", "/Y", "/b", "[Foo]0", "[Color57]0", "[Color0]0",
+        "/4_YXZab-1", "E-0", "0E-", "%E-", "E-;", "Y2a", "5b", "40ab", " b1", "/Y", "/b", "[Foo]0", "[FOO]0", "[Color57]0", "[Color0]0",
         "[Color]0", "[Color100]0", "[ Red]0", "[Re d]0", "[DBNum0]0", "[DBNum5]0", "[NatNum1]0", "[]0", "[ ]0", "[1]0", "[0",
         "[Red][Blue]0", "[Red]0[Blue]", "[Red][Color3]0", "[DBNum1][DBNum2]0", "[>1][<5]0", "[ >1]0", "[!=5]0", "0;0;0;0;0",
         ";;;;", "0;0;0;0", "0;0;0;%", "0;0;0;.", "0;0;0;d", "[>1]0;[Foo]0", "0;0;[Foo]0", "[>1]@", "[Red][Blue]@",
@@ -57,38 +58,22 @@ public class FormatSectionTests
         Assert.IsTrue(XLWorkbook.EvaluateExpr($"TEXT(\"a\",\"{format.Replace("\"", "\"\"")}\")").IsText);
     }
 
-    // Excel reads the longest number after the sign.
-    [TestCase("[>a]", "[>0]")]
-    [TestCase("[>]", "[>0]")]
-    [TestCase("[>1,5]", "[>1]")]
-    [TestCase("[>1 000]", "[>1]")]
-    [TestCase("[>1.5.5]", "[>1.5]")]
-    [TestCase("[>1e3]", "[>1000]")]
-    [TestCase("[>1E+20]", "[>1E+20]")]
-    [TestCase("[>+5]", "[>5]")]
-    [TestCase("[>9.99e307]", "[>9.99E+307]")]
-    [TestCase("[>1e-309]", "[>0]")]
-    [TestCase("[=1e308]", null)]
-    [TestCase("[<1e309]", null)]
-    [TestCase("[>1e-400]", null)]
-    [TestCase("[>1a]", "[>1]")]
-    [TestCase("[>--1]", "[>0]")]
-    [TestCase("[>  -2.5]", "[>-2.5]")]
-    [TestCase("[=>5]", "[=0]")]
-    [TestCase("[==5]", "[=0]")]
-    [TestCase("[><5]", "[>0]")]
-    [TestCase("[<>5]", "[<>5]")]
-    [TestCase("[>1e]", null)]
-    [TestCase("[>1e+]", null)]
+    // Excel reads the longest number after the sign. The comma is the decimal separator in German.
+    [TestCase("[>1,5]0,0", "[>1.5]0.0")]
+    [TestCase("[>1.5]0", "[>1x5]0")]
+    [TestCase("[>.5]0", "[>x5]0")]
+    [TestCase("[>-1,5e3]0", "[>-1.5e3]0")]
     [Issue("359")]
-    public void Condition_has_the_longest_number(string condition, string expected)
+    public void Condition_has_the_decimal_separator_of_the_language(string format, string expected)
     {
-        Assert.AreEqual(expected, TextFormat.ReadCondition(condition, '.'));
+        Assert.AreEqual((expected, MonthAndMinuteLetters.LowerCaseIsMinute), LocalFormatCode.Read(format, CultureInfo.GetCultureInfo("de-DE")));
     }
 
     // These results are not recorded. A German condition has a comma as the decimal separator.
     [TestCase("TEXT(1.2,\"[>1.5]0,00;0,0\")", "1,20")]
     [TestCase("TEXT(1.2,\"[>1,5]0,00;0,0\")", "1,2")]
+    [TestCase("TEXT(3,\"[>.5]0;\"\"x\"\"\")", "3")]
+    [TestCase("TEXT(3,\"[> .5]0;\"\"x\"\"\")", "3")]
     [TestCase("TEXT(1.2,\"[>1,5e]0,00;0,0\")", "#VALUE!")]
     [TestCase("TEXT(500,\"[>1e3]0,0;0\")", "500")]
     [TestCase("TEXT(5000,\"[>1e3]0,0;0\")", "5000,0")]
