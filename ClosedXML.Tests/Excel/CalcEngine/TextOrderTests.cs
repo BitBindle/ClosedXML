@@ -269,6 +269,9 @@ internal class TextOrderTests
             "d\u017A", "ccs\u00E9", "cscs\u00E9", "cscs\u00E8", "\uD835\uDC00\u00E9", "A\u00EA", "a\u00E9", "\uD83C\uDD30\u00E9", "\u02A3\u00E9", "dz\u00E9", "dz\u00EA", "dz\u00E8",
             "\u0111\u00EA", "\u00B4a", "a\u00B4", "\u212B", "a\u0341", "a\u0344", "a\u0308\u0301", "\u0130\u00E9", "i\u00EA", "i\u00E9", "\u015F", "\u0219", "s\u0327", "\u03AC", "\u03B1", "\uFFFE\u00E9", "\uD83C\u00E9",
             "\u0142", "\u013A", "l\u0335", "l\u0334", "l\u0334a", "l\u0336", "\uA7A3", "\uA7A3a", "k\u0336", "k\u0337a", "k\u00E1", "\u1E31", "\u0142a", "l\u00E1", "\u0111", "\u010F", "\u0127", "h\u00E1", "\u00F0", "\u00F0a", "d\u00E1",
+            "A M\u03B1\u0390\u03BF\u03C2", "A M\u03AC\u03B9\u03BF\u03C2", "\u039C\u03B1\u0390\u03BF\u03C2", "\u00E9\u0451", "\u00E8\u0435", "\u0451\u00E9", "\u0435\u00E8", "\u0439", "\u0438",
+            "\u1F70", "\u1F71", "\u1FB3", "\u03B1\u0345", "\u1FBC\u0301", "\u037A", " \u0345", "a \u0301", "a\u00B4\u0301", "\u03C2\u0301", "\u03C3\u0301", "\u33B2\u0301", "\u03BCs\u0301", "\u0438\u0483\u0301", "\u0438\u0301",
+            "e\u0561\u0301", "\u00E9\u0561", "e\u0561", "e1\u0301", "\u00E91", "e\u2460\u0301", "e\u6F22\u0301", "\u00E9\u6F22", "e\u304B\u3099\u0301", "e\u304C\u0301", "e\uD83D\uDE00\u0301", "\u00E9\uD83D\uDE00", "e\u0640\u0301", "e\u200D\u0301",
             "\u33AE", "\u33AF", "rad\u2215s", "\u33AE\u0301", "\u2177", "viii\u0301", "i\u0307\u0301", "\u00ED", "i\u0307",
             "\u00F1", "\u0148", "\u00E1a\u0308", "\u00E4\u00E1", "a\u00E4", "a\u0001\u0301", "a\u0323\u0308", "\u0142\u00F3", "l\u00F2", "\u00FC", "\u0171",
         ];
@@ -458,6 +461,15 @@ internal class TextOrderTests
     [TestCase("en-US", "\u0142", "l\u0335", 0)]
     [TestCase("en-US", "\u0142a", "l\u00E1", 1)]
     [TestCase("en-US", "l\u0334a", "l\u00E1", 1)]
+    [TestCase("en-US", "A M\u03B1\u0390\u03BF\u03C2", "A M\u03AC\u03B9\u03BF\u03C2", -1)]
+    [TestCase("en-US", "\u039C\u03B1\u0390\u03BF\u03C2", "\u039C\u03AC\u03B9\u03BF\u03C2", -1)]
+    [TestCase("en-US", "\u00E9\u0451", "\u00E8\u0435", -1)]
+    [TestCase("en-US", "\u0451\u00E9", "\u0435\u00E8", 1)]
+    [TestCase("en-US", "\u1F70", "\u1F71", 1)]
+    [TestCase("en-US", "e\u0561\u0301", "\u00E9\u0561", -1)]
+    [TestCase("en-US", "e1\u0301", "\u00E91", -1)]
+    [TestCase("en-US", "e\u6F22\u0301", "\u00E9\u6F22", -1)]
+    [TestCase("en-US", "e\uD83D\uDE00\u0301", "\u00E9\uD83D\uDE00", -1)]
     [TestCase("en-US", "\uA7A3a", "k\u00E1", 1)]
     [TestCase("en-US", "\u0141odz", "L\u00F3dz", 1)]
     [TestCase("en-US", "\u0111", "\u010F", 1)]

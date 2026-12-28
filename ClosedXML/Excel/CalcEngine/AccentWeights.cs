@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 
 namespace ClosedXML.Excel.CalcEngine;
@@ -29,14 +30,16 @@ internal static class AccentWeights
 
     private const byte Other = 64;
 
-    // The character has no single letter of the alphabet, or it is not a letter.
+    // The character has more than one letter, or it is not a letter.
     private const byte Unknown = byte.MaxValue;
 
     private const char FirstLetter = '\u00C0';
+    private const char FirstGreekLetter = '\u0370';
     private const char FirstLetterOfSecondBlock = '\u1E00';
 
     // The Latin letters.
     private static readonly byte[] Letters = Create(FirstLetter, '\u02AF');
+    private static readonly byte[] GreekAndCyrillicLetters = Create(FirstGreekLetter, '\u052F');
     private static readonly byte[] LettersOfSecondBlock = Create(FirstLetterOfSecondBlock, '\u1EFF');
 
     /// <summary>
@@ -52,7 +55,8 @@ internal static class AccentWeights
     /// </summary>
     /// <remarks>
     /// The languages can call two texts with different characters the same, e.g. <c>㎡é</c> and <c>m2é</c>. Such texts have the same
-    /// weights. For this reason, the weights are those of the Latin letters, and all other characters except accents have no effect.
+    /// weights. For this reason, the weights are those of the Latin, Greek and Cyrillic letters. All other characters have no weight, and
+    /// an accent after them has no effect.
     /// </remarks>
     internal static int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
@@ -71,13 +75,13 @@ internal static class AccentWeights
     }
 
     /// <summary>
-    /// Write the sum of the weights of the accents for each Latin letter up to the last letter with an accent.
+    /// Write the sum of the weights of the accents for each letter up to the last letter with an accent.
     /// </summary>
     /// <returns>The number of the weights.</returns>
     private static int WriteWeights(ReadOnlySpan<char> text, Span<byte> weights)
     {
         var count = 0;
-        var isAfterSymbol = false;
+        var ignoresAccents = false;
 
         // One character has at most 18 parts.
         Span<char> parts = stackalloc char[18];
@@ -85,11 +89,17 @@ internal static class AccentWeights
         {
             var c = text[0];
             var length = 1;
-            if (!TryWrite(c, weights, ref count, ref isAfterSymbol) && !HasNoLatinLetter(c) && Rune.DecodeFromUtf16(text, out _, out length) == OperationStatus.Done)
+            if (!TryWrite(c, weights, ref count, ref ignoresAccents) && !HasNoLatinLetter(c) && Rune.DecodeFromUtf16(text, out var rune, out length) == OperationStatus.Done)
             {
+                if (length > 1)
+                    ignoresAccents |= CanHaveOwnAccent(Rune.GetUnicodeCategory(rune));
+
                 // U+FFFE is not a character, and .NET refuses to normalize it.
                 if (c != '\uFFFE' && text[..length].TryNormalize(parts, out var partCount, NormalizationForm.FormKD))
-                    WriteParts(parts[..partCount], weights, ref count, ref isAfterSymbol);
+                {
+                    foreach (var part in parts[..partCount])
+                        TryWrite(part, weights, ref count, ref ignoresAccents);
+                }
             }
 
             text = text[length..];
@@ -101,37 +111,40 @@ internal static class AccentWeights
         return count;
     }
 
-    private static void WriteParts(ReadOnlySpan<char> parts, Span<byte> weights, ref int count, ref bool isAfterSymbol)
-    {
-        // The accent is a symbol, e.g. ´. An accent after it is a part of the symbol.
-        if (parts[0] == ' ')
-        {
-            isAfterSymbol = true;
-            return;
-        }
-
-        foreach (var part in parts)
-            TryWrite(part, weights, ref count, ref isAfterSymbol);
-    }
-
-    private static bool TryWrite(char c, Span<byte> weights, ref int count, ref bool isAfterSymbol)
+    /// <param name="c">The character.</param>
+    /// <param name="weights">The weights of the letters.</param>
+    /// <param name="count">The number of the letters.</param>
+    /// <param name="ignoresAccents">Is an accent at this position not a part of a letter with a weight?</param>
+    /// <returns>Is the character complete? If not, its parts can be letters or accents.</returns>
+    private static bool TryWrite(char c, Span<byte> weights, ref int count, ref bool ignoresAccents)
     {
         var weight = char.IsAsciiLetter(c) ? (byte)0 : GetWeight(c);
         if (weight == Unknown)
+        {
+            // A symbol such as ´ has the parts space and accent.
+            ignoresAccents |= CanHaveOwnAccent(char.GetUnicodeCategory(c));
             return char.IsAscii(c);
+        }
 
         if (!IsAccent(c))
         {
             weights[count++] = weight;
-            isAfterSymbol = false;
+            ignoresAccents = false;
         }
-        else if (count > 0 && !isAfterSymbol)
+        else if (count > 0 && !ignoresAccents)
         {
             weights[count - 1] = (byte)Math.Min(weights[count - 1] + weight, Unknown);
         }
 
         return true;
     }
+
+    // The languages ignore some characters of the other categories, e.g. U+200D. An accent after them is a part of the letter before them.
+    private static bool CanHaveOwnAccent(UnicodeCategory category) => category
+        is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter or UnicodeCategory.OtherLetter
+        or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber
+        or UnicodeCategory.SpaceSeparator
+        or (>= UnicodeCategory.ConnectorPunctuation and <= UnicodeCategory.OtherSymbol);
 
     // The characters are kana, Chinese characters, Korean syllables or the characters for private use.
     private static bool HasNoLatinLetter(char c) => c is >= '\u3000' and <= '\u324F' or >= '\u3400' and <= '\uA63F' or >= '\uAC00' and <= '\uD7FF' or >= '\uE000' and <= '\uFAFF';
@@ -142,6 +155,7 @@ internal static class AccentWeights
     private static byte GetWeight(char c) => c switch
     {
         >= FirstLetter and <= '\u02AF' => Letters[c - FirstLetter],
+        >= FirstGreekLetter and <= '\u052F' => GreekAndCyrillicLetters[c - FirstGreekLetter],
         >= FirstLetterOfSecondBlock and <= '\u1EFF' => LettersOfSecondBlock[c - FirstLetterOfSecondBlock],
         >= '\u0363' and <= '\u036F' => 0,
 

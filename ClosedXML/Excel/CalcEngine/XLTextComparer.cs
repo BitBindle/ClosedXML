@@ -13,7 +13,7 @@ namespace ClosedXML.Excel.CalcEngine;
 /// <list type="bullet">
 ///   <item>A hyphen and an apostrophe matter only if the texts are otherwise the same. The text without them is first.</item>
 ///   <item>The symbols have the order of Excel.</item>
-///   <item>The accents have the order of Excel. See <see cref="AccentWeights"/>.</item>
+///   <item>The accents have the order of Excel. See <see cref="AccentWeights"/>. In some languages, the language gives their order.</item>
 ///   <item>The letter <c>ß</c> is the same as <c>ss</c>. Other letters of this kind are, for example, <c>æ</c> and <c>œ</c>.</item>
 /// </list>
 /// </summary>
