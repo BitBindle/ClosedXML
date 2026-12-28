@@ -243,6 +243,8 @@ public class ReferencesArrayTests
     [TestCase("SUM(XLOOKUP(5,{1},{2},OFFSET(K1,{0},0)))", "1")]
     [TestCase("SUM(XLOOKUP(5,{1},{2},VSTACK(OFFSET(K1,{0},0))))", "1")]
     [TestCase("SUM(XLOOKUP(5,{1},{2},OFFSET(K1,{0;1},0)))", "11")]
+    [TestCase("XLOOKUP(5,{1},{2},OFFSET(K1,{0;1},0))", "#VALUE!;#VALUE!")]
+    [TestCase("AGGREGATE(14,4,OFFSET(K1,{0;1},0),{1;2})", "#VALUE!;#VALUE!")]
     [TestCase("ISREF(XLOOKUP(5,{1},{2},OFFSET(K1,{0},0)))", "TRUE")]
     [TestCase("XLOOKUP({5;6},{1},{2},OFFSET(K1,{0},0))", "1;1")]
     [TestCase("XLOOKUP({5;6},{1},{2},OFFSET(K1,{0;1},0))", "#VALUE!;#VALUE!")]

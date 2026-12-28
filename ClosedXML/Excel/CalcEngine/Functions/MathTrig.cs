@@ -1284,10 +1284,6 @@ namespace ClosedXML.Excel.CalcEngine
                 if (args[2].TryPickError(out error))
                     return error;
 
-                // An option to skip errors does not skip a reference of an array.
-                if (args[2].TryPickArray(out var referenceValues) && referenceValues.ContainsReference(ctx))
-                    return XLError.IncompatibleValue;
-
                 // A cell with an error is not a valid last argument.
                 if (args[3].IsReference && args[3].TryPickSingleError(ctx, out _))
                     return XLError.IncompatibleValue;
@@ -1299,7 +1295,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (isSingle && !single.ToNumber(ctx).TryPickT0(out _, out error))
                     return error;
 
-                if (!Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out var numbers, out error))
+                // An option to skip errors does not skip a reference of an array.
+                var hasReference = args[2].TryPickArray(out var referenceValues) && referenceValues.ContainsReference(ctx);
+                error = XLError.IncompatibleValue;
+                if (hasReference || !Statistical.GetNumbers(ctx, args.Slice(2, 1), tally).TryPickT0(out var numbers, out error))
                     return isSingle ? error : new ScalarArray(error, k!.Width, k.Height);
 
                 var result = Statistical.Aggregate(ctx, (int)function, numbers, isSingle ? new ScalarArray(single, 1, 1) : k);

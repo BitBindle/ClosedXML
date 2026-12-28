@@ -572,7 +572,8 @@ internal static class DynamicArrays
         }
 
         // The position of a reference is its first row, and the position of an error is its number in the XLL SDK. An error without
-        // such a number is before all references. The positions are recorded results of Excel in the repository DnaCalc/DnaCalc.
+        // such a number is before all references. The positions are recorded results of Excel in the repository DnaCalc/DnaCalc, but
+        // not the one of GettingData.
         static int GetErrorPosition(XLError error, int referenceRow) => referenceRow > 0
             ? referenceRow - 1
             : error switch
