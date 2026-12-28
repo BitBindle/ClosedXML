@@ -30,6 +30,21 @@ public class WindowsResultTests
     }
 
     [Test]
+    public void Blank_cell_of_a_range_stays_blank_in_an_array_formula()
+    {
+        // These results are not recorded. The recorded result with one blank cell is also an empty text.
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Range("J1:J2").FormulaArrayA1 = "IFS({TRUE;TRUE},Z1:Z2)&\"|\"";
+        Assert.AreEqual("|", ws.Cell("J1").Value);
+        Assert.AreEqual("|", ws.Cell("J2").Value);
+        Assert.AreEqual(0, ws.Evaluate("COUNT(IFS({TRUE;TRUE},Z1:Z2))"));
+        Assert.AreEqual("0|", ws.Evaluate("IFS(TRUE,)&\"|\""));
+        Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(Z1,1)"));
+        Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(IFERROR(Z1,1),1)"));
+    }
+
+    [Test]
     public void Normal_formula_uses_only_the_first_column_number_of_a_lookup()
     {
         using var wb = new XLWorkbook();
@@ -57,6 +72,7 @@ public class WindowsResultTests
         ws.Cell("J1").FormulaA1 = "SUM(E1#)";
         Assert.AreEqual(1, ws.Cell("J1").Value);
 
+        // The result after a change of the formula is not recorded.
         ws.Cell("E1").FormulaA1 = "=1+1";
         Assert.AreEqual(2, ws.Cell("J1").Value);
 
@@ -69,7 +85,7 @@ public class WindowsResultTests
 
     [TestCase("COUNT((Jan:Mar!A1:B2))", 0)]
     [TestCase("AREAS((Jan:Mar!A1))", XLError.NameNotRecognized)]
-    [TestCase("SUM(Jan:Mar!A1)", 6)]
+    [TestCase("SUM(Jan:Mar!A1)", 6)] // Not recorded in the same workbook
     [TestCase("SUM((Jan:Mar!A1))", XLError.NameNotRecognized)] // Not recorded
     [TestCase("SUM((Jan:Jan!A1))", 1)] // Not recorded: Excel changes the reference to Jan!A1
     [Issue("366")]

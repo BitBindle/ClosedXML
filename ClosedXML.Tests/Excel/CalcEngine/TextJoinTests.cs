@@ -49,7 +49,7 @@ public class TextJoinTests
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("D5").Value);
     }
 
-    // Only the results with a dynamic formula are recorded, but not the one of SORT.
+    // Only the results with a dynamic formula are recorded, but not the one of SORT and the one of a second CHOOSECOLS argument.
     [TestCase("TEXTJOIN(IF(TRUE,Ja:Ma!A1),1,\"a\",\"b\")", "a1b", "a1b")]
     [TestCase("TEXTAFTER(1,IF(TRUE,Ja:Ma!A1))", XLError.CellReference, XLError.IncompatibleValue)]
     [TestCase("CHOOSECOLS(IF(TRUE,Ja:Ma!A1),1)", XLError.IncompatibleValue, XLError.IncompatibleValue)]
