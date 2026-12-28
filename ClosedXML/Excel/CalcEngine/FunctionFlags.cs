@@ -76,8 +76,8 @@ namespace ClosedXML.Excel.CalcEngine
         KeepsSingleValue = 64,
 
         /// <summary>
-        /// In a normal formula, the function uses only the first item of an array. The flag is only for <c>INDEX</c>. Other
-        /// functions can also return a reference, e.g. <c>IF</c> and <c>CHOOSE</c>, but they calculate each item.
+        /// In a normal formula, the function uses only the first item of an array. The flag is only for <c>INDEX</c>. <c>IF</c> and
+        /// <c>CHOOSE</c> calculate each item for a parameter that accepts an array, see <see cref="FirstResultArray"/>.
         /// </summary>
         UsesFirstItem = 128,
 

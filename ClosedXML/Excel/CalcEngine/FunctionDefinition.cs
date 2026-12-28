@@ -64,9 +64,21 @@ namespace ClosedXML.Excel.CalcEngine
         public (int First, int Last)? ResultParameters { get; init; }
 
         /// <summary>
-        /// Does an array in another argument give a <see cref="RangeItemsArray"/> for ranges in the <see cref="ResultParameters"/>?
+        /// Does an operator or a parameter for one value use only the first result of the function in a normal formula? Excel has this rule
+        /// for functions that can return a reference, but not for <c>IFS</c> and <c>SWITCH</c>. See <see cref="FirstResultArray"/>.
         /// </summary>
-        public bool ReturnsRangeItems { get; init; }
+        public bool HasOneResultForOperator { get; set; }
+
+        /// <summary>
+        /// Does the function apply the implicit intersection to its argument itself? Then it gets a <see cref="FirstResultArray"/>, e.g.
+        /// <c>SINGLE</c>, which is the operator <c>@</c> in a file.
+        /// </summary>
+        public bool IntersectsArgument { get; set; }
+
+        /// <summary>
+        /// Does the function use only the first lookup value in a normal formula, e.g. in <c>SUM(XLOOKUP({1;2},A1:A3,B1:B3))</c>?
+        /// </summary>
+        public bool UsesFirstLookupValue { get; set; }
 
         /// <summary>
         /// How the parameters that accept a range read an array of references.
@@ -233,8 +245,11 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
-            if (ReturnsRangeItems && ctx.UseImplicitIntersection && ctx.HasFormulaAddress && HasRangeResult(args) && HasMultiValueScalarArgument(args) && !HasGroupResult(ctx, args))
-                return CallForRangeItems(ctx, args);
+            if (UsesFirstLookupValue && ctx.HasFormulaAddress && args[0].TryPickArray(out var lookupValues) && !IsArrayOfGroup(args[0]))
+                args[0] = GetArgument(GetFirstItem(lookupValues), isOmitted: false);
+
+            if (HasOneResultForOperator && ResultParameters is not null && ctx.UseImplicitIntersection && ctx.HasFormulaAddress && HasRangeResult(args) && HasMultiValueScalarArgument(args) && !HasGroupResult(ctx, args))
+                return CallForRanges(ctx, args);
 
             // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But INDEX uses only
             // the first item. VLOOKUP and HLOOKUP also do this, if the column number or the row number is an array.
@@ -245,36 +260,38 @@ namespace ClosedXML.Excel.CalcEngine
         {
             for (var i = 0; i < args.Length; ++i)
             {
-                if (!IsResultParameter(i))
-                    continue;
-
-                if (args[i].TryPickReference(out var reference, out _) ? !reference.IsSingleCell() : args[i].TryPickArray(out var array) && array is RangeItemsArray)
+                if (IsResultParameter(i) && args[i].TryPickReference(out var reference, out _) && !reference.IsSingleCell())
                     return true;
             }
 
             return false;
         }
 
-        private AnyValue CallForRangeItems(CalcContext ctx, Span<AnyValue> args)
+        private AnyValue CallForRanges(CalcContext ctx, Span<AnyValue> args)
         {
-            // The implicit intersection of a range does not read a cell. An argument can also be a RangeItemsArray. Its calculations are
-            // necessary now, because a chain of many such arrays needs too much stack later.
-            var ranges = args.ToArray();
-            var intersected = args.ToArray();
-            for (var i = 0; i < intersected.Length; ++i)
+            // The call for all items changes its arguments.
+            var arguments = args.ToArray();
+            var firstArguments = args.ToArray();
+            for (var i = 0; i < args.Length; ++i)
             {
-                if (!IsResultParameter(i))
-                    continue;
-
-                ranges[i] = RangeItemsArray.ToItems(ranges[i]);
-                intersected[i] = intersected[i].ImplicitIntersection(ctx);
+                if (HasResultForEachItem(i, args.Length) && args[i].TryPickArray(out var array))
+                    firstArguments[i] = GetArgument(GetFirstItem(array), isOmitted: false);
             }
 
-            // A call changes its arguments, but the array does each call at most one time.
-            return new RangeItemsArray(
-                () => Call(ctx, ranges, callItems: true),
-                () => Call(ctx, intersected, callItems: true));
+            return new FirstResultArray(() => Call(ctx, arguments, callItems: true), CallForFirst);
+
+            AnyValue CallForFirst()
+            {
+                // An omitted argument, a blank cell and a blank item stay blank, e.g. in IF({TRUE;TRUE},Z:Z)&"|".
+                var first = Call(ctx, firstArguments, callItems: true);
+                if (first.IsLambda)
+                    return XLError.Calculation;
+
+                return first.TryPickArray(out var array) ? array[0, 0].ToAnyValue() : first.ImplicitIntersection(ctx);
+            }
         }
+
+        private static AnyValue GetFirstItem(Array array) => array[0, 0].ToAnyValue();
 
         /// <summary>
         /// Is the argument of the <see cref="WholeArrayParameter"/> an array or a range? An array of one item is also an array.
@@ -469,16 +486,18 @@ namespace ClosedXML.Excel.CalcEngine
 
         private AnyValue Call(CalcContext ctx, Span<AnyValue> args, bool callItems)
         {
-            // A function such as TAKE can return its argument. Only an argument that is the result keeps the rule of CHOOSE.
+            // Only a direct use of CHOOSE or IF has implicit intersection, but a function such as TAKE or IF can return its argument. A call
+            // for one item does not need the items of an argument that it does not select, e.g. in IF(FALSE,CHOOSE({1;1},A:A),1).
+            var usesAllResults = callItems && HasMultiValueScalarArgument(args);
             for (var i = 0; i < args.Length; ++i)
             {
-                if (!IsResultParameter(i))
-                    args[i] = RangeItemsArray.ToItems(args[i]);
+                if (usesAllResults || !(IntersectsArgument || IsResultParameter(i)))
+                    args[i] = FirstResultArray.ToAll(args[i]);
             }
 
             try
             {
-                return callItems ? CallItems(ctx, args) : Invoke(ctx, args);
+                return FirstResultArray.ToAll(callItems ? CallItems(ctx, args) : Invoke(ctx, args));
             }
             catch (ArrayTooLargeException)
             {
@@ -716,7 +735,10 @@ namespace ClosedXML.Excel.CalcEngine
             for (var i = 0; i < args.Length; ++i)
             {
                 if (IsParameterSingleValue(i, args.Length) && !(RefusesRanges && IsArrayOfGroup(args[i])))
-                    args[i] = args[i].ImplicitIntersection(ctx);
+                {
+                    // The first item of an array can be blank. This is not an omitted argument.
+                    args[i] = GetArgument(args[i].ImplicitIntersection(ctx), isOmitted: args[i].IsBlank);
+                }
             }
         }
 

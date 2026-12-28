@@ -168,8 +168,8 @@ The range of the values is the *spill range*. In the example, it is ``C1:C3``.
   as ``REGEXTEST`` does. The case of the letters matters, and a match with a part of the text is enough. A
   number, a logical value and a blank cell are texts for the search. An error never matches.
 * With more than one lookup value, the argument ``if_not_found`` of ``XLOOKUP`` must be one value. For a
-  range or an array with more values, the result is ``#VALUE!`` for each value that the search does not find. In
-  a normal formula, a first lookup value that the search does not find has the first value of ``if_not_found``.
+  range or an array with more values, the result is ``#VALUE!`` for each value that the search does not find. A
+  normal formula uses only the first lookup value, so the result can be the complete ``if_not_found``.
 * An array that the calculation creates can have at most 67,108,864 items. This is the number of cells in
   64 full columns. A formula that needs a larger array gives ``#NUM!``, e.g. ``SUM(1:1048576*2)`` or
   ``MDETERM(1:1048576)``. The limit also applies to the array that ``IXLWorksheet.EvaluateFormula``
@@ -346,14 +346,24 @@ result of a function or an operator. The other functions then read all these res
 * ``VLOOKUP("x",CHOOSE({1,2},B1:B9,A1:A9),2,FALSE)`` searches in column ``B`` and gives the value of column ``A``.
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
-The index of ``CHOOSE`` can be an array, as in the second example. Then only a parameter that accepts an array uses all items of
-the ranges. ``TRANSPOSE`` is an exception, because it has implicit intersection for a range in a normal formula.
-An operator, a parameter for one value and the cell also use implicit intersection for these ranges. So
-``CHOOSE({1;1},A1:A2)&"x"`` is ``#VALUE!`` if the formula is not in the row 1 or 2.
+But Excel uses only the first result of some values, as if the formula has the operator ``@`` before them. These values are:
+
+* a name of ``LET`` or a parameter of ``LAMBDA``, a defined name, and the result of ``LET`` or of a call of a ``LAMBDA``
+* the result of ``IF``, ``CHOOSE``, ``INDEX``, ``OFFSET``, ``INDIRECT`` and ``XLOOKUP``, but not of ``IFS`` and ``SWITCH``
+
+The place that uses such a value selects the rule:
+
+* An operator for values, e.g. ``*`` or ``&``, a parameter for one value and the cell use only the first result. So
+  ``SUM(IF({1;0},5,7)*2)`` is ``10``, and ``LET(x,{1;2},SUM(x*1))`` is ``1``.
+* If the first result is a range, it gets implicit intersection. So ``CHOOSE({1;1},A1:A2)&"x"`` is ``#VALUE!`` if the formula is not
+  in the row 1 or 2.
+* A parameter that accepts an array uses all results. So ``SUM(IF({1;0},5,7))`` is ``12``. ``TRANSPOSE`` is an exception.
+* An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all results.
+  ``IXLWorksheet.Evaluate`` without a formula address also uses them.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
-``INDEX`` still uses the first item of an array. ``VLOOKUP`` and ``HLOOKUP`` do this if the column number or the row number is
-an array.
+``INDEX`` uses the first item of an array in its arguments. ``VLOOKUP``, ``HLOOKUP`` and ``XLOOKUP`` use only the first lookup value,
+e.g. in ``SUM(XLOOKUP({1;2},A1:A9,B1:B9))``. An argument of a function such as ``SUMPRODUCT`` uses all lookup values.
 
 ``INDEX`` of a range with more than one row and more than one column needs two indexes. So ``INDEX(A1:C3,2)`` is ``#REF!``,
 and ``INDEX(A1:C3,2,0)`` is the second row. An array needs only one index, e.g. ``INDEX({1,2;3,4},2)``.
@@ -362,7 +372,7 @@ The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an addit
 
 * If the lookup value is an array, each item of the result uses only the first number. So the array formula
   ``VLOOKUP({1;2},A1:B9,{1,2},FALSE)`` has two items and not four items.
-* If the number is an array, a normal formula uses only the first number and the first lookup value. So
+* A normal formula uses only the first number and the first lookup value. So
   ``SUM(VLOOKUP({2;3},A1:B9,{1,2},FALSE))`` is the value of the first column for the lookup value 2.
 * An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all numbers.
 * If one of these numbers is not valid, the complete result is the error of the first such number. For example, the array

@@ -55,14 +55,6 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Register a function with <see cref="FunctionDefinition.ResultParameters"/> and <see cref="FunctionDefinition.ReturnsRangeItems"/>.
-        /// </summary>
-        public void RegisterRangeItemsFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, (int First, int Last) resultParameters, AllowRange allowRanges, params int[] markedParams)
-        {
-            _func.Add(functionName, new FunctionDefinition(minParams, maxParams, fn, flags, allowRanges, markedParams) { ResultParameters = resultParameters, ReturnsRangeItems = true });
-        }
-
-        /// <summary>
         /// Register a function with <see cref="FunctionDefinition.ResultParameters"/> and <see cref="FunctionDefinition.HasSingleResults"/>.
         /// </summary>
         public void RegisterSingleResultFunction(string functionName, int minParams, int maxParams, CalcEngineFunction fn, FunctionFlags flags, (int First, int Last) resultParameters, AllowRange allowRanges, params int[] markedParams)
@@ -174,6 +166,29 @@ namespace ClosedXML.Excel.CalcEngine
         {
             foreach (var functionName in functionNames)
                 _func[functionName].WholeArrayParameter = parameter;
+        }
+
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.HasOneResultForOperator"/> for functions.
+        /// </summary>
+        public void UseOneResultForOperator(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].HasOneResultForOperator = true;
+        }
+
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.IntersectsArgument"/> for a function.
+        /// </summary>
+        public void KeepFirstResult(string functionName) => _func[functionName].IntersectsArgument = true;
+
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.UsesFirstLookupValue"/> for functions.
+        /// </summary>
+        public void UseFirstLookupValue(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].UsesFirstLookupValue = true;
         }
 
         /// <summary>

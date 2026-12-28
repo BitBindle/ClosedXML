@@ -26,7 +26,7 @@ public class LetLambdaTests
     [TestCase("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", 2)]
     [TestCase("LET(x,1,LET(x,x+1,x*10)+x)", 21)]
     [TestCase("LET(x,{1;2;3},SUM(x))", 6)]
-    [TestCase("SUM(LET(x,{1;2;3},x*2))", 12)]
+    [TestCase("SUMPRODUCT(LET(x,{1;2;3},x*2))", 12)]
     [TestCase("LET(x,,x+1)", 1)]
     [TestCase("LET(f,LAMBDA(x,x*2),f(4))", 8)]
     [TestCase("LET(f,LAMBDA(3),f())", 3)]
