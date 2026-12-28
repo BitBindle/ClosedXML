@@ -52,6 +52,33 @@ namespace ClosedXML.Extensions
         }
 
         /// <summary>
+        /// Convert an A1 reference to an R1C1 reference.
+        /// </summary>
+        /// <param name="reference">The reference to convert.</param>
+        /// <param name="anchor">The cell of the formula.</param>
+        public static ReferenceArea ToR1C1(this ReferenceArea reference, Point anchor)
+        {
+            return new ReferenceArea(ConvertCell(reference.First), ConvertCell(reference.Second));
+
+            RowCol ConvertCell(RowCol cell)
+            {
+                var row = cell.RowType == ReferenceAxisType.Relative ? cell.RowValue - anchor.Row : cell.RowValue;
+                var column = cell.ColumnType == ReferenceAxisType.Relative ? cell.ColumnValue - anchor.Column : cell.ColumnValue;
+                return new RowCol(cell.RowType, row, cell.ColumnType, column, ReferenceStyle.R1C1);
+            }
+        }
+
+        /// <summary>
+        /// Has the reference a row or a column without <c>$</c>?
+        /// </summary>
+        public static bool HasRelativePosition(this ReferenceArea reference)
+        {
+            return IsRelative(reference.First) || IsRelative(reference.Second);
+
+            static bool IsRelative(RowCol cell) => cell.RowType == ReferenceAxisType.Relative || cell.ColumnType == ReferenceAxisType.Relative;
+        }
+
+        /// <summary>
         /// Move the relative rows and columns of an A1 reference. A reference that goes over the edge of the sheet continues at
         /// the other side.
         /// </summary>

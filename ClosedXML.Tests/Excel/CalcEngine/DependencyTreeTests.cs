@@ -238,16 +238,15 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         }
 
         [Test]
-        [Ignore("A1 to R1C1 conversion not yet implemented and the name formula must be parsed")]
         public void Name_range_that_uses_relative_reference_determines_actual_precedent_areas_through_cell_location()
         {
             var dependencies = GetDependencies("name", "D8", init: wb =>
             {
-                wb.DefinedNames.Add("name", "Sheet!B4"); // equivalent of R[3]C[2]
+                wb.DefinedNames.Add("name", "Sheet!B4"); // equivalent of R[3]C[1]
             });
             CollectionAssert.AreEquivalent(new SheetArea[]
             {
-                new("Sheet", Area.Parse("F7")), // D4 (formula cell) + R[3]C[2] (name relative reference) = F7
+                new("Sheet", Area.Parse("E11")), // D8 (formula cell) + R[3]C[1] (name relative reference) = E11
             }, dependencies.Areas);
             CollectionAssert.AreEquivalent(new[] { new XLName("name") }, dependencies.Names);
         }
@@ -593,7 +592,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             cell.SetFormulaA1(formula);
 
             var cellFormula = ((XLCell)cell).Formula;
-            var dependencies = tree.AddFormula(new SheetArea(ws.Name, cellFormula.Range), cellFormula, wb);
+            var dependencies = tree.AddFormula(new SheetArea(ws.Name, Area.Parse(formulaAddress)), cellFormula, wb);
             return dependencies;
         }
 

@@ -368,6 +368,14 @@ Use an array formula or a dynamic array formula to transpose the complete range.
 The same applies to a range with an operator, e.g. ``A1:A3*1``, in ``FVSCHEDULE``, ``Z.TEST``, ``ZTEST``, ``TEXTBEFORE``,
 ``TEXTAFTER`` and ``TEXTSPLIT``.
 
+A reference without ``$`` in the formula of a defined name is relative to the cell ``A1``. In a cell formula, it moves with
+the cell and continues at the other side of the sheet. For example, a name with the formula ``Sheet1!$A1`` is ``Sheet1!A4``
+in a formula of row 4, and ``Sheet1!XFD1`` is the cell to the left. Use ``Sheet1!$A$1`` for a fixed cell. The property
+``IXLDefinedName.Ranges`` gives the ranges of the text and does not move them.
+
+An insert or a delete of rows and columns changes only the rows and columns with ``$`` in this formula. An insert before column
+``A`` changes ``Sheet1!$A1`` to ``Sheet1!$B1``, and an insert before row ``1`` does not change it.
+
 All rows after the last used row of the sheet have the same result. The calculation of a full column needs only one of them.
 For example, ``VLOOKUP("x",IF({1,0},B:B,A:A),2,FALSE)`` calculates ``IF`` only for the used rows and for one more row.
 The same applies to the operators, e.g. ``SUM((A:A>5)*B:B)``. A function with random numbers, e.g. ``RANDBETWEEN``, still
@@ -418,6 +426,9 @@ The functions read their arguments as Excel does:
   ``DEC2OCT``, ``EXPAND``, ``FIXED``, ``FLOOR.MATH``, the ``FORECAST.ETS`` functions, ``HEX2BIN``, ``HEX2OCT``,
   ``OCT2BIN``, ``OCT2HEX``, ``PERCENTRANK``, ``PERCENTRANK.EXC``, ``PERCENTRANK.INC``, ``TEXTJOIN``, ``WEEKNUM`` and
   ``XIRR``.
+* The delimiter of ``TEXTJOIN`` can be a range, a range of sheets or an array. The function uses the delimiters one after the other, and then
+  it starts again with the first one. For example, ``TEXTJOIN({",",";"},TRUE,"a","b","c","d")`` is ``a,b;c,d``.
+* ``CONCAT`` and ``TEXTJOIN`` give ``#CALC!`` if the result has more than 32,767 characters.
 * A required argument without a value is ``#N/A`` in the functions that Excel had in the Analysis ToolPak, e.g.
   ``EDATE(,3)``. An error in an earlier argument comes first. For example, ``MROUND(#REF!,)`` is ``#REF!``.
 * ``GCD``, ``IMPRODUCT``, ``IMSUM``, ``LCM`` and ``MULTINOMIAL`` ignore an argument without a value after the first one. For
@@ -429,7 +440,8 @@ The functions read their arguments as Excel does:
 * Some functions do not accept a range of sheets, e.g. ``Jan:Mar!A1``. The result is ``#VALUE!`` in ``HLOOKUP``,
   ``IRR``, ``ISFORMULA``, ``LOOKUP``, ``MATCH``, ``N``, ``PHONETIC``, ``SUBTOTAL``, ``T``, ``VLOOKUP`` and the functions that Excel had
   in the Analysis ToolPak. The result is ``#REF!`` in ``ARRAYTOTEXT``, ``EXPAND``, ``F.TEST``, ``FTEST``, ``MODE``,
-  ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``UNIQUE``, ``WRAPCOLS`` and ``WRAPROWS``.
+  ``MODE.MULT``, ``MODE.SNGL``, ``SORT``, ``SORTBY``, ``TEXTAFTER``, ``TEXTBEFORE``, ``TEXTSPLIT``, ``UNIQUE``, ``WRAPCOLS`` and
+  ``WRAPROWS``. The numbers of ``CHOOSECOLS`` and ``CHOOSEROWS`` also give ``#REF!``.
 * Functions such as ``SUM``, ``MAX``, ``NPV`` and ``AND`` read the single values before the arrays and the references. So
   ``SUM(B2,"a")`` is ``#VALUE!``, also if ``B2`` has a different error. ``MODE`` also reads a single cell before a larger
   range. If the single cell is blank, the result is ``#VALUE!``. A single cell with a text or a logical value has no effect.
