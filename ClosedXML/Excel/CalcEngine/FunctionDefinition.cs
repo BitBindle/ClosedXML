@@ -385,6 +385,8 @@ namespace ClosedXML.Excel.CalcEngine
                         var reference = ReferencesArray.GetItemOfCall(arg.GetArray(), row, column);
                         if (IsRefusedExternalReference(reference))
                             itemArg[i] = XLError.IncompatibleValue;
+                        else if (reference.TryPickArray(out _))
+                            itemArg[i] = XLError.IncompatibleValue; // The value of an array in an array.
                         else if (reference.IsBlank)
                             itemArg[i] = BlankArgument; // A function reads a blank value as an omitted argument.
                         else

@@ -60,7 +60,8 @@ internal abstract class Array : IEnumerable<ScalarValue>
     public abstract ScalarValue this[int y, int x] { get; }
 
     /// <summary>
-    /// Can an item be a reference? The value of such an item is <c>#VALUE!</c>. See <see cref="ReferencesArray"/>.
+    /// Can an item be a reference or an array? The value of such an item is <c>#VALUE!</c>. See <see cref="ReferencesArray"/> and
+    /// <see cref="NestedArray"/>.
     /// </summary>
     public virtual bool HasReferences => false;
 
@@ -72,7 +73,7 @@ internal abstract class Array : IEnumerable<ScalarValue>
     public virtual AnyValue GetItem(int y, int x) => this[y, x].ToAnyValue();
 
     /// <summary>
-    /// Is an item a reference? A part of an array with <see cref="HasReferences"/> can have only other items.
+    /// Is an item a reference or an array? A part of an array with <see cref="HasReferences"/> can have only other items.
     /// </summary>
     public bool ContainsReference(CalcContext ctx)
     {
@@ -84,7 +85,7 @@ internal abstract class Array : IEnumerable<ScalarValue>
             ctx.ThrowIfCancelled();
             for (var column = 0; column < Width; ++column)
             {
-                if (GetItem(row, column).TryPickReference(out _, out _))
+                if (!GetItem(row, column).TryPickScalar(out _, out _))
                     return true;
             }
         }
@@ -158,14 +159,19 @@ internal abstract class Array : IEnumerable<ScalarValue>
         if (HasReferences)
         {
             var items = ctx.AllocateArray<AnyValue>(Height, Width);
+            var hasArray = false;
             for (var y = 0; y < Height; ++y)
             {
                 ctx.ThrowIfCancelled();
                 for (var x = 0; x < Width; ++x)
+                {
                     items[y, x] = GetItem(y, x);
+                    hasArray |= items[y, x].TryPickArray(out _);
+                }
             }
 
-            return new ReferencesArray(items);
+            // In a normal formula, a function reads only the first item of an array of references.
+            return hasArray ? new NestedArray(items) : new ReferencesArray(items);
         }
 
         var data = ctx.AllocateArray<ScalarValue>(Height, Width);

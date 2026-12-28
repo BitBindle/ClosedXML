@@ -356,6 +356,43 @@ public class GroupedArrayFunctionTests
         static string AddSheet(string text) => Regex.Replace(text, "[A-D]1(:[A-D][12])?", "Sheet1!$0");
     }
 
+    // The first result is from the recorded results of Excel. Excel 16 for Windows has the errors of ARRAYTOTEXT, but not their type.
+    [TestCase("INDEX(@G,1,2)", "7|8")]
+    [TestCase("ARRAYTOTEXT(@G)", "#CALC!")]
+    [TestCase("ARRAYTOTEXT(GROUPBY({1;1;2},{1;2;3},TRANSPOSE,0,0))", "#CALC!")]
+    [TestCase("ARRAYTOTEXT(GROUPBY({1;1;2},{1;2;3},SORT,0,0))", "#CALC!")]
+    [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},SORT,0,0),1,1)", "1")]
+    // These results are not recorded.
+    [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},TRANSPOSE,0,0),1,2)", "1|2")]
+    [TestCase("INDEX(GROUPBY({1;1;2},{1;2;3},LAMBDA(x,A1:B2),0,0),1,2)", "Year|Category;2023|Bikes")]
+    [TestCase("@G", "a|#VALUE!;b|#VALUE!")]
+    [TestCase("SUM(INDEX(@G,1,2))", "15")]
+    [TestCase("SUM(@G)", "#VALUE!")]
+    [TestCase("N(@G)", "0|#VALUE!;0|#VALUE!")]
+    [TestCase("INDEX(TRANSPOSE(@G),2,1)", "7|8")]
+    [TestCase("INDEX(VSTACK(9,@G),2,2)", "7|8")]
+    [TestCase("MAP(DROP(@G,,1),LAMBDA(x,SUM(x)))", "15;15")]
+    [TestCase("INDEX(GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,{7,8}),0,1,-2),3,2)", "7|8")]
+    [TestCase("INDEX(PIVOTBY({1;1;2},{\"x\";\"y\";\"y\"},{1;2;3},LAMBDA(x,HSTACK(SUM(x),9)),0,0,,0),2,3)", "2|9")]
+    [TestCase("INDEX(LAMBDA(f,f(f,@G,150))(LAMBDA(f,a,n,IF(n=0,a,f(f,TRANSPOSE(a),n-1)))),1,2)", "7|8")]
+    [Issue("382")]
+    public void Function_can_return_an_array_for_a_group(string formula, string expected)
+    {
+        formula = formula.Replace("@G", "GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,{7,8}),0,0)");
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    [Test]
+    [Issue("382")]
+    public void Normal_formula_can_read_the_array_of_a_group()
+    {
+        // The result is not recorded.
+        using var wb = new XLWorkbook();
+        var cell = wb.AddWorksheet().Cell("A1");
+        cell.FormulaA1 = "SUM(INDEX(GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,{7,8}),0,0),2,2))";
+        Assert.AreEqual(15, cell.Value);
+    }
+
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM,,0)")]
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(A2:A7,C2:C7,SUM,2,0)", XLCalculationRecordKind.LocaleOperation)]
