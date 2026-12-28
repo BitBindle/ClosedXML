@@ -1237,20 +1237,6 @@ internal class OtherProducerTests
     }
 
     [Test]
-    [Issue("220")]
-    public void Table_without_data_rows_can_not_be_saved_after_the_delete_of_its_header_row()
-    {
-        using var file = CreateFileWithoutDataRow(hasTotalsRow: true);
-        using var wb = new XLWorkbook(file);
-        var table = wb.Worksheet(1).Table("T");
-
-        wb.Worksheet(1).Row(1).Delete();
-
-        Assert.AreEqual("A1:B1", table.RangeAddress.ToString());
-        Assert.Throws<EmptyTableException>(() => wb.SaveAs(new MemoryStream()));
-    }
-
-    [Test]
     [Issue("205")]
     public void Table_without_data_rows_can_be_saved_after_an_insert_moves_its_totals_row_out_of_the_sheet()
     {

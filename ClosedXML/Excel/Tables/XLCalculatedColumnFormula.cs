@@ -77,12 +77,10 @@ namespace ClosedXML.Excel
             (int First, int Last)? newRows = null;
             var readCells = _readCellsAfterShift && Table.RangeAddress.IsValid;
             _readCellsAfterShift = false;
-            if (readCells && GetDataRows(_field) is { } rows && shift.Apply(Table.Area) is { } newTable &&
+            if (readCells && GetDataRows(_field) is { } rows &&
                 shift.Apply(new Area(rows.First, Table.Area.LeftColumn, rows.Last, Table.Area.RightColumn)) is { } newArea)
             {
-                // After a delete of the header row, the first data row is the header row.
-                var firstRow = Math.Max(newArea.TopRow, Table.ShowHeaderRow ? newTable.TopRow + 1 : newTable.TopRow);
-                newRows = firstRow <= newArea.BottomRow ? (firstRow, newArea.BottomRow) : null;
+                newRows = (newArea.TopRow, newArea.BottomRow);
             }
 
             if (shift.Sheet == Table.Worksheet && Table.RangeAddress.IsValid)
