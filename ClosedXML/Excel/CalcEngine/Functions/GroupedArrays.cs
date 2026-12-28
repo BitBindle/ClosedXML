@@ -60,6 +60,7 @@ internal static class GroupedArrays
         if (!ArrayShape.IsValidSize(height, width))
             return XLError.NumberInvalid;
 
+        columns.RecordLostResults(rowAxis.LineCount);
         var calculator = new Calculator(ctx, values, source, rowAxis, new Axis(ctx, null, source, totalDepth: 1), columns.Items, relativeTo: 0);
         rowAxis.Sort(ctx, sortOrder, isTable, sortsHiddenTotals: true, (level, column) => calculator.GetTotals(level, column, isRowAxis: true));
 
@@ -134,6 +135,7 @@ internal static class GroupedArrays
         if (!ArrayShape.IsValidSize(height, width))
             return XLError.NumberInvalid;
 
+        columns.RecordLostResults(rowAxis.LineCount);
         var calculator = new Calculator(ctx, values, source, rowAxis, columnAxis, columns.Items, (int)relativeTo);
 
         // Excel sorts the rows by a total only if the result has the column with this total.
@@ -191,7 +193,8 @@ internal static class GroupedArrays
             foreach (var columnLine in columnAxis.Lines)
             {
                 // Excel does not calculate the totals and subtotals of the columns, if one function is for several columns with values.
-                var isBlank = columnLine.Level < columnKeys.Width && values.Width > 1 && columns.HasOneFunction;
+                // It calculates them if the function has a text next to it.
+                var isBlank = columnLine.Level < columnKeys.Width && values.Width > 1 && columns is { HasOneFunction: true, IsVertical: false };
                 for (var i = 0; i < columns.Items.Length; ++i)
                 {
                     var (y, x) = columns.GetPosition(i);
@@ -297,7 +300,7 @@ internal static class GroupedArrays
             text.Append(header);
         }
 
-        return Text.JoinToLimit(string.Empty, text.ToString());
+        return text.Length > XLHelper.CellTextLimit ? XLError.Calculation : text.ToString();
     }
 
     /// <summary>
@@ -651,9 +654,10 @@ internal static class GroupedArrays
         internal int LineWidth => IsVertical ? 1 : Items.Length;
 
         /// <summary>
-        /// Does the result have a column with the headers of the values after the column with the names of the functions?
+        /// Does the result have a column with the headers of the values after the column with the names of the functions? With one
+        /// function, the result has only the header of the first column with values.
         /// </summary>
-        internal bool HasValueNames(Source source) => IsVertical && ValueCount > 1 && source.ShowsHeaders;
+        internal bool HasValueNames(Source source) => IsVertical && !HasOneFunction && ValueCount > 1 && source.ShowsHeaders;
 
         /// <summary>
         /// Get the number of columns between the keys and the results.
@@ -663,6 +667,18 @@ internal static class GroupedArrays
         internal (int Row, int Column) GetPosition(int item) => IsVertical ? (item, 0) : (0, item);
 
         internal ScalarValue GetLabel(int item) => Labels[HasOneFunction ? 0 : item];
+
+        /// <summary>
+        /// Record a different result in Excel, if one function has a text next to it and there are several columns with values. Excel
+        /// then starts the results of each line only one row below the start of the previous line. So the results of two lines overlap, and
+        /// some are missing. ClosedXML keeps all results in the order of the groups.
+        /// </summary>
+        /// <param name="lineCount">The number of lines with a group of rows or a total.</param>
+        internal void RecordLostResults(int lineCount)
+        {
+            if (IsVertical && HasOneFunction && ValueCount > 1 && lineCount > 1)
+                CalculationRecorder.Current?.EngineDifference();
+        }
     }
 
     /// <param name="Rows">The rows of the arrays that belong to a group.</param>

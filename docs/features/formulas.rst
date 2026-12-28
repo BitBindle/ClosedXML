@@ -772,12 +772,17 @@ The argument ``function`` accepts the name of a function or a lambda.
 * Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give one row for each group and function. A column after the row
   fields has the names of the functions. ``HSTACK(VSTACK(SUM,COUNT),{"Sum";"Count"})`` gives other texts in this column.
   If the result has headers and there are several columns with values, the next column has the headers of the values.
-* The functions must be the complete first row or the complete first column. So ``HSTACK(1,SUM)`` gives ``#VALUE!``.
+* One function can also have a text next to it, e.g. ``HSTACK(SUM,"Sum")``. If there are several columns with values, the result has
+  one row for each group and column. Only the first column with values has a header. If there are several groups of rows, or a
+  group and a total, Excel has an error and some results are missing. ClosedXML keeps all results.
+* The functions must be the complete first row or the complete first column. So ``HSTACK(1,SUM)`` gives ``#VALUE!``. If both have
+  several functions, e.g. ``VSTACK(HSTACK(SUM,MAX),HSTACK(MIN,MIN))``, the result is also ``#VALUE!``.
 * The name of a ``LAMBDA`` is ``CUSTOM``. Several of them have the names ``CUSTOM1``, ``CUSTOM2`` and so on.
 * If ``PIVOTBY`` shows the headers, the names of the column fields are one text, e.g. ``Year, Month``. The text is above the group
-  that is the first one in the order of the keys. A sort by a total can move this group.
+  that is the first one in the order of the keys. A sort by a total can move this group. If the text is too long for a cell, it is
+  ``#CALC!``.
 * If one function calculates several columns with values, the totals and subtotals of the columns in ``PIVOTBY`` are empty
-  texts. With one function for each column with values, they have results.
+  texts. They have results if the function has a text next to it. With one function for each column with values, they have results.
 * A formula can omit the row fields, the column fields or the values, e.g. ``PIVOTBY(A1:A9,,B1:B9,SUM)``. The result has no rows or
   columns for omitted fields. ``GROUPBY`` without row fields has only the line of the total. If the depth of this total is 0, the result
   is ``#VALUE!``. ``PIVOTBY`` gives ``#VALUE!`` for a depth or a sort order of omitted fields.
