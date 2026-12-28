@@ -171,7 +171,7 @@ namespace ClosedXML.Excel.IO
 
                 if (xlField.GetCalculatedColumnFormula() is { } columnFormula)
                 {
-                    var formula = FormulaTransformation.ReplaceDynamicArrayOperators(columnFormula.Text);
+                    var formula = FormulaTransformation.ReplaceDynamicArrayOperators(TableNameVisitor.AddTableName(columnFormula.Text, xlTable.Worksheet, xlTable.Area.FirstPoint));
 
                     while (formula.StartsWith("=") && formula.Length > 1)
                         formula = formula.Substring(1);
@@ -195,7 +195,7 @@ namespace ClosedXML.Excel.IO
                         if (xlField.TotalsRowFunction == XLTotalsRowFunction.Custom)
                         {
                             var totalsCell = (XLCell)xlField.TotalsCell!;
-                            var formula = FormulaTransformation.ReplaceDynamicArrayOperators(totalsCell.FormulaA1);
+                            var formula = FormulaTransformation.ReplaceDynamicArrayOperators(TableNameVisitor.AddTableName(totalsCell.FormulaA1, xlTable.Worksheet, totalsCell.Point));
                             tableColumn.TotalsRowFormula = new TotalsRowFormula
                             {
                                 Text = XmlEncoder.EncodeString(formula),

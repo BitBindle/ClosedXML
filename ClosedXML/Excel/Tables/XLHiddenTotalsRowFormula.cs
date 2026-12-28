@@ -109,19 +109,6 @@ namespace ClosedXML.Excel
                 _text = XLCellFormula.ShiftText(_text, _table.Worksheet.Name, new Point(1, 1), visitor);
         }
 
-        private sealed class TableNameVisitor(string tableName) : ColumnReferenceVisitor
-        {
-            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
-            {
-                return TransformedSymbol.ToText(ctx.Formula, range, string.Concat(tableName, ctx.Formula.AsSpan(range.Start, range.End - range.Start)));
-            }
-
-            public override TransformedSymbol StructureReference(ModContext ctx, SymbolRange range, ReadOnlySpan<char> table, StructuredReferenceArea area, ReadOnlySpan<char> firstColumn, ReadOnlySpan<char> lastColumn)
-            {
-                return TransformedSymbol.CopyOriginal(ctx.Formula, range);
-            }
-        }
-
         /// <summary>
         /// Changes the references to the sheet of the table when the totals row moves.
         /// </summary>

@@ -214,6 +214,10 @@ the header row and the totals row. A set of a cell formula or of a defined name 
 `FormulaA1` is `SUM(PastrySales[])`. A defined name with the same text has priority. The table and the defined name must be
 in the workbook before the set.
 
+In a cell of the table, a formula can omit the name of the table. For example, `=[@Sales]*2` uses the value of the
+column *Sales* in the row of the formula. `PastrySales[@Sales]` is the same reference. A file has a different form, so
+`FormulaA1` is `[[#This Row],[Sales]]*2`. The saved file also has the name of the table.
+
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
 

@@ -596,7 +596,7 @@ public class TableTotalCellTests
     }
 
     [TestCase("A", "New", "B", "SUM([A])", "SUM(T[A])", 1)]
-    [TestCase("A", "New", "B", "SUM([@A],[#Data],[[A]:[A]])", "SUM(T[@A],T[#Data],T[[A]:[A]])", null)]
+    [TestCase("A", "New", "B", "SUM([@A],[#Data],[[A]:[A]])", "SUM(T[[#This Row],[A]],T[#Data],T[[A]:[A]])", null)]
     [TestCase("A", "New", "B", "ROWS([#Data])+SUM(T[A])", "ROWS(T[#Data])+SUM(T[A])", 2)]
     [TestCase("New", "B", "A", "SUM([[A]:[B]])+MAX([B])", "SUM(#REF!)+MAX(T[B])", null)]
     [TestCase("3", "1", "A", "SUM([A])", "SUM(#REF!)", null)]
