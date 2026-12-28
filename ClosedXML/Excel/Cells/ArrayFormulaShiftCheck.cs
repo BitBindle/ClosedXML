@@ -72,7 +72,7 @@ namespace ClosedXML.Excel
         /// <param name="sheet">The sheet of the delete.</param>
         /// <param name="rows"><c>true</c> when the delete moves cells up, <c>false</c> when it moves cells left.</param>
         /// <param name="deleted">The deleted cells.</param>
-        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table, puts a table on cells of a different table or autofilter, or deletes a header row without its table.</exception>
+        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table. Or it puts a table on cells of a different table or autofilter, or deletes a header row without its table.</exception>
         internal static void ThrowIfDeleteSplits(XLWorksheet sheet, bool rows, Area deleted)
         {
             if (sheet.ArrayFormulaChecksSuspended > 0)
@@ -108,7 +108,7 @@ namespace ClosedXML.Excel
         /// <c>false</c> when the caller deletes the range objects, because the sheet moves a range object after each delete.
         /// </param>
         /// <returns>An object that resumes the check when you dispose it, or <c>null</c> for one part.</returns>
-        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table, puts a table on cells of a different table or autofilter, or deletes a header row without its table.</exception>
+        /// <exception cref="InvalidOperationException">The delete changes only part of an array formula or a table. Or it puts a table on cells of a different table or autofilter, or deletes a header row without its table.</exception>
         internal static IDisposable? BeginDeleteOfParts(IReadOnlyList<XLRangeBase> parts, bool rows, bool byFirstLineNumber)
         {
             // An earlier delete can make a range object not valid. The delete of that part does not change the cells.
