@@ -190,7 +190,7 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,1.5)", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,1.5)", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,TRUE)", "#VALUE!")]
-    // A blank cell below two texts
+    // A blank cell below two texts. This result is not recorded.
     [TestCase("GROUPBY(A2:A9,VSTACK({\"u\";\"v\"},A10:A15),COUNTA,,0)", "2023|3;2024|3;0|2")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,,,A11:A17)", "#VALUE!")]
     [TestCase("GROUPBY(B1:B7,C1:C7,SUM,,0,,,2)", "#VALUE!")]
@@ -553,6 +553,7 @@ public class GroupedArrayFunctionTests
     // The recorded results of a check workbook for Excel for Windows
     [TestCase("COUNTA(ABS(IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))))", "1")]
     [TestCase("ROWS(ABS(IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))))", "2")]
+    [TestCase("ROWS(ABS(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))", "2")]
     [TestCase("INDEX(IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))),0,1)", "9")]
     [TestCase("ROWS(IFERROR(N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)),0))", "2")]
     [TestCase("N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))+INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)*0", "#VALUE!")]
@@ -685,6 +686,8 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,{4,1,1},{4,1})),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|2;#VALUE!|1")]
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,{4,1},4)),0,0),0,1),{1;2},SUM,0,0)", "4|2;#VALUE!|1")]
     // These results are not recorded.
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,#VALUE!,A1:A2)),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|2;#VALUE!|1")]
+    [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,A1:A3,A1:A2)),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|3")]
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,HSTACK(4,x)),0,0),0,1),{1;2},SUM,0,0,-1,,1)", "#VALUE!|2;#VALUE!|1")]
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\"},{4;5},LAMBDA(x,IF(SUM(x)=4,{#N/A,1},{#DIV/0!,1})),0,0),0,1),{1;2},SUM,0,0)", "#VALUE!|1;#VALUE!|2")]
     [TestCase("GROUPBY(DROP(GROUPBY({\"m\";\"n\";\"o\"},{4;5;6},LAMBDA(x,IF(SUM(x)=4,{\"A\",1},IF(SUM(x)=5,{\"a\",1},{\"a\",\"b\"}))),0,0),0,1),{1;2;4},SUM,0,0)", "#VALUE!|3;#VALUE!|4")]
@@ -866,6 +869,7 @@ public class GroupedArrayFunctionTests
     [TestCase("GROUPBY(A1:A7,C1:C7,SUM)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(A2:A7,C2:C7,SUM,2,0)", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(B1:B7,C1:C7,VSTACK(SUM,MAX),,0)", XLCalculationRecordKind.EngineDifference)]
+    [TestCase("ROWS(GROUPBY(DROP(GROUPBY({1;2},{4;5},LAMBDA(x,{\"ı\",1}),0,0),0,1),{1;2},SUM,0,0))", XLCalculationRecordKind.LocaleOperation)]
     [TestCase("GROUPBY(B1:B7,C1:C7,HSTACK(SUM,1),,0)", XLCalculationRecordKind.EngineDifference)]
     [TestCase("GROUPBY(A1:A7,,VSTACK(SUM,MAX),,0)")]
     [TestCase("PIVOTBY(A1:A7,A1:A7,,SUM,3,0,,0)", XLCalculationRecordKind.EngineDifference)]

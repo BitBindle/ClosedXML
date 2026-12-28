@@ -592,9 +592,10 @@ internal static class GroupedArrays
         }
 
         /// <summary>
-        /// Get a number for each item of a column that is an array. Equal arrays have the same number. Other items have the number 0.
+        /// Get a number for each item of a column that is an array. Equal arrays have the same number. All references to several cells have the
+        /// number -1. Other items have the number 0.
         /// </summary>
-        /// <returns>The numbers, or <c>null</c> if no item is an array.</returns>
+        /// <returns>The numbers, or <c>null</c> if all items have the number 0.</returns>
         internal int[]? ReadArrays(CalcContext ctx, Array array, int column)
         {
             if (!array.HasReferences)
@@ -602,11 +603,21 @@ internal static class GroupedArrays
 
             var numbers = ctx.AllocateArray<int>(Rows.Length);
             var arrays = new Dictionary<Array, int>(new ItemArrayComparer(ctx));
+            var hasReferences = false;
             for (var i = 0; i < numbers.Length; ++i)
             {
                 ctx.ThrowIfCancelled();
-                if (!array.GetItem(Rows[i], column).TryPickArray(out var item))
+                var key = array.GetItem(Rows[i], column);
+                if (!key.TryPickArray(out var item))
+                {
+                    if (key.TryPickReference(out var reference, out _) && !reference.IsSingleCell())
+                    {
+                        numbers[i] = -1;
+                        hasReferences = true;
+                    }
+
                     continue;
+                }
 
                 if (!arrays.TryGetValue(item, out numbers[i]))
                 {
@@ -615,7 +626,7 @@ internal static class GroupedArrays
                 }
             }
 
-            return arrays.Count > 0 ? numbers : null;
+            return hasReferences || arrays.Count > 0 ? numbers : null;
         }
     }
 
@@ -659,7 +670,10 @@ internal static class GroupedArrays
             {
                 ctx.ThrowIfCancelled();
                 if (value.IsText)
+                {
+                    CalculationRecorder.Current?.LocaleOfSetItem(value.GetText());
                     hash.Add(value.GetText(), _textComparer);
+                }
                 else if (value.IsNumber)
                     hash.Add(value.GetNumber());
             }
@@ -826,7 +840,7 @@ internal static class GroupedArrays
             _groups[level] = groups;
             _keys[level] = firstRows.ConvertAll(x => column[x]).ToArray();
             if (arrays is not null)
-                _arrayKeys[level] = firstRows.ConvertAll(x => keys.GetItem(source.Rows[x], level - 1)).ToArray();
+                _arrayKeys[level] = firstRows.ConvertAll(x => arrays[x] == 0 ? column[x].ToAnyValue() : keys.GetItem(source.Rows[x], level - 1)).ToArray();
 
             _parents[level] = firstRows.ConvertAll(x => outerGroups[x]).ToArray();
         }
