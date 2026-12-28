@@ -128,7 +128,7 @@ namespace ClosedXML.Excel
                 if (Worksheet.Internals.CellsCollection.FormulaSlice.GetDataTables().Any(dataTable => dataTable.Range.Intersects(range) && !range.Covers(dataTable.Range)))
                     throw new InvalidOperationException("Can't create array function that partially covers a data table.");
 
-                var formula = value.TrimFormulaEqual();
+                var formula = ThisRowOperator.Replace(value.TrimFormulaEqual(), Worksheet.Workbook, Worksheet, range.FirstPoint);
                 var fixedFunctionsFormula = FormulaTransformation.FixFutureFunctions(formula, Worksheet.Name, SheetRange.FirstPoint);
                 var arrayFormula = XLCellFormula.Array(FormulaTransformation.AddTableBrackets(fixedFunctionsFormula, Worksheet.Workbook, Worksheet), range, false);
                 Worksheet.Workbook.CalcEngine.ThrowIfNotAddable(arrayFormula);

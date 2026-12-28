@@ -5,20 +5,30 @@ namespace ClosedXML.Excel.CalcEngine.Visitors;
 
 /// <summary>
 /// The operator <c>@</c> in the brackets of a structured reference means the row of the formula. A user writes <c>T[@Sales]</c>,
-/// and a file has <c>T[[#This Row],[Sales]]</c>. The parser does not know the operator. If a file has the operator, Excel
-/// repairs the file and removes the table.
+/// and a file has <c>T[[#This Row],[Sales]]</c>. The parser does not know the operator. In a file, <c>T[@Sales]</c> is a
+/// column with the name <c>@Sales</c>.
 /// </summary>
 internal static class ThisRowOperator
 {
     private const string Operator = "[@";
 
     /// <summary>
-    /// Replace each operator with the text of a file. For example, <c>[@A]</c> becomes <c>[[#This Row],[A]]</c>, and
-    /// <c>[@[A]:[B]]</c> becomes <c>[[#This Row],[A]:[B]]</c>.
+    /// The text of <c>@</c> in a column name. A user writes the apostrophe, but the parser and a file do not have it.
     /// </summary>
-    internal static string Replace(string formula)
+    private const string QuotedOperator = "'@";
+
+    /// <summary>
+    /// Replace each operator in the text of a user with the text of a file. For example, <c>[@A]</c> becomes
+    /// <c>[[#This Row],[A]]</c>, and <c>[@[A]:[B]]</c> becomes <c>[[#This Row],[A]:[B]]</c>. If the table has a column with the
+    /// name <c>@A</c>, then <c>[@A]</c> stays. It is the text that ClosedXML gives to the user for this column.
+    /// </summary>
+    /// <param name="formula">The text of the user in A1 or R1C1 form.</param>
+    /// <param name="workbook">The workbook with the tables.</param>
+    /// <param name="sheet">The sheet of the formula, or null for a formula of the workbook.</param>
+    /// <param name="point">The cell of the formula, or null for a formula without a cell.</param>
+    internal static string Replace(string formula, XLWorkbook workbook, XLWorksheet? sheet, Point? point)
     {
-        if (!formula.Contains(Operator, StringComparison.Ordinal))
+        if (!formula.Contains(Operator, StringComparison.Ordinal) && !formula.Contains(QuotedOperator, StringComparison.Ordinal))
             return formula;
 
         var text = formula.AsSpan();
@@ -42,18 +52,61 @@ internal static class ThisRowOperator
                 if (end < 0)
                     break;
 
-                if (text[i..].StartsWith(Operator))
+                replaced.Append(text[copied..i]);
+                var reference = text[(i + 1)..end];
+                if (reference.StartsWith('@') && !IsColumn(reference, FindTable(text[..i], workbook, sheet, point)))
                 {
-                    replaced.Append(text[copied..i]);
-                    AppendReference(replaced, text[(i + Operator.Length)..end].Trim(' '));
-                    copied = end + 1;
+                    AppendThisRow(replaced, reference[1..].Trim(' '));
+                }
+                else
+                {
+                    replaced.Append('[');
+                    AppendColumns(replaced, reference);
+                    replaced.Append(']');
                 }
 
                 i = end;
+                copied = end + 1;
             }
         }
 
-        return copied == 0 ? formula : replaced.Append(text[copied..]).ToString();
+        return replaced.Append(text[copied..]).ToString();
+    }
+
+    /// <param name="formula">The formula up to the bracket of the reference.</param>
+    /// <param name="workbook">The workbook with the tables.</param>
+    /// <param name="sheet">The sheet of the formula.</param>
+    /// <param name="point">The cell of the formula. Its table is the table of a reference without a name.</param>
+    private static XLTable? FindTable(ReadOnlySpan<char> formula, XLWorkbook workbook, XLWorksheet? sheet, Point? point)
+    {
+        var start = formula.Length;
+        while (start > 0 && TableNameVisitor.IsNameCharacter(formula[start - 1]))
+            start--;
+
+        if (start < formula.Length)
+            return workbook.TryGetTable(formula[start..].ToString(), out var namedTable) ? namedTable : null;
+
+        return sheet is not null && point is { } cell && sheet.Tables.TryGetTable(cell, out var table) ? table : null;
+    }
+
+    /// <summary>
+    /// Does the table have a column with the text of the reference, including the <c>@</c>?
+    /// </summary>
+    private static bool IsColumn(ReadOnlySpan<char> reference, XLTable? table)
+    {
+        if (table is null)
+            return false;
+
+        var name = new StringBuilder(reference.Length);
+        for (var i = 0; i < reference.Length; i++)
+        {
+            if (reference[i] == '\'' && i + 1 < reference.Length)
+                i++;
+
+            name.Append(reference[i]);
+        }
+
+        return table.FieldNames.ContainsKey(name.ToString());
     }
 
     /// <summary>
@@ -79,13 +132,36 @@ internal static class ThisRowOperator
         return -1;
     }
 
-    private static void AppendReference(StringBuilder text, ReadOnlySpan<char> columns)
+    private static void AppendThisRow(StringBuilder text, ReadOnlySpan<char> columns)
     {
         if (columns.IsEmpty)
+        {
             text.Append("[#This Row]");
-        else if (columns[0] == '[')
-            text.Append("[[#This Row],").Append(columns).Append(']');
-        else
-            text.Append("[[#This Row],[").Append(columns).Append("]]");
+            return;
+        }
+
+        var hasBrackets = columns[0] == '[';
+        text.Append(hasBrackets ? "[[#This Row]," : "[[#This Row],[");
+        AppendColumns(text, columns);
+        text.Append(hasBrackets ? "]" : "]]");
+    }
+
+    /// <summary>
+    /// Append the columns without the apostrophe before <c>@</c>. The parser accepts an apostrophe only before the other special
+    /// characters.
+    /// </summary>
+    private static void AppendColumns(StringBuilder text, ReadOnlySpan<char> columns)
+    {
+        for (var i = 0; i < columns.Length; i++)
+        {
+            if (columns[i] == '\'' && i + 1 < columns.Length)
+            {
+                i++;
+                if (columns[i] != '@')
+                    text.Append('\'');
+            }
+
+            text.Append(columns[i]);
+        }
     }
 }

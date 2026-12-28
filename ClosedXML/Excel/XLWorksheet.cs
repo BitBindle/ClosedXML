@@ -2471,18 +2471,22 @@ namespace ClosedXML.Excel
 
         private XLCalcEngine CalcEngine => Workbook.CalcEngine;
 
-        private string GetFileFormula(string expression) => FormulaTransformation.AddTableBrackets(FormulaTransformation.FixLocalNames(expression), Workbook, this);
+        private string GetFileFormula(string expression, IXLAddress? address)
+        {
+            expression = ThisRowOperator.Replace(expression, Workbook, this, address is null ? null : Point.FromAddress(address));
+            return FormulaTransformation.AddTableBrackets(FormulaTransformation.FixLocalNames(expression), Workbook, this);
+        }
 
         public XLCellValue Evaluate(String expression, string? formulaAddress = null)
         {
             IXLAddress? address = formulaAddress is not null ? XLAddress.Create(formulaAddress) : null;
-            return CalcEngine.EvaluateFormula(GetFileFormula(expression), Workbook, this, address, true).ToCellValue();
+            return CalcEngine.EvaluateFormula(GetFileFormula(expression, address), Workbook, this, address, true).ToCellValue();
         }
 
         public XLFormulaResult EvaluateFormula(String expression, string? formulaAddress = null)
         {
             IXLAddress? address = formulaAddress is not null ? XLAddress.Create(formulaAddress) : null;
-            var result = CalcEngine.EvaluateFormulaWithoutIntersection(GetFileFormula(expression), this, address);
+            var result = CalcEngine.EvaluateFormulaWithoutIntersection(GetFileFormula(expression, address), this, address);
             return XLFormulaResult.From(result, this);
         }
 

@@ -305,7 +305,7 @@ internal partial class SheetDataReader
         // Always set shareString flag to `false`, because the text result of
         // formula is stored directly in the sheet, not shared string table.
         XLCellFormula? formula = null;
-        var formulaText = FormulaTransformation.ReadFileText(_formulaText);
+        var formulaText = FormulaTransformation.RestoreSpillOperator(_formulaText);
         if (formulaType == CellFormulaValues.Normal)
         {
             // Excel writes <f ca="1"/> for the other cells of an array with a volatile function. The formula is in the first cell.

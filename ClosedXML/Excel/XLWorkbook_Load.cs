@@ -495,7 +495,7 @@ namespace ClosedXML.Excel
                                 xlField.LoadTotalsRowFunction(tableColumn.TotalsRowFunction.Value.ToClosedXml());
 
                             if (tableColumn.TotalsRowFormula != null)
-                                xlField.LoadTotalsRowFormula(FormulaTransformation.ReadFileText(XStringConvert.Decode(tableColumn.TotalsRowFormula.Text)));
+                                xlField.LoadTotalsRowFormula(FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(tableColumn.TotalsRowFormula.Text)));
 
                             // An earlier version could write a label together with a function. The cell has the function.
                             if (tableColumn.TotalsRowLabel?.Value is { } totalsRowLabel && xlField.TotalsRowFunction == XLTotalsRowFunction.None)
@@ -616,7 +616,7 @@ namespace ClosedXML.Excel
             // The formula of a column also needs the formulas of the data cells, so the table must have its rows.
             foreach (var (field, formula) in calculatedColumnFormulas)
             {
-                var text = FormulaTransformation.ReadFileText(XStringConvert.Decode(formula.Text.Trim()).TrimFormulaEqual());
+                var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(formula.Text.Trim()).TrimFormulaEqual());
                 field.CalculatedColumnFormula = XLCalculatedColumnFormula.Create(field, text, formula.Array?.Value ?? false);
             }
 
@@ -1378,7 +1378,7 @@ namespace ClosedXML.Excel
                 if (definedName.Hidden != null) visible = !BooleanValue.ToBoolean(definedName.Hidden);
 
                 // The text is an ST_Formula. It can contain escaped characters (_xHHHH_).
-                var text = FormulaTransformation.ReadFileText(XStringConvert.Decode(definedName.Text));
+                var text = FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(definedName.Text));
 
                 var comment = definedName.Comment;
 

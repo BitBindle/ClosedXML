@@ -939,7 +939,7 @@ namespace ClosedXML.Excel
             if (String.IsNullOrWhiteSpace(text))
                 return null;
 
-            var formula = CreateNormalFormula(isR1C1 ? FormulaConverter.ToA1(text, _rowNumber, _columnNumber) : text, isUserText: true);
+            var formula = CreateNormalFormula(isR1C1 ? GetFormulaA1(text, isUserText: true) : text, isUserText: true);
             Worksheet.Workbook.CalcEngine.ThrowIfUnparsable(formula);
             return formula;
         }
@@ -956,7 +956,7 @@ namespace ClosedXML.Excel
         private void ReplaceWithFormulaR1C1(string? value, bool isUserText)
         {
             var formula = value?.TrimFormulaEqual();
-            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaConverter.ToA1(formula, _rowNumber, _columnNumber), isUserText));
+            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(GetFormulaA1(formula, isUserText), isUserText));
         }
 
         /// <summary>
@@ -981,6 +981,15 @@ namespace ClosedXML.Excel
             return XLCellFormula.NormalA1(GetFileFormula(formulaA1, isUserText));
         }
 
+        private string GetFormulaA1(string formulaR1C1, bool isUserText)
+        {
+            // The parser can't read the operator @ of a structured reference.
+            if (isUserText)
+                formulaR1C1 = ThisRowOperator.Replace(formulaR1C1, Worksheet.Workbook, Worksheet, Point);
+
+            return FormulaConverter.ToA1(formulaR1C1, _rowNumber, _columnNumber);
+        }
+
         /// <summary>
         /// Get the text that a file has for the formula.
         /// </summary>
@@ -988,6 +997,9 @@ namespace ClosedXML.Excel
         /// <param name="isUserText">Is the text from the user? See <see cref="ReplaceWithFormulaA1"/>.</param>
         private string GetFileFormula(string formulaA1, bool isUserText)
         {
+            if (isUserText)
+                formulaA1 = ThisRowOperator.Replace(formulaA1, Worksheet.Workbook, Worksheet, Point);
+
             var formula = FormulaTransformation.FixFutureFunctions(formulaA1, Worksheet.Name, Point);
             return isUserText ? FormulaTransformation.AddTableBrackets(formula, Worksheet.Workbook, Worksheet) : formula;
         }

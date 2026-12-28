@@ -24,7 +24,7 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixFutureFunctions(string formula, string sheetName, Point origin)
     {
-        formula = ReplaceTextOperators(formula);
+        formula = TrimmedRange.ReplaceOperators(formula);
 
         // A preliminary check that formula might contain future function. There are two reasons to do this first:
         // * Although parsing is relatively cheap, it's not free. Checking for string is far cheaper.
@@ -148,7 +148,7 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixLocalNames(string formula)
     {
-        formula = ReplaceTextOperators(formula);
+        formula = TrimmedRange.ReplaceOperators(formula);
         try
         {
             // The parser doesn't accept the equals sign, but the evaluation does.
@@ -188,12 +188,6 @@ internal static partial class FormulaTransformation
             return formula;
         }
     }
-
-    /// <summary>
-    /// Get the formula for a text from a file. A formula from a user has the same form. An earlier version of ClosedXML could
-    /// write a reference such as <c>[@Sales]</c>, so the method also corrects it. See <see cref="ThisRowOperator"/>.
-    /// </summary>
-    internal static string ReadFileText(string formula) => ThisRowOperator.Replace(RestoreSpillOperator(formula));
 
     /// <summary>
     /// Replace the function of the spill range operator with the operator (e.g. <c>SUM(_xlfn.ANCHORARRAY(D1))</c>
@@ -288,11 +282,6 @@ internal static partial class FormulaTransformation
     /// </summary>
     [GeneratedRegex(@"\G(?:(?:'(?>(?:[^']|'')+)'|[\w.\[\]]+)!)?[\w.$?\\]+\)", RegexOptions.CultureInvariant)]
     private static partial Regex AnchorArgumentRegex();
-
-    /// <summary>
-    /// Replace the operators that the parser does not know with the text of a file.
-    /// </summary>
-    private static string ReplaceTextOperators(string formula) => ThisRowOperator.Replace(TrimmedRange.ReplaceOperators(formula));
 
     private static bool MightContainFutureFunction(ReadOnlySpan<char> formula)
     {
