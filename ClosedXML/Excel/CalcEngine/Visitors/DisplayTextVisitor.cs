@@ -159,7 +159,16 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
             context.Replace(range.Start, tableLength, string.Empty);
 
         if (area != StructuredReferenceArea.ThisRow)
+        {
+            if (specifier.Contains('@'))
+            {
+                // The formula has T[[@a]] for the single column @a, but a user writes T['@a].
+                var isSingleColumn = specifier.StartsWith("[[@") && ThisRowOperator.GetEnd(specifier, 1) == specifier.Length - 2;
+                context.Replace(position, specifier.Length, Quote(isSingleColumn ? specifier[1..^1] : specifier));
+            }
+
             return null;
+        }
 
         if (firstColumn.IsEmpty)
         {
@@ -177,6 +186,9 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
                 : $"[{Escape(firstColumn)}]:[{Escape(lastColumn)}]";
         }
 
+        if (columns.Contains('@'))
+            columns = Quote(columns);
+
         var name = columns[1..^1];
         context.Replace(position, specifier.Length, IsSimpleName(name) ? $"[@{name}]" : $"[@{columns}]");
         return null;
@@ -185,6 +197,9 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
         {
             return column.ToString().Replace("'", "''").Replace("[", "'[").Replace("]", "']").Replace("#", "'#");
         }
+
+        // A user writes an apostrophe before @ in the name of a column.
+        static string Quote(ReadOnlySpan<char> columns) => columns.ToString().Replace("@", "'@", StringComparison.Ordinal);
 
         static bool IsSimpleName(ReadOnlySpan<char> column)
         {

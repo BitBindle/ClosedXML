@@ -24,9 +24,10 @@ internal abstract class ColumnReferenceVisitor : CopyVisitor
     /// </summary>
     internal static string GetColumnReference(string fieldName)
     {
-        // The parser ignores a space beside the outer bracket, and it reads a colon as a range of two columns.
+        // The parser ignores a space beside the outer bracket, and it reads a colon as a range of two columns. An outer bracket
+        // and @ mean the row of the formula.
         var name = QuoteName(fieldName);
-        return HasOuterSpace(name) || name.Contains(':') ? $"[[{name}]]" : $"[{name}]";
+        return HasOuterSpace(name) || name.Contains(':') || name.StartsWith('@') ? $"[[{name}]]" : $"[{name}]";
     }
 
     /// <summary>

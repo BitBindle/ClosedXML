@@ -540,6 +540,7 @@ The functions that search a value have these rules:
 
 * The text cannot have a space at the start, an equals sign or parentheses.
 * The name of a sheet needs apostrophes if it has a character such as ``;`` or ``$``, or if it is ``TRUE`` or ``FALSE``.
+* In a structured reference, ``@`` means the row of the formula, e.g. ``T[@a]``. The column ``@a`` is ``T['@a]``.
 * The row of a cell or of a range can have zeros at the start, e.g. ``A01`` or ``Sheet1!A01:B02``.
 * The reference can have the name of its own workbook, e.g. ``[Book1.xlsx]Sheet1!A1``. A save calculates the formula before
   the workbook has the new file name. So the saved file has the result for the previous name.
@@ -746,6 +747,7 @@ functions are in English. ``ARRAYTOTEXT`` and ``VALUETOTEXT`` use the same separ
 * A structured reference to this row has the short form, e.g. ``=T[@a]`` for ``T[[#This Row],[a]]`` and
   ``=T[@[a b]:[c]]`` for ``T[[#This Row],[a b]:[c]]``. In the table ``T``, the text is ``=[@a]``. A change of a table
   marks ``FORMULATEXT`` as dirty. The text for a reference to the full table is ``=ROWS(T)`` and not ``=ROWS(T[])``.
+* The name of a column has an apostrophe before ``@``, e.g. ``=SUM(T['@a])`` for ``SUM(T[[@a]])``.
 * The names of functions, the references, the logical values and the errors are in upper case. A number has at most 15
   digits, but a number that needs an exponent keeps its text. The names of sheets are as in the workbook, with
   apostrophes only if a name needs them. The names of parameters have the case of their definition.

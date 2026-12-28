@@ -348,7 +348,7 @@ public class TableFieldChangeTests
 
         loadedSheet.Table("T").Field(name).Name = "A";
         Assert.AreEqual("SUM(T[A])", loadedSheet.Cell("F1").FormulaA1);
-        Assert.AreEqual("ROWS([A])", loadedSheet.Cell("A2").FormulaA1);
+        Assert.AreEqual("ROWS(T[A])", loadedSheet.Cell("A2").FormulaA1);
     }
 
     [TestCase(" ")]
@@ -1308,7 +1308,7 @@ public class TableFieldChangeTests
 
         (other == "object" ? otherTable : table).Field(0).Name = "New";
 
-        Assert.AreEqual(($"SUM({otherTable.Name}[A])", "[@A]"), (ws.Cell("K1").FormulaA1, cellInOtherTable.FormulaA1));
+        Assert.AreEqual(($"SUM({otherTable.Name}[A])", "[[#This Row],[A]]"), (ws.Cell("K1").FormulaA1, cellInOtherTable.FormulaA1));
     }
 
     private static IXLTable CreateUnlistedTable(XLWorkbook wb, bool isRemoved)

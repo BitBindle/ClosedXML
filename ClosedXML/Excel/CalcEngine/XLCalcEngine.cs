@@ -1362,7 +1362,8 @@ namespace ClosedXML.Excel.CalcEngine
             ValueNode root;
             try
             {
-                root = _parser.GetAst(text, isA1).AstRoot;
+                // The text has the form of a formula of a user, e.g. T[@Sales].
+                root = _parser.GetAst(ThisRowOperator.Replace(text), isA1).AstRoot;
             }
             catch (ExpressionParseException)
             {

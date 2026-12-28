@@ -939,7 +939,7 @@ namespace ClosedXML.Excel
             if (String.IsNullOrWhiteSpace(text))
                 return null;
 
-            var formula = CreateNormalFormula(isR1C1 ? FormulaConverter.ToA1(text, _rowNumber, _columnNumber) : text, isUserText: true);
+            var formula = CreateNormalFormula(isR1C1 ? FormulaTransformation.ToA1(text, Point) : text, isUserText: true);
             Worksheet.Workbook.CalcEngine.ThrowIfUnparsable(formula);
             return formula;
         }
@@ -956,7 +956,7 @@ namespace ClosedXML.Excel
         private void ReplaceWithFormulaR1C1(string? value, bool isUserText)
         {
             var formula = value?.TrimFormulaEqual();
-            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaConverter.ToA1(formula, _rowNumber, _columnNumber), isUserText));
+            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaTransformation.ToA1(formula, Point), isUserText));
         }
 
         /// <summary>
@@ -1084,7 +1084,7 @@ namespace ClosedXML.Excel
         private void SetCopiedFormula(string? formulaR1C1, bool isDynamic)
         {
             if (isDynamic && formulaR1C1 is not null)
-                WriteDynamicFormulaA1(FormulaConverter.ToA1(formulaR1C1, _rowNumber, _columnNumber));
+                WriteDynamicFormulaA1(FormulaTransformation.ToA1(formulaR1C1, Point));
             else
                 WriteFormulaR1C1(formulaR1C1);
         }

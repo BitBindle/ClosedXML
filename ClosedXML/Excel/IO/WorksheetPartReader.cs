@@ -517,7 +517,7 @@ internal class WorksheetPartReader
     /// <summary>
     /// Get the text of an <c>ST_Formula</c>. It can contain escaped characters (<c>_xHHHH_</c>).
     /// </summary>
-    private static string DecodeFormula(string text) => FormulaTransformation.RestoreSpillOperator(XStringConvert.Decode(text));
+    private static string DecodeFormula(string text) => FormulaTransformation.ReadFileText(XStringConvert.Decode(text));
 
     private static XLFormula GetFormula(String value)
     {
@@ -534,7 +534,7 @@ internal class WorksheetPartReader
             if (c.Type != null)
                 conditionalFormat.ContentTypes.Add(c.Type.Value.ToClosedXml());
             if (c.Val?.Value is { } threshold)
-                conditionalFormat.Values.Add(XLFormula.CreateThreshold(c.Type?.Value.ToClosedXml(), FormulaTransformation.RestoreSpillOperator(threshold)));
+                conditionalFormat.Values.Add(XLFormula.CreateThreshold(c.Type?.Value.ToClosedXml(), FormulaTransformation.ReadFileText(threshold)));
             else
                 conditionalFormat.Values.Add(null);
 
@@ -794,8 +794,8 @@ internal class WorksheetPartReader
             SetFormulas(
                 dvt,
                 firstArea,
-                dvs.DataValidationForumla1 is { } formula1 ? FormulaTransformation.RestoreSpillOperator(formula1.InnerText) : null,
-                dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.RestoreSpillOperator(formula2.InnerText) : null);
+                dvs.DataValidationForumla1 is { } formula1 ? FormulaTransformation.ReadFileText(formula1.InnerText) : null,
+                dvs.DataValidationForumla2 is { } formula2 ? FormulaTransformation.ReadFileText(formula2.InnerText) : null);
         }
 
         ExtensionRules.Load(extensions, ws);

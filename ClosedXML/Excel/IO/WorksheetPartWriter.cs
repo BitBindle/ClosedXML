@@ -2683,7 +2683,8 @@ namespace ClosedXML.Excel.IO
 
             static string? GetFormulaText(XLCell xlCell)
             {
-                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(xlCell.FormulaA1));
+                var formula = TableNameVisitor.AddTableName(xlCell.FormulaA1, xlCell.Worksheet, xlCell.Point);
+                return XmlEncoder.EncodeString(FormulaTransformation.ReplaceDynamicArrayOperators(formula));
             }
 
             static void WriteStartCell(XmlWriter w, XLCell xlCell, Char[] reference, int referenceLength, String? dataType, UInt32 styleId, SaveContext context, bool writeMetadata = true)

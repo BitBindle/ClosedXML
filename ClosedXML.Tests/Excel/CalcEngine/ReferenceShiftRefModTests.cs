@@ -3,6 +3,7 @@ using ClosedXML.Excel.CalcEngine.Visitors;
 using ClosedXML.Extensions;
 using ClosedXML.Parser;
 using NUnit.Framework;
+using FormulaConverter = ClosedXML.Excel.FormulaConverter;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
 
