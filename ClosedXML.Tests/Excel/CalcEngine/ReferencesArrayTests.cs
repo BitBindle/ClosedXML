@@ -240,6 +240,15 @@ public class ReferencesArrayTests
     [TestCase("HLOOKUP(2,VSTACK({1,2},OFFSET(K1,0,{0,1})),{1;2},FALSE)", "2;1000")]
     [TestCase("XLOOKUP({1;2},{1;2},HSTACK(OFFSET(K1,{0;1},0),{5;6}))", "1;10")]
     [TestCase("TAKE(OFFSET(K1,{0;1},0),{1;2})", "1;1")]
+    [TestCase("SUM(XLOOKUP(5,{1},{2},OFFSET(K1,{0},0)))", "1")]
+    [TestCase("SUM(XLOOKUP(5,{1},{2},VSTACK(OFFSET(K1,{0},0))))", "1")]
+    [TestCase("SUM(XLOOKUP(5,{1},{2},OFFSET(K1,{0;1},0)))", "11")]
+    [TestCase("ISREF(XLOOKUP(5,{1},{2},OFFSET(K1,{0},0)))", "TRUE")]
+    [TestCase("XLOOKUP({5;6},{1},{2},OFFSET(K1,{0},0))", "1;1")]
+    [TestCase("XLOOKUP({5;6},{1},{2},OFFSET(K1,{0;1},0))", "#VALUE!;#VALUE!")]
+    [TestCase("BYROW(OFFSET(K1,{0;1},0),LAMBDA(r,SUM(r)))", "1;10")]
+    [TestCase("BYCOL(OFFSET(K1,{0;1},0),LAMBDA(r,SUM(r)))", "11")]
+    [TestCase("FILTER({5;6},OFFSET(K1,{0;1},0))", "#VALUE!")]
     [TestCase("ROW(XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),G1)))", "#VALUE!")]
     [TestCase("LAMBDA(x,ISOMITTED(x))(XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),G1)))", "FALSE")]
     [TestCase("XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),5))", "5")]
@@ -309,7 +318,7 @@ public class ReferencesArrayTests
     [TestCase("SORT(VSTACK(D1,OFFSET(A1,{0},0),D2))")]
     [TestCase("SORT(VSTACK(D2,OFFSET(A1,{0},0),D1))")]
     [Issue("401")]
-    public void Sort_of_errors_and_references_has_the_steps_of_excel(string formula)
+    public void Sort_with_a_cycle_of_errors_and_references_merges_the_sorted_runs(string formula)
     {
         using var wb = CreateWorkbook();
         wb.Worksheet(1).Cell("D1").Value = XLError.NoValueAvailable;

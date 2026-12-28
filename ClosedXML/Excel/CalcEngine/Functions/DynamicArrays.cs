@@ -288,7 +288,7 @@ internal static class DynamicArrays
 
             // The argument can be a 1x1 array for a blank value. The result is the value, so other functions can use it.
             return args[3].TryPickArray(out var fallback) && fallback is { Width: 1, Height: 1 } and not LambdaArray
-                ? fallback[0, 0].ToAnyValue()
+                ? fallback.GetItem(0, 0)
                 : args[3];
         }
 
@@ -590,8 +590,9 @@ internal static class DynamicArrays
     }
 
     /// <summary>
-    /// Sort lines as Excel does: find the runs of sorted lines, then merge adjacent runs from left to right. The steps have an effect,
-    /// because the order of errors and references can have a cycle: <c>#N/A</c>, <c>#CALC!</c>, a reference to row 1, <c>#N/A</c>.
+    /// Find the runs of sorted lines, then merge adjacent runs from left to right. The steps have an effect, because the order of
+    /// errors and references can have a cycle: <c>#N/A</c>, <c>#CALC!</c>, a reference to row 1, <c>#N/A</c>. These steps give the
+    /// recorded result of Excel for this cycle. No result with a different cycle is recorded.
     /// </summary>
     /// <param name="ctx">The calculation context.</param>
     /// <param name="lines">The indexes of the lines. The method also uses this array for the merged lines.</param>

@@ -25,6 +25,7 @@ internal static class ReferenceItemRules
         ce.ReadReferenceItems("FREQUENCY", ReferenceItems.FirstCell, first: 0, last: 0);
         ce.ReadReferenceItems("GROUPBY", ReferenceItems.FirstCell, first: 1, last: 1);
         ce.ReadReferenceItems("PIVOTBY", ReferenceItems.FirstCell, first: 2, last: 2);
+        ce.ReadReferenceItems("XLOOKUP", ReferenceItems.FirstCell, first: 3, last: 3);
 
         ce.ReadReferenceItems(ReferenceItems.OneCell, "XIRR");
         ce.ReadReferenceItems("GROWTH", ReferenceItems.OneCell, first: 3);

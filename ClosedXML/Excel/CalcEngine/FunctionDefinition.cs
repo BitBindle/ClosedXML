@@ -228,6 +228,8 @@ namespace ClosedXML.Excel.CalcEngine
                 // normal formula can also get a view of the references. It reads all items of the view.
                 if (!ctx.IsArrayFormula && array is ReferencesArray)
                     arg = array.GetItem(0, 0);
+                else if (IsResultParameter(i) && !HasMultiValueScalarArgument(args))
+                    continue; // The result is the complete argument.
                 else if (items is not (ReferenceItems.ValueError or ReferenceItems.EachInArrayFormula))
                     arg = ReferencesArray.Read(array, items, ctx);
             }
