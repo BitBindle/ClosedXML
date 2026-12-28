@@ -28,6 +28,7 @@ public class TextJoinTests
     [TestCase("CHOOSEROWS(1,1,Ja:Ma!A1)", XLError.CellReference)]
     [TestCase("CHOOSECOLS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
     [TestCase("CHOOSEROWS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",FALSE,Ja:Ma!A1:B2)", "1,,100,,2,,200,,3,,300,")] // Not recorded
     [Issue("460")]
     public void Reference_to_sheets_gives_the_result_of_Excel(string formula, object expected)
     {
@@ -101,6 +102,29 @@ public class TextJoinTests
         Assert.AreEqual(expected, ws.Cell("A1").Value);
     }
 
+    // The results are not recorded. The sheet Data has "p" in B2 and "q" in XFD1048576.
+    [TestCase("LEN(TEXTJOIN(B:B,FALSE,Data!1:1048576))", 16385)]
+    [TestCase("LEN(TEXTJOIN(B:B,FALSE,TRANSPOSE(Few!1:1048576)))", 16384)]
+    [TestCase("TEXTJOIN(\"\",FALSE,Data!1:1048576)", "pq")]
+    [TestCase("TEXTJOIN(\",\",FALSE,Data!1:1048576)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",FALSE,Data!A1:C3)", ",,,,p,,,,")]
+    [TestCase("TEXTJOIN({\",\",\"\",\";\"},FALSE,Data!A1:C3,\"x\",Data!A2:B2)", ",;,p;,;x,p")]
+    [TestCase("TEXTJOIN(\",\",FALSE,Data!A1,,\"\",Data!B2,)", ",,,p,")]
+    [CancelAfter(20_000)]
+    [Issue("475")]
+    public void Blank_cells_of_a_sheet_do_not_need_a_step_for_each_cell(string formula, object expected, CancellationToken testTimeout)
+    {
+        using var wb = new XLWorkbook(new LoadOptions { CancellationToken = testTimeout });
+        var ws = wb.AddWorksheet();
+        ws.Cell("B1048576").Value = ";";
+        var data = wb.AddWorksheet("Data");
+        data.Cell("B2").Value = "p";
+        data.Cell("XFD1048576").Value = "q";
+        wb.AddWorksheet("Few").Cell("B2").Value = "p";
+        ws.Cell("A1").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("A1").Value);
+    }
+
     [TestCase(32768, 32767)]
     [TestCase(32769, XLError.Calculation)]
     [Issue("460")]
@@ -130,19 +154,20 @@ public class TextJoinTests
         Assert.AreEqual("Tulsa,OK,74133,US;Seattle,WA,98109,US;Iselin,NJ,08830,US;end", ws.Evaluate("TEXTJOIN(A8:D8,TRUE,A2:D7)"));
     }
 
-    // The results are not recorded. The rule is the same as in the example of Microsoft.
+    // Excel 16 for Windows has the results of the same rules.
     [TestCase("TEXTJOIN({\",\",\";\"},TRUE,{\"a\",\"b\";\"c\",\"d\"})", "a,b;c,d")]
     [TestCase("TEXTJOIN({\",\";\";\"},FALSE,\"a\",\"\",\"c\",\"d\")", "a,;c,d")]
     [TestCase("TEXTJOIN({\",\";\";\"},TRUE,\"a\",\"\",\"c\",\"d\")", "a,c;d")]
     [TestCase("TEXTJOIN(B1:B3,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczdxe")]
-    [TestCase("TEXTJOIN(B:B,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczde")]
-    [TestCase("TEXTJOIN(1:1048576,TRUE,\"a\",\"b\",\"c\")", "abxc")]
     [TestCase("TEXTJOIN(A2,TRUE,\"a\",\"b\")", "ab")]
     [TestCase("TEXTJOIN(,TRUE,\"a\",\"b\")", "ab")]
     [TestCase("TEXTJOIN(SEQUENCE(2),TRUE,\"a\",\"b\",\"c\")", "a1b2c")]
-    [TestCase("TEXTJOIN(\"\",FALSE,1:1048576)", "xz")]
     [TestCase("TEXTJOIN({\",\",#N/A},TRUE,\"a\",\"b\")", XLError.NoValueAvailable)]
     [TestCase("TEXTJOIN(LAMBDA(x,x),TRUE,\"a\",\"b\")", XLError.IncompatibleValue)]
+    // The results for a full column and a full sheet are not recorded.
+    [TestCase("TEXTJOIN(B:B,TRUE,\"a\",\"b\",\"c\",\"d\",\"e\")", "axbczde")]
+    [TestCase("TEXTJOIN(1:1048576,TRUE,\"a\",\"b\",\"c\")", "abxc")]
+    [TestCase("TEXTJOIN(\"\",FALSE,1:1048576)", "xz")]
     [Issue("460")]
     public void Delimiters_repeat(string formula, object expected)
     {
@@ -166,20 +191,27 @@ public class TextJoinTests
     [TestCase("TEXTJOIN(\",\",TRUE,F1,A2:A3)", XLError.Calculation)]
     [TestCase("TEXTJOIN(\",\",TRUE,F1,VSTACK(A2:A3))", XLError.Calculation)]
     [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2:A3,F1))", 32767)]
-    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.Calculation)]
-    // The results are not recorded.
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.Calculation)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.Calculation)]
-    [TestCase("TEXTJOIN(\",\",TRUE,F1,A1:A1048576)", XLError.Calculation)]
+    // Excel 16 for Windows has these results.
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,(A2,A3))", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1:G1)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,F2:F1048576)", XLError.Calculation)]
     [TestCase("LEN(TEXTJOIN(\"\",TRUE,F1,A2:A3))", 32767)]
-    [TestCase("LEN(TEXTJOIN(\",\",TRUE,E1:F1))", 32767)]
+    [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2,F1))", 32767)]
+    [TestCase("LEN(CONCAT(F1,A2,\"\"))", 32767)]
     [TestCase("TEXTJOIN(\",\",TRUE,A8,1/0)", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(A5,TRUE,\"a\")", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(A5:A8,TRUE,\"a\",A8)", XLError.DivisionByZero)]
     [TestCase("TEXTJOIN(\",\",A8,1/0)", XLError.NoValueAvailable)]
-    [TestCase("LEN(TEXTJOIN(\",\",TRUE,A2,F1))", 32767)]
-    [TestCase("LEN(CONCAT(F1,A2,\"\"))", 32767)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,\"\")", XLError.Calculation)]
+    // Excel has this result in a dynamic array formula. In a normal formula, TRANSPOSE is #VALUE!.
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,TRANSPOSE(A2:A3))", XLError.Calculation)]
+    // The results are not recorded.
+    [TestCase("TEXTJOIN(\"\",TRUE,F1,\"b\")", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A5)", XLError.Calculation)]
+    [TestCase("TEXTJOIN(\",\",TRUE,(A2,A3),F1)", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\"\",TRUE,F1,(A2,A3))", XLError.IncompatibleValue)]
+    [TestCase("TEXTJOIN(\",\",TRUE,F1,A1:A1048576)", XLError.Calculation)]
+    [TestCase("LEN(TEXTJOIN(\",\",TRUE,E1:F1))", 32767)]
     [Issue("460")]
     public void Error_value_comes_before_the_error_of_a_cell(string formula, object expected)
     {
