@@ -393,24 +393,27 @@ public class TableRenameTests
 
     private static readonly TestCaseData[] MovesOfColumnFormula =
     [
-        ColumnChange("Insert of a row above the first data row", ws => ws.Row(2).InsertRowsAbove(1), "C2"),
-        ColumnChange("Insert of a column", ws => ws.Column(1).InsertColumnsBefore(2), "E2"),
-        ColumnChange("Insert of a column in the table", ws => ws.Column(2).InsertColumnsBefore(1), "D2"),
+        ColumnChange("Insert of a row above the first data row", ws => ws.Row(2).InsertRowsAbove(1), FileFormula + "C2"),
+        ColumnChange("Insert of a column", ws => ws.Column(1).InsertColumnsBefore(2), FileFormula + "E2"),
+        ColumnChange("Insert of a column in the table", ws => ws.Column(2).InsertColumnsBefore(1), FileFormula + "D2"),
         ColumnChange("Resize to a different first row", ws =>
         {
             ws.Cell("A2").Value = " z";
             ws.Table("T").Resize("A2:B4");
-        }, "C3"),
-        ColumnChange("New formula of the cells", ws => SetFormulas(ws, "D"), "D2"),
+        }, FileFormula + "C3"),
+        ColumnChange("New formula of the cells", ws => SetFormulas(ws, "D"), Formula + "D2"),
         ColumnChange("New formula of the cells without the first row", ws =>
         {
             SetFormulas(ws, "D");
             ws.Row(2).InsertRowsAbove(1);
-        }, "D2"),
+        }, Formula + "D2"),
     ];
 
     // The reference Other[[X]:[X]] keeps its column when Excel fills the cells to the right.
     private const string Formula = "SUM(T[[ z]])+SUM(Other[X] Other[#Data])+SUM(Other[[X]:[X]])+[[ z]]+[1]!T[[ z]]+";
+
+    // The same formula in a file. Each reference has the name of the table.
+    private const string FileFormula = "SUM(T[[ z]])+SUM(Other[X] Other[#Data])+SUM(Other[[X]:[X]])+T[[ z]]+[1]!T[[ z]]+";
 
     private static void SetFormulas(IXLWorksheet ws, string column)
     {
@@ -420,7 +423,7 @@ public class TableRenameTests
 
     [TestCaseSource(nameof(MovesOfColumnFormula))]
     [Issue("317")]
-    public void Move_of_the_formula_of_a_column_keeps_the_text_of_its_structured_references(Action<IXLWorksheet> move, string expectedCell)
+    public void Move_of_the_formula_of_a_column_keeps_the_text_of_its_structured_references(Action<IXLWorksheet> move, string expected)
     {
         using var file = new MemoryStream();
         using (var source = new XLWorkbook())
@@ -436,7 +439,8 @@ public class TableRenameTests
         move(wb.Worksheet("S"));
 
         var field = (XLTableField)wb.Table("T").Fields.Last();
-        Assert.AreEqual(Formula + expectedCell, field.GetCalculatedColumnFormula()?.Text);
+
+        Assert.AreEqual(expected, field.GetCalculatedColumnFormula()?.Text);
     }
 
     [Test]

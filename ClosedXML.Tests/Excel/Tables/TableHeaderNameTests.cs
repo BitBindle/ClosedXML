@@ -388,7 +388,7 @@ internal class TableHeaderNameTests
         Assert.AreEqual(17, ws.Cell("B5").Value);
 
         using var file = AssertSavedNames(wb, "a,m,c");
-        StringAssert.Contains(">SUBTOTAL(109,[m])<", PackageEditor.Read(file, "xl/worksheets/sheet1.xml").ToString());
+        StringAssert.Contains(">SUBTOTAL(109,Data[m])<", PackageEditor.Read(file, "xl/worksheets/sheet1.xml").ToString());
         using var loaded = new XLWorkbook(file);
         var loadedTable = loaded.Table("Data");
         Assert.AreEqual(XLTotalsRowFunction.Sum, loadedTable.Field("m").TotalsRowFunction);
