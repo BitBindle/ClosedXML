@@ -558,6 +558,12 @@ The functions that search a value have these rules:
 * The reference can have the name of its own workbook, e.g. ``[Book1.xlsx]Sheet1!A1``. A save calculates the formula before
   the workbook has the new file name. So the saved file has the result for the previous name.
 
+``ASC``, ``DBCS`` and ``JIS`` change the text only if ``CultureInfo.CurrentUICulture`` is Chinese, Japanese or Korean. In Excel, the
+display language decides. With another language, the result is the text of the argument.
+
+``CELL("format",A1)`` gives the code of a number format. The number format 14 is the short date of the region. It has the code
+``D1`` in ``en-CH`` and in a culture with the day first and a language other than English. In the other cultures, it has ``D4``.
+
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 
 The number format of ``TEXT`` has these rules:

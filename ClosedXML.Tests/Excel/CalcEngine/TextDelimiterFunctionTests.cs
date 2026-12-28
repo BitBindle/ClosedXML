@@ -85,6 +85,12 @@ public class TextDelimiterFunctionTests
     [TestCase("COLUMNS(TEXTSPLIT(REPT(\",\",16384),\",\"))", "#NUM!")]
     [TestCase("ROWS(TEXTSPLIT(REPT(\";\",32767),,\";\"))", "32768")]
     [TestCase("ROWS(TEXTSPLIT(REPT(\",\",16000)&REPT(\";\",16000),\",\",\";\"))", "#NUM!")]
+    public void Function_gives_result(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    // Only an Excel with the display language of a country with full-width characters changes the width.
     [TestCase("ASC(\"ＡＢＣ　１２\")", "ABC 12")]
     [TestCase("ASC(\"ガパ\")", "ｶﾞﾊﾟ")]
     [TestCase("DBCS(\"ABC 12\")", "ＡＢＣ　１２")]
@@ -96,7 +102,24 @@ public class TextDelimiterFunctionTests
     [TestCase("DBCS(1/0)", "#DIV/0!")]
     [TestCase("LEN(ASC(REPT(\"ガ\",16383)))", "32766")]
     [TestCase("ASC(REPT(\"ガ\",16384))", "#VALUE!")]
-    public void Function_gives_result(string formula, string expected)
+    [SetUICulture("ja-JP")]
+    public void Function_changes_the_width_in_a_japanese_excel(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    // Excel 16 for Windows with the English display language has these results.
+    [TestCase("DBCS(\"A1\")", "A1")]
+    [TestCase("ASC(\"\uFF21\uFF11\")", "\uFF21\uFF11")]
+    [TestCase("DBCS(\"\uFF76\uFF9E\")", "\uFF76\uFF9E")]
+    [TestCase("ASC(\"\u30AC\")", "\u30AC")]
+    [TestCase("LENB(\"\uFF41\")", "1")]
+    [TestCase("LEFTB(\"\uFF41b\",1)", "\uFF41")]
+    // The result is not recorded.
+    [TestCase("JIS(\"A1\")", "A1")]
+    [SetUICulture("en-US")]
+    [Issue("453")]
+    public void Function_does_not_change_the_width_in_an_english_excel(string formula, string expected)
     {
         Assert.AreEqual(expected, Calculate(formula));
     }
@@ -131,6 +154,7 @@ public class TextDelimiterFunctionTests
     [TestCase("TEXTSPLIT(A1,\"-\")", "_xlfn.TEXTSPLIT(A1,\"-\")", "a|b", "c|d|e")]
     [TestCase("DBCS(A1)", "DBCS(A1)", "ａ－ｂ", "ｃ－ｄ－ｅ")]
     [TestCase("JIS(A1)", "JIS(A1)", "ａ－ｂ", "ｃ－ｄ－ｅ")]
+    [SetUICulture("ja-JP")]
     public void Formula_loads_and_changes_with_text(string formula, string stored, string before, string after)
     {
         using var stream = new MemoryStream();

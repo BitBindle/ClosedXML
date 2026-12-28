@@ -212,12 +212,25 @@ namespace ClosedXML.Excel.CalcEngine
             return result!;
         }
 
-        internal static ScalarValue Asc(CalcContext ctx, string text)
+        /// <summary>
+        /// Do <c>ASC</c> and <c>DBCS</c> change the text? In Excel, they need a display language with full-width characters.
+        /// Recorded results with the English display language have no change in the regions en-CH and ja-JP.
+        /// </summary>
+        private static bool ConvertsWidth()
         {
-            // Excel version only works when authoring language is set to a specific languages (e.g Japanese).
-            // Function doesn't do anything when Excel is set to most locales (e.g. English). There is no further
-            // info. For practical purposes, it converts full-width characters from Halfwidth and Fullwidth Forms
-            // unicode block to half-width variants.
+            CalculationRecorder.Current?.Locale();
+            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is "ja" or "ko" or "zh";
+        }
+
+        internal static ScalarValue Asc(CalcContext ctx, string text) => ConvertsWidth() ? ToHalfWidth(ctx, text) : text;
+
+        /// <summary>
+        /// Convert the full-width characters to half-width characters, for each display language.
+        /// </summary>
+        internal static ScalarValue ToHalfWidth(CalcContext ctx, string text)
+        {
+            // The function converts full-width characters from the Unicode block "Halfwidth and Fullwidth Forms" to half-width
+            // variants.
 
             // Because fullwidth code points are in base multilingual plane, I just skip over surrogates.
             var sb = new StringBuilder(text.Length);
@@ -291,9 +304,14 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// The opposite of <see cref="Asc"/>. Excel does it only if its default language is Japanese.
+        /// The opposite of <see cref="Asc"/>.
         /// </summary>
-        internal static ScalarValue Dbcs(CalcContext ctx, string text)
+        internal static ScalarValue Dbcs(CalcContext ctx, string text) => ConvertsWidth() ? ToFullWidth(ctx, text) : text;
+
+        /// <summary>
+        /// Convert the half-width characters to full-width characters, for each display language.
+        /// </summary>
+        internal static string ToFullWidth(CalcContext ctx, string text)
         {
             // The characters from U+FF61 to U+FF9F
             const string katakana = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";

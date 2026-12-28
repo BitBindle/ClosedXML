@@ -36,8 +36,8 @@ fails, the sort uses the stored value of its cell.
 Order of texts
 --------------
 
-The current culture gives the order of the letters. The other rules are the same in each culture. They do
-not depend on the operating system:
+The current culture gives the order of the letters. If another rule names no exception, it is the same in each
+culture. The rules do not depend on the operating system:
 
 * A hyphen, a dash and an apostrophe matter only if the texts are otherwise the same. The text without
   them is first, e.g. *coop*, *co-op*, *coops*.
@@ -47,6 +47,9 @@ not depend on the operating system:
   *ae*. A culture can have such a letter in its alphabet, e.g. *æ* in Danish. Then it is a different
   letter.
 * A soft hyphen does not matter.
+* The accents matter only if the letters are the same. They have the order of Excel for Windows, e.g. *a, á, à, â, ä, ă, ā,
+  ã, å, ą*. The first letter with a different accent decides, so *coté* is before *côte*. In the Nordic languages, Vietnamese,
+  Canadian French, Turkish, Romanian, Lithuanian and Hungarian, the culture gives the order of the accents.
 
 The operators ``=``, ``<`` and ``>`` in formulas use the same rules.
 
