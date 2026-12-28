@@ -64,6 +64,11 @@ namespace ClosedXML.Excel.CalcEngine
         public (int First, int Last)? ResultParameters { get; init; }
 
         /// <summary>
+        /// Does an array in another argument give a <see cref="RangeItemsArray"/> for ranges in the <see cref="ResultParameters"/>?
+        /// </summary>
+        public bool ReturnsRangeItems { get; init; }
+
+        /// <summary>
         /// How the parameters that accept a range read an array of references.
         /// </summary>
         public ReferenceItems ReferenceItems { get; set; }
@@ -228,9 +233,47 @@ namespace ClosedXML.Excel.CalcEngine
             if (ctx.UseImplicitIntersection)
                 IntersectArguments(ctx, args);
 
+            if (ReturnsRangeItems && ctx.UseImplicitIntersection && ctx.HasFormulaAddress && HasRangeResult(args) && HasMultiValueScalarArgument(args) && !HasGroupResult(ctx, args))
+                return CallForRangeItems(ctx, args);
+
             // An array has a result for each item, also in a normal formula, e.g. SUM(COUNTIF(A1:A3,{"a","b"})). But INDEX uses only
             // the first item. VLOOKUP and HLOOKUP also do this, if the column number or the row number is an array.
             return Call(ctx, args, callItems: !_flags.HasFlag(FunctionFlags.UsesFirstItem) && !HasWholeArray(args));
+        }
+
+        private bool HasRangeResult(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (!IsResultParameter(i))
+                    continue;
+
+                if (args[i].TryPickReference(out var reference, out _) ? !reference.IsSingleCell() : args[i].TryPickArray(out var array) && array is RangeItemsArray)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private AnyValue CallForRangeItems(CalcContext ctx, Span<AnyValue> args)
+        {
+            // The implicit intersection of a range does not read a cell. An argument can also be a RangeItemsArray. Its calculations are
+            // necessary now, because a chain of many such arrays needs too much stack later.
+            var ranges = args.ToArray();
+            var intersected = args.ToArray();
+            for (var i = 0; i < intersected.Length; ++i)
+            {
+                if (!IsResultParameter(i))
+                    continue;
+
+                ranges[i] = RangeItemsArray.ToItems(ranges[i]);
+                intersected[i] = intersected[i].ImplicitIntersection(ctx);
+            }
+
+            // A call changes its arguments, but the array does each call at most one time.
+            return new RangeItemsArray(
+                () => Call(ctx, ranges, callItems: true),
+                () => Call(ctx, intersected, callItems: true));
         }
 
         /// <summary>
@@ -426,6 +469,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         private AnyValue Call(CalcContext ctx, Span<AnyValue> args, bool callItems)
         {
+            // A function such as TAKE can return its argument. Only an argument that is the result keeps the rule of CHOOSE.
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (!IsResultParameter(i))
+                    args[i] = RangeItemsArray.ToItems(args[i]);
+            }
+
             try
             {
                 return callItems ? CallItems(ctx, args) : Invoke(ctx, args);

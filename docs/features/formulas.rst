@@ -346,6 +346,11 @@ result of a function or an operator. The other functions then read all these res
 * ``VLOOKUP("x",CHOOSE({1,2},B1:B9,A1:A9),2,FALSE)`` searches in column ``B`` and gives the value of column ``A``.
 * ``SUM(LEN(SORT(B1:B9)))`` adds the lengths of all texts.
 
+The index of ``CHOOSE`` can be an array, as in the second example. Then only a parameter that accepts an array uses all items of
+the ranges. ``TRANSPOSE`` is an exception, because it has implicit intersection for a range in a normal formula.
+An operator, a parameter for one value and the cell also use implicit intersection for these ranges. So
+``CHOOSE({1;1},A1:A2)&"x"`` is ``#VALUE!`` if the formula is not in the row 1 or 2.
+
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
 ``INDEX`` still uses the first item of an array. ``VLOOKUP`` and ``HLOOKUP`` do this if the column number or the row number is
 an array.
