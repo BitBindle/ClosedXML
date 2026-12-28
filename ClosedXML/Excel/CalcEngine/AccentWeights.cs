@@ -12,11 +12,12 @@ namespace ClosedXML.Excel.CalcEngine;
 /// <list type="number">
 ///   <item>acute, grave, dot above, circumflex, diaeresis</item>
 ///   <item>caron, breve, macron, tilde, ring</item>
-///   <item>ogonek, cedilla, comma below, line of <c>ø</c></item>
+///   <item>ogonek, double acute, line of <c>ø</c></item>
 /// </list>
 /// <para>
-/// The double acute is after the cedilla. Its order with the comma below is not recorded. The order of all other accents is also not
-/// recorded. They have the same weight here, so the language decides.
+/// The cedilla is after the caron, and the comma below is after the cedilla. Their order with the accents after the caron is not
+/// recorded. The order of all other accents, e.g. of the line of <c>ł</c>, is also not recorded. They have the same weight here, so the
+/// language decides.
 /// </para>
 /// </remarks>
 internal static class AccentWeights
@@ -77,15 +78,18 @@ internal static class AccentWeights
     {
         var count = 0;
         var isAfterSymbol = false;
+
+        // One character has at most 18 parts.
+        Span<char> parts = stackalloc char[18];
         while (!text.IsEmpty)
         {
             var c = text[0];
             var length = 1;
-            if (!TryWrite(c, weights, ref count, ref isAfterSymbol) && !HasNoLatinLetter(c) && Rune.DecodeFromUtf16(text, out var rune, out length) == OperationStatus.Done)
+            if (!TryWrite(c, weights, ref count, ref isAfterSymbol) && !HasNoLatinLetter(c) && Rune.DecodeFromUtf16(text, out _, out length) == OperationStatus.Done)
             {
                 // U+FFFE is not a character, and .NET refuses to normalize it.
-                if (c != '\uFFFE')
-                    WriteParts(rune.ToString().Normalize(NormalizationForm.FormKD), weights, ref count, ref isAfterSymbol);
+                if (c != '\uFFFE' && text[..length].TryNormalize(parts, out var partCount, NormalizationForm.FormKD))
+                    WriteParts(parts[..partCount], weights, ref count, ref isAfterSymbol);
             }
 
             text = text[length..];
@@ -97,7 +101,7 @@ internal static class AccentWeights
         return count;
     }
 
-    private static void WriteParts(string parts, Span<byte> weights, ref int count, ref bool isAfterSymbol)
+    private static void WriteParts(ReadOnlySpan<char> parts, Span<byte> weights, ref int count, ref bool isAfterSymbol)
     {
         // The accent is a symbol, e.g. ´. An accent after it is a part of the symbol.
         if (parts[0] == ' ')
@@ -162,8 +166,8 @@ internal static class AccentWeights
         '\u0338' => 33,
         '\u0344' => 14 + 19,
 
-        // The languages ignore U+034F. Letters such as đ have the lines, but Unicode does not define these lines as their parts.
-        '\u034F' or >= '\u0334' and <= '\u0337' => 0,
+        // The languages ignore U+034F. Some rare letters are the same as a letter with one of the lines, but they have no weight here.
+        '\u034F' or '\u0334' or '\u0336' or '\u0337' => 0,
         _ => Other,
     };
 
@@ -181,9 +185,14 @@ internal static class AccentWeights
                 else if (char.IsLetter(part))
                     letters++;
 
-                // Unicode has no parts for the line of this letter.
-                if (part is 'ø' or 'Ø')
-                    weight += GetWeightOfAccent('\u0338');
+                // Unicode has no parts for these letters. They are variants of o, d, h and l.
+                weight += char.ToLowerInvariant(part) switch
+                {
+                    'ø' => GetWeightOfAccent('\u0338'),
+                    'đ' or 'ħ' or 'ł' => GetWeightOfAccent('\u0335'),
+                    'ð' => Other,
+                    _ => 0,
+                };
             }
 
             weights[c - first] = letters == 1 ? (byte)weight : Unknown;
