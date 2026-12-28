@@ -297,13 +297,14 @@ internal static class DynamicArrays
             if (returnArray is LambdaArray)
                 return returnArray;
 
-            // An array of references gives the reference, not an array with one reference.
-            if (returnArray!.HasReferences && (returnsRow ? width : height) == 1)
-                return returnsRow ? returnArray.GetItem(index, 0) : returnArray.GetItem(0, index);
-
-            return returnsRow
+            var found = returnsRow
                 ? new SlicedArray(returnArray!, index, 1, 0, width)
                 : new SlicedArray(returnArray!, 0, height, index, 1);
+
+            // The result is the reference, not an array with one reference.
+            return found is { HasReferences: true, Width: 1, Height: 1 } && found.GetItem(0, 0).TryPickReference(out var reference, out _)
+                ? reference
+                : found;
         }
 
         var first = Area.FromRangeAddress(area).FirstPoint;
@@ -777,7 +778,14 @@ internal static class DynamicArrays
             for (var column = 0; column < _lines.Width; ++column)
             {
                 if (_referenceSheet is not null)
-                    hash.Add(GetReferenceRow(line, column));
+                {
+                    var row = GetReferenceRow(line, column);
+                    hash.Add(row);
+
+                    // This reference is equal to no other one. The same hash code for many of them makes the search slow.
+                    if (row == OtherSheetRow)
+                        hash.Add(line);
+                }
 
                 var value = _lines[line, column];
                 if (value.TryPickText(out var text, out _))

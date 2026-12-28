@@ -122,7 +122,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return error;
 
             // An array of references has no text. Excel only checks that the format is a number.
-            if (array.HasReferences)
+            if (array.ContainsReference(ctx))
                 return DynamicArrays.TryGetNumber(args, 1, 0, ctx, out _, out error) ? XLError.Calculation : error;
 
             if (!TryGetTextFormat(ctx, args, out var isStrict, out error))

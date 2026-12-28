@@ -230,7 +230,15 @@ public class ReferencesArrayTests
     [TestCase("SUMIF(A1,1,VSTACK(OFFSET(K1,{0;1},0),G1))", "1;10;#VALUE!")]
     [TestCase("MAP(VSTACK(OFFSET(K1,{0;1},0),G1),LAMBDA(x,ISOMITTED(x)))", "FALSE;FALSE;FALSE")]
     [TestCase("REDUCE(0,VSTACK(OFFSET(K1,{0;1},0),G1),LAMBDA(a,x,a+ISOMITTED(x)))", "0")]
-    [TestCase("AGGREGATE(9,4,A1,{1,2},{1;#N/A})", "#VALUE!,#VALUE!;#VALUE!,#VALUE!")]
+    [TestCase("AGGREGATE(9,4,A1,{1,2},{1;#N/A})", "#VALUE!,#VALUE!;#N/A,#N/A")]
+    [TestCase("ROW(XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),G1)))", "#VALUE!")]
+    [TestCase("LAMBDA(x,ISOMITTED(x))(XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),G1)))", "FALSE")]
+    [TestCase("XLOOKUP(3,{1;2;3},VSTACK(OFFSET(K1,{0;1},0),5))", "5")]
+    [TestCase("ARRAYTOTEXT(OFFSET(A1,{0},0))", "#CALC!")]
+    [TestCase("ARRAYTOTEXT(TAKE(VSTACK(5,OFFSET(K1,{0;1},0)),1))", "5")]
+    [TestCase("ARRAYTOTEXT(OFFSET(A1,{-1;-1},0))", "#REF!, #REF!")]
+    [TestCase("AGGREGATE(14,6,TAKE(VSTACK(5,OFFSET(K1,{0;1},0)),1),1)", "5")]
+    [TestCase("FREQUENCY({1;2;3},TAKE(VSTACK(2,OFFSET(K1,{0;1},0)),1))", "2;1")]
     [TestCase("SUM(EXPAND(OFFSET(K1,{0;1},0),3,1,1000))", "1011")]
     [TestCase("SUM(WRAPROWS(OFFSET(K1,{0;1;2},0),2,1000))", "1111")]
     [TestCase("N(TRANSPOSE(OFFSET(K1,{0;1},0)))", "1,10")]
@@ -259,6 +267,15 @@ public class ReferencesArrayTests
     {
         using var wb = CreateWorkbookWithReferences();
         Assert.AreEqual(expected, CalculateDynamic(wb, formula));
+    }
+
+    [Test]
+    [CancelAfter(20_000)]
+    [Issue("401")]
+    public void Unique_does_not_compare_each_reference_to_a_different_sheet_with_all_others()
+    {
+        using var wb = CreateWorkbookWithReferences();
+        Assert.AreEqual("50000", CalculateDynamic(wb, "ROWS(UNIQUE(OFFSET(Other!A1,SEQUENCE(50000)-1,0)))"));
     }
 
     // The errors #N/A and #CALC! and a reference to the first row have no order without a cycle.

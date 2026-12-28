@@ -1285,7 +1285,7 @@ namespace ClosedXML.Excel.CalcEngine
                     return error;
 
                 // An option to skip errors does not skip a reference of an array.
-                if (args[2].TryPickArray(out var referenceValues) && referenceValues.HasReferences)
+                if (args[2].TryPickArray(out var referenceValues) && referenceValues.ContainsReference(ctx))
                     return XLError.IncompatibleValue;
 
                 // A cell with an error is not a valid last argument.
@@ -1314,21 +1314,25 @@ namespace ClosedXML.Excel.CalcEngine
                     return referenceError;
 
                 // Only the first reference is not calculated for each item, e.g. AGGREGATE(9,4,A1,{1,2}) has two results.
-                Array? firstArray = null;
-                var (height, width) = (1, 1);
+                Array? errors = null;
                 foreach (var argument in args[3..])
                 {
                     if (!argument.TryPickArray(out var items) || items is LambdaArray)
                         continue;
 
-                    firstArray ??= items;
-                    height = Math.Max(height, items.Height);
-                    width = Math.Max(width, items.Width);
+                    if (errors is not null)
+                    {
+                        // The first error of the arguments is the result of an item.
+                        var (height, width) = (Math.Max(errors.Height, items.Height), Math.Max(errors.Width, items.Width));
+                        var firstErrors = errors.Broadcast(height, width).Apply(items.Broadcast(height, width), static (in left, in right, _) => left.IsError ? left : right, ctx);
+                        if (!firstErrors.TryPickArray(out items))
+                            return firstErrors;
+                    }
+
+                    errors = items;
                 }
 
-                return firstArray is null
-                    ? referenceError
-                    : firstArray.Broadcast(height, width).Apply(item => item.IsError ? item : referenceError, ctx);
+                return errors is null ? referenceError : errors.Apply(item => item.IsError ? item : referenceError, ctx);
             }
 
             switch (function)

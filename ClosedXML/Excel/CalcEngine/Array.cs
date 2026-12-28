@@ -72,6 +72,27 @@ internal abstract class Array : IEnumerable<ScalarValue>
     public virtual AnyValue GetItem(int y, int x) => this[y, x].ToAnyValue();
 
     /// <summary>
+    /// Is an item a reference? A part of an array with <see cref="HasReferences"/> can have only other items.
+    /// </summary>
+    public bool ContainsReference(CalcContext ctx)
+    {
+        if (!HasReferences)
+            return false;
+
+        for (var row = 0; row < Height; ++row)
+        {
+            ctx.ThrowIfCancelled();
+            for (var column = 0; column < Width; ++column)
+            {
+                if (GetItem(row, column).TryPickReference(out _, out _))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// An iterator over all elements of an array, from top to bottom, from left to right.
     /// </summary>
     public virtual IEnumerator<ScalarValue> GetEnumerator() => FlattenArray().GetEnumerator();
