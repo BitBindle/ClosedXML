@@ -563,6 +563,8 @@ display language decides. With another language, the result is the text of the a
 
 ``CELL("format",A1)`` gives the code of a number format. The number format 14 is the short date of the region. It has the code
 ``D1`` in ``en-CH`` and in a culture with the day first and a language other than English. In the other cultures, it has ``D4``.
+A number format has a currency code, e.g. ``C2``, only if it has the currency symbol of the culture as a text. In ``en-US``,
+``"$"0.00`` has the code ``C2``, but ``"CHF"0.00`` and ``[$€-407]0.00`` have the code ``F2``.
 
 The operator ``&`` and ``CONCATENATE`` keep the first 32,767 characters of a longer text.
 

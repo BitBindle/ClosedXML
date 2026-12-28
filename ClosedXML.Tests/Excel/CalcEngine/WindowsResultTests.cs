@@ -61,6 +61,8 @@ public class WindowsResultTests
         Assert.AreEqual("0|", ws.Cell("J1").Value);
         Assert.AreEqual("0|", ws.Cell("J2").Value);
         Assert.AreEqual("0|", ws.Evaluate("IFS(TRUE,)&\"|\""));
+
+        // The next two results are recorded.
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(Z1,1)"));
         Assert.AreEqual(XLError.NoValueAvailable, ws.Evaluate("IFS(IFERROR(Z1,1),1)"));
     }
@@ -99,7 +101,7 @@ public class WindowsResultTests
         Assert.AreEqual(2, ws.Cell("J10").Value);
         Assert.AreEqual(2, ws.Cell("J11").Value);
         Assert.AreEqual(10, ws.Cell("J12").Value);
-        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("J13").Value);
+        Assert.AreEqual(XLError.Calculation, ws.Cell("J13").Value);
     }
 
     [Test]

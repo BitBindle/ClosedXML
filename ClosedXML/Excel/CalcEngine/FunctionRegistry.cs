@@ -188,6 +188,20 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set <see cref="FunctionDefinition.HasValueErrorForSheetRangeResult"/> for a function.
+        /// </summary>
+        public void UseValueErrorForSheetRangeResult(string functionName) => _func[functionName].HasValueErrorForSheetRangeResult = true;
+
+        /// <summary>
+        /// Set <see cref="FunctionDefinition.ReadsAllReferences"/> for functions.
+        /// </summary>
+        public void ReadAllReferences(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].ReadsAllReferences = true;
+        }
+
+        /// <summary>
         /// Set <see cref="FunctionDefinition.RefusesExternalReferences"/> for functions.
         /// </summary>
         public void RefuseExternalReferences(params ReadOnlySpan<string> functionNames)

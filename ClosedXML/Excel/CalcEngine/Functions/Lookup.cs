@@ -878,8 +878,13 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             }
 
             // A normal formula uses only the first number, also in the argument of a function such as SUM.
+            // A text that is not a number is #VALUE!, but such a text in a cell is #REF!.
             if (ctx is { UseImplicitIntersection: true, IsArrayCalculation: false })
-                return GetItems(ctx, array[0, 0].ToAnyValue(), table, found, isRowNumber);
+            {
+                return array[0, 0].ToNumber(ctx).TryPickT0(out var firstNumber, out var numberError)
+                    ? GetItems(ctx, firstNumber, table, found, isRowNumber)
+                    : numberError;
+            }
 
             if (array is CheckedArray checkedArray)
             {

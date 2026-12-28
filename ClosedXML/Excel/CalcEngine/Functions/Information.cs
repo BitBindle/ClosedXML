@@ -79,7 +79,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                     return GetFileName(sheet ?? ctx.Worksheet);
                 case "format":
                     var numberFormat = GetFormat().NumberFormat;
-                    return HasLocalDateCode(numberFormat, ctx.Culture) ? "D1" : CellFormatCode.Parse(numberFormat.Format).Code;
+                    return HasLocalDateCode(numberFormat, ctx.Culture) ? "D1" : GetFormatCode().Code;
                 case "parentheses":
                     return GetFormatCode().HasParentheses ? 1 : 0;
                 case "prefix":
@@ -103,7 +103,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
             XLCellFormatValue GetFormat() => (sheet ?? ctx.Worksheet).GetStyleValue(point);
 
-            CellFormatCode GetFormatCode() => CellFormatCode.Parse(GetFormat().NumberFormat.Format);
+            CellFormatCode GetFormatCode() => CellFormatCode.Parse(GetFormat().NumberFormat.Format, ctx.Culture.NumberFormat.CurrencySymbol);
         }
 
         /// <summary>

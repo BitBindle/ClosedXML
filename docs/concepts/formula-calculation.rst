@@ -290,7 +290,8 @@ overload with records to find the formula cells that use such an operation:
 * ``SEARCH``, if both texts have ``i``, ``I``, ``ı`` or ``İ``.
 * A text of ``GROUPBY`` and ``PIVOTBY`` for a total or for a generated header.
 * ``ASC``, ``DBCS`` and ``JIS``.
-* ``CELL("format")`` of a cell with the number format 14, which is the short date of the region.
+* ``CELL("format")`` of a cell with the number format 14, which is the short date of the region. The result for
+  a number format with a text, e.g. ``"CHF" 0.00``, also depends on the culture.
 * ``UPPER``, ``LOWER`` and ``PROPER`` of a text with ``i``, ``I``, ``ı`` or
   ``İ``.
 

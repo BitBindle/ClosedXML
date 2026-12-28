@@ -172,6 +172,32 @@ public class RecordedSheetTests
 
     [Test]
     [Issue("339")]
+    public void Transpose_as_a_value_of_a_name_uses_the_complete_range()
+    {
+        using var wb = CreateLookupWorkbook();
+        var ws = wb.Worksheet(1);
+        ws.Cell("K36").FormulaA1 = "LET(f,TRANSPOSE,SUM(f(A1:A3)))";
+        ws.Cell("K37").SetDynamicFormulaA1("LET(f,TRANSPOSE,SUM(f(A1:A3)))");
+        Assert.AreEqual(ws.Evaluate("SUM(A1:A3)"), ws.Cell("K36").Value);
+        Assert.AreEqual(ws.Evaluate("SUM(A1:A3)"), ws.Cell("K37").Value);
+    }
+
+    // Excel for Windows has the results of VLOOKUP. The results of HLOOKUP are not recorded.
+    [TestCase("VLOOKUP(2,{1,2;2,5},{\"x\"})", XLError.IncompatibleValue, XLError.CellReference)]
+    [TestCase("HLOOKUP(2,{1,2;2,5},{\"x\"})", XLError.IncompatibleValue, XLError.CellReference)]
+    [Issue("339")]
+    public void Array_with_a_text_as_column_number_has_a_different_error_in_a_normal_formula(string formula, XLError normal, XLError dynamic)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = formula;
+        ws.Cell("A3").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(normal, ws.Cell("A1").Value);
+        Assert.AreEqual(dynamic, ws.Cell("A3").Value);
+    }
+
+    [Test]
+    [Issue("339")]
     public void Match_type_uses_the_cell_in_the_row_of_the_formula()
     {
         using var wb = CreateLookupWorkbook();
@@ -309,7 +335,6 @@ public class RecordedSheetTests
     [TestCase("SUMPRODUCT(B2:B9,#REF!)", XLError.CellReference)]
     [TestCase("SUMPRODUCT({1,2},{3,4,5})", XLError.IncompatibleValue)]
     [TestCase("SUMPRODUCT({1,2},{1;2})", XLError.IncompatibleValue)]
-    // Not recorded
     [TestCase("SUMPRODUCT({1,#REF!},{#N/A})", XLError.CellReference)]
     [TestCase("SUMPRODUCT({1,#REF!},#N/A)", XLError.NoValueAvailable)]
     [TestCase("SUMPRODUCT({1,#N/A},{#REF!,1})", XLError.NoValueAvailable)]

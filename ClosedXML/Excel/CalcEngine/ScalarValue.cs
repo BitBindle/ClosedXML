@@ -662,14 +662,13 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// If a date of the culture can have points, Excel does not read a point as the decimal separator of a time. For a time
-        /// after a date, it ignores the point and the digits after it. It refuses such a time before a date.
+        /// after a date, it ignores the point and the digits after it, if any. It refuses such a time before a date.
         /// </summary>
         private static bool TryParseTimeAfterDate(string text, CultureInfo culture, out double serialTime)
         {
             var point = text.LastIndexOf('.');
             var hasIgnoredFraction = point >= 0 &&
                                      text.AsSpan(0, point).Count(':') is 1 or 2 &&
-                                     point + 1 < text.Length &&
                                      !text.AsSpan(point + 1).ContainsAnyExceptInRange('0', '9') &&
                                      DateTimeParser.HasPointOnlyInDate(culture);
             return TryParseTime(hasIgnoredFraction ? text[..point] : text, culture, out serialTime);

@@ -299,13 +299,13 @@ public class RegionResultTests
     [TestCase("ja-JP", "DATEVALUE(\"2026/1/1 23:59:59.9999\")", 46024)]
     [TestCase("ko-KR", "IFERROR(VALUE(\"1:30:00.0004\"),-1)", -1)]
     [TestCase("fr-FR", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
-    // These results are not recorded.
+    // These results are recorded only for a Swiss computer with English names. The next test has them.
     [TestCase("de-CH", "VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
     [TestCase("de-CH", "VALUE(\"2026/1/2 1:30.5\")", 46024.0625)]
     [TestCase("de-CH", "IFERROR(VALUE(\"1:30:00.5 2026/1/2\"),-1)", -1)]
     [TestCase("de-CH", "VALUE(\"1:30:00 2026/1/2\")", 46024.0625)]
     [TestCase("sk-SK", "IFERROR(VALUE(\"2026/1/2 1:30:00.5\"),-1)", -1)]
-    [TestCase("ko-KR", "IFERROR(VALUE(\"2026/1/2 1:30:00.\"),-1)", -1)]
+    [TestCase("ko-KR", "VALUE(\"2026/1/2 1:30:00.\")", 46024.0625)]
     [Issue("453")]
     public void Point_after_a_time_beside_a_date_is_not_a_decimal_separator(string culture, string formula, double expected)
     {
@@ -327,6 +327,7 @@ public class RegionResultTests
     [TestCase("IFERROR(VALUE(\"22:30:15.5\"),-1)", -1)]
     [TestCase("IFERROR(VALUE(\"22:30:15,5\"),-1)", -1)]
     [TestCase("VALUE(\"2026/1/2 1:30:00.5\")", 46024.0625)]
+    [TestCase("VALUE(\"2026/1/2 1:30:00.\")", 46024.0625)]
     [TestCase("IFERROR(VALUE(\"1:30:00.5 2026/1/2\"),-1)", -1)]
     [TestCase("VALUE(\"2026/1/2 1:30.5\")", 46024.0625)]
     [Issue("453")]

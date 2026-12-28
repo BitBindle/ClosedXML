@@ -69,6 +69,12 @@ namespace ClosedXML.Excel.CalcEngine
         public ReferenceItems ReferenceItems { get; set; }
 
         /// <summary>
+        /// Do the parameters that accept a range read all references of an array in a normal formula? The other
+        /// functions read only the first one, e.g. <c>SUM</c>.
+        /// </summary>
+        public bool ReadsAllReferences { get; set; }
+
+        /// <summary>
         /// How the parameters that accept a range read the arrays of an array.
         /// </summary>
         public NestedArrayItems NestedArrayItems { get; set; }
@@ -153,6 +159,12 @@ namespace ClosedXML.Excel.CalcEngine
         public XLError? SheetRangeError { get; set; }
 
         /// <summary>
+        /// Is the error for a range of sheets that is the result of a function <c>#VALUE!</c>, also in a normal formula? An example is
+        /// <c>SORT(IF(TRUE,Jan:Mar!A1))</c>.
+        /// </summary>
+        public bool HasValueErrorForSheetRangeResult { get; set; }
+
+        /// <summary>
         /// Does the function give <c>#VALUE!</c> for cells of a different workbook in a parameter that accepts a range?
         /// </summary>
         public bool RefusesExternalReferences { get; set; }
@@ -198,14 +210,18 @@ namespace ClosedXML.Excel.CalcEngine
             return value.IsBlank && !isOmitted && _flags.HasFlag(FunctionFlags.KeepsSingleValue) ? BlankArgument : value;
         }
 
-        public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args)
+        /// <param name="ctx">The context of the formula.</param>
+        /// <param name="args">The arguments.</param>
+        /// <param name="isFunctionValue">Is the function a value, e.g. <c>f</c> in <c>LET(f,TRANSPOSE,SUM(f(A1:A3)))</c>? Such a function
+        /// does not have the rule of <see cref="IntersectsInNormalFormula"/>.</param>
+        public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args, bool isFunctionValue = false)
         {
             ReadFirstValuesOfGroupResults(args);
 
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
-            IntersectRange(ctx, args);
+            IntersectRange(ctx, args, isFunctionValue);
             if (HasLargeCellArgument(args))
                 return XLError.IncompatibleValue;
 
@@ -235,14 +251,15 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Evaluate the function with array formula semantic.
         /// </summary>
-        public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
+        /// <inheritdoc cref="CallFunction"/>
+        public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args, bool isFunctionValue = false)
         {
             ReadFirstValuesOfGroups(args, ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup));
 
             ReadFirstValuesOfGroupResults(args);
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
-            IntersectRange(ctx, args);
+            IntersectRange(ctx, args, isFunctionValue);
             return Call(ctx, args, callItems: true);
         }
 
@@ -303,7 +320,7 @@ namespace ClosedXML.Excel.CalcEngine
 
                 // The value of an item is #VALUE!, so there is no other array for it. A normal formula can also get a view of the references,
                 // e.g. from a function that a LAMBDA calls. It reads all items of the view.
-                if (!ctx.IsArrayFormula && array is ReferencesArray)
+                if (!ctx.IsArrayFormula && !(ReadsAllReferences && !IsParameterSingleValue(i, args.Length)) && array is ReferencesArray)
                     arg = array.GetItem(0, 0);
                 else if (IsResultParameter(i) && !HasMultiValueScalarArgument(args))
                     continue; // The result is the complete argument.
@@ -653,9 +670,9 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Replace the ranges of <see cref="IntersectsInNormalFormula"/> and <see cref="IntersectedRangeParameter"/> with a cell.
         /// </summary>
-        private void IntersectRange(CalcContext ctx, Span<AnyValue> args)
+        private void IntersectRange(CalcContext ctx, Span<AnyValue> args, bool isFunctionValue)
         {
-            if (HasIntersectedArguments(ctx))
+            if (!isFunctionValue && HasIntersectedArguments(ctx))
             {
                 foreach (ref var item in args)
                     item = item.ImplicitIntersection(ctx);
@@ -722,7 +739,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Get the error for a range of sheets that is the result of a function. An array formula has a different error.
         /// </summary>
-        private XLError GetSheetRangeError(CalcContext ctx) => ctx.IsArrayFormula ? XLError.IncompatibleValue : SheetRangeError!.Value;
+        private XLError GetSheetRangeError(CalcContext ctx) => ctx.IsArrayFormula || HasValueErrorForSheetRangeResult ? XLError.IncompatibleValue : SheetRangeError!.Value;
 
         private bool HasLargeCellArgument(Span<AnyValue> args)
         {

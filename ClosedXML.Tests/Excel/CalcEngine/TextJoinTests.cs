@@ -28,7 +28,7 @@ public class TextJoinTests
     [TestCase("CHOOSEROWS(1,1,Ja:Ma!A1)", XLError.CellReference)]
     [TestCase("CHOOSECOLS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
     [TestCase("CHOOSEROWS(Ja:Ma!A1,1)", XLError.IncompatibleValue)]
-    [TestCase("TEXTJOIN(\",\",FALSE,Ja:Ma!A1:B2)", "1,,100,,2,,200,,3,,300,")] // Not recorded
+    [TestCase("TEXTJOIN(\",\",FALSE,Ja:Ma!A1:B2)", "1,,100,,2,,200,,3,,300,")]
     [Issue("460")]
     public void Reference_to_sheets_gives_the_result_of_Excel(string formula, object expected)
     {
@@ -50,12 +50,12 @@ public class TextJoinTests
         Assert.AreEqual(XLCellValue.FromObject(expected), ws.Cell("D5").Value);
     }
 
-    // Only the results with a dynamic formula are recorded, but not the one of SORT and the one of a second CHOOSECOLS argument.
+    // Excel 16 for Windows has these results.
     [TestCase("TEXTJOIN(IF(TRUE,Ja:Ma!A1),1,\"a\",\"b\")", "a1b", "a1b")]
     [TestCase("TEXTAFTER(1,IF(TRUE,Ja:Ma!A1))", XLError.CellReference, XLError.IncompatibleValue)]
     [TestCase("CHOOSECOLS(IF(TRUE,Ja:Ma!A1),1)", XLError.IncompatibleValue, XLError.IncompatibleValue)]
-    [TestCase("CHOOSECOLS(1,IF(TRUE,Ja:Ma!A1))", XLError.IncompatibleValue, XLError.IncompatibleValue)]
-    [TestCase("SORT(IF(TRUE,Ja:Ma!A1))", XLError.CellReference, XLError.IncompatibleValue)]
+    [TestCase("CHOOSECOLS(1,IF(TRUE,Ja:Ma!A1))", XLError.CellReference, XLError.IncompatibleValue)]
+    [TestCase("SORT(IF(TRUE,Ja:Ma!A1))", XLError.IncompatibleValue, XLError.IncompatibleValue)]
     [Issue("460")]
     public void Reference_to_sheets_from_a_function_gives_the_result_of_Excel(string formula, object normal, object dynamic)
     {
@@ -102,7 +102,7 @@ public class TextJoinTests
         Assert.AreEqual(expected, ws.Cell("A1").Value);
     }
 
-    // The results are not recorded. The sheet Data has "p" in B2 and "q" in XFD1048576.
+    // Only the two results for the range A1:C3 are recorded. The sheet Data has "p" in B2 and "q" in XFD1048576.
     [TestCase("LEN(TEXTJOIN(B:B,FALSE,Data!1:1048576))", 16385)]
     [TestCase("LEN(TEXTJOIN(B:B,FALSE,TRANSPOSE(Few!1:1048576)))", 16384)]
     [TestCase("TEXTJOIN(\"\",FALSE,Data!1:1048576)", "pq")]

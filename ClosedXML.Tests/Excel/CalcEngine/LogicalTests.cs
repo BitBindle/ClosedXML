@@ -207,7 +207,7 @@ namespace ClosedXML.Tests.Excel.CalcEngine
             Assert.AreEqual(true, XLWorkbook.EvaluateExpr(@"ISBLANK(IF(FALSE,,))"));
         }
 
-        // Excel 16 for Windows has these results. The results for CHOOSE and for an omitted argument are not recorded.
+        // Excel 16 for Windows has these results.
         [TestCase("ISBLANK(IF({TRUE;TRUE},A1:A2))")]
         [TestCase("ISBLANK(SWITCH({1;1},1,A1:A2))")]
         [TestCase("ISBLANK(IFS({TRUE;TRUE},A1:A2))")]

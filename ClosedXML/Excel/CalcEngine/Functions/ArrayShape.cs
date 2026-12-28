@@ -53,8 +53,9 @@ internal static class ArrayShape
         for (var i = 0; i < numbers.Length; ++i)
         {
             // Excel uses implicit intersection for a reference to more than one sheet, and this reference has no intersection.
+            // The result of a function has a different error in a normal formula.
             if (args[i + 1].TryPickReference(out var reference, out _) && reference.IsThreeDimensional)
-                return reference.AreasError;
+                return ctx.IsArrayFormula ? reference.AreasError : XLError.CellReference;
 
             // Excel converts each single value to a number, and then it compares the numbers with the size.
             if (!TryGetArray(args[i + 1], ctx, out numbers[i], out error) ||

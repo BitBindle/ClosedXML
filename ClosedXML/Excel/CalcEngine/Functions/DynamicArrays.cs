@@ -25,6 +25,7 @@ internal static class DynamicArrays
         ce.RegisterFunction("XMATCH", 2, 4, XMatch, FunctionFlags.Range | FunctionFlags.ArrayParameters | FunctionFlags.KeepsSingleValue | FunctionFlags.Future, AllowRange.Only, 1); // Returns the position of an item in an array
 
         ce.RefuseSheetRanges(XLError.CellReference, "SORT", "SORTBY", "UNIQUE");
+        ce.UseValueErrorForSheetRangeResult("SORT");
     }
 
     private static AnyValue Filter(CalcContext ctx, Span<AnyValue> args)
