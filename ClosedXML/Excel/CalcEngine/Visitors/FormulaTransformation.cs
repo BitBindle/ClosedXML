@@ -24,7 +24,7 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixFutureFunctions(string formula, string sheetName, Point origin)
     {
-        formula = TrimmedRange.ReplaceOperators(formula);
+        formula = ReplaceTextOperators(formula);
 
         // A preliminary check that formula might contain future function. There are two reasons to do this first:
         // * Although parsing is relatively cheap, it's not free. Checking for string is far cheaper.
@@ -148,7 +148,7 @@ internal static partial class FormulaTransformation
     /// </summary>
     internal static string FixLocalNames(string formula)
     {
-        formula = TrimmedRange.ReplaceOperators(formula);
+        formula = ReplaceTextOperators(formula);
         try
         {
             // The parser doesn't accept the equals sign, but the evaluation does.
@@ -188,6 +188,21 @@ internal static partial class FormulaTransformation
             return formula;
         }
     }
+
+    /// <summary>
+    /// Get the A1 text of a formula from a user in the R1C1 notation. The parser does not know the operator of
+    /// <see cref="ThisRowOperator"/>.
+    /// </summary>
+    internal static string ToA1(string formulaR1C1, Point origin)
+    {
+        return FormulaConverter.ToA1(ThisRowOperator.Replace(formulaR1C1), origin.Row, origin.Column);
+    }
+
+    /// <summary>
+    /// Get the formula for a text from a file. A formula from a user has the same form. In a file, <c>T[@Sales]</c> is a column with
+    /// the name <c>@Sales</c>. See <see cref="ThisRowOperator"/>.
+    /// </summary>
+    internal static string ReadFileText(string formula) => ThisRowOperator.AddColumnBrackets(RestoreSpillOperator(formula));
 
     /// <summary>
     /// Replace the function of the spill range operator with the operator (e.g. <c>SUM(_xlfn.ANCHORARRAY(D1))</c>
@@ -282,6 +297,11 @@ internal static partial class FormulaTransformation
     /// </summary>
     [GeneratedRegex(@"\G(?:(?:'(?>(?:[^']|'')+)'|[\w.\[\]]+)!)?[\w.$?\\]+\)", RegexOptions.CultureInvariant)]
     private static partial Regex AnchorArgumentRegex();
+
+    /// <summary>
+    /// Replace the operators that the parser does not know with the text of a file.
+    /// </summary>
+    private static string ReplaceTextOperators(string formula) => ThisRowOperator.Replace(TrimmedRange.ReplaceOperators(formula));
 
     private static bool MightContainFutureFunction(ReadOnlySpan<char> formula)
     {

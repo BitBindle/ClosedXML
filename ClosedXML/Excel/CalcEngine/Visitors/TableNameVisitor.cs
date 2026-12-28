@@ -84,5 +84,5 @@ internal sealed class TableNameVisitor(string table) : ColumnReferenceVisitor
         return false;
     }
 
-    internal static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || char.IsSurrogate(c) || c is '_' or '.' or '\\' or '?';
+    private static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || char.IsSurrogate(c) || c is '_' or '.' or '\\' or '?';
 }

@@ -226,9 +226,6 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
         if (string.IsNullOrWhiteSpace(formula))
             throw new ArgumentException("Formula can't be empty.");
 
-        if (isUserText)
-            formula = ThisRowOperator.Replace(formula, _container.Workbook, _container.Worksheet, point: null);
-
         // The visitor doesn't change a reference, so the sheet and the cell of the formula don't matter.
         formula = FormulaTransformation.FixFutureFunctions(formula, string.Empty, new Point(1, 1));
         if (isUserText)

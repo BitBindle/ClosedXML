@@ -26,7 +26,7 @@ public class FileReferenceTests
     [TestCase("[@a'[b]", "[[#This Row],[a'[b]]")]
     [TestCase("[@Number]+T[@Number]", "[[#This Row],[Number]]+T[[#This Row],[Number]]")]
     [TestCase("[@Number]&\"[@Number]\"", "[[#This Row],[Number]]&\"[@Number]\"")]
-    [TestCase("COUNTA('[@a]'!A1,T['@a])", "COUNTA('[@a]'!A1,T[@a])")]
+    [TestCase("COUNTA('[@a]'!A1,T['@a])", "COUNTA('[@a]'!A1,T[[@a]])")]
     [TestCase("[@Number", "[@Number")]
     [TestCase("[@Number]&\"text", "[[#This Row],[Number]]&\"text")]
     [Issue("481")]
@@ -69,7 +69,7 @@ public class FileReferenceTests
 
         AssertTotals(wb);
         using var file = PackageEditor.Save(wb);
-        CollectionAssert.IsSubsetOf(new[] { "SUBTOTAL(109,T[@x])", "SUBTOTAL(109,T[a@b])" }, ReadTexts(file, "xl/worksheets/sheet1.xml", "f"));
+        CollectionAssert.IsSubsetOf(new[] { "SUBTOTAL(109,T[[@x]])", "SUBTOTAL(109,T[a@b])" }, ReadTexts(file, "xl/worksheets/sheet1.xml", "f"));
         using var loaded = new XLWorkbook(file);
         AssertTotals(loaded);
 
@@ -106,22 +106,23 @@ public class FileReferenceTests
         {
             ws.RecalculateAllFormulas();
             var cells = new[] { "E1", "E2", "E3" }.Select(address => ws.Cell(address)).ToArray();
-            CollectionAssert.AreEqual(new[] { "SUM(T[@y])", "SUM(T['[@c']],T['[@c']])", "SUM(T[z])" }, cells.Select(cell => cell.FormulaA1));
+            CollectionAssert.AreEqual(new[] { "SUM(T[[@y]])", "SUM(T['[@c']],T['[@c']])", "SUM(T[z])" }, cells.Select(cell => cell.FormulaA1));
             CollectionAssert.AreEqual(new XLCellValue[] { 3, 600, 30 }, cells.Select(cell => cell.Value));
         }
     }
 
     // The table has the columns x, @x and a@b. The formula is in the row with the numbers 1, 10 and 100.
-    [TestCase("SUM(T['@x])&\"['@x]\"", "SUM(T[@x])&\"['@x]\"", "30['@x]")]
-    [TestCase("SUM(T[@x])", "SUM(T[@x])", 30)] // the text that FormulaA1 returns for the column @x
-    [TestCase("SUM(t[@X])", "SUM(t[@X])", 30)]
+    [TestCase("SUM(T['@x])&\"['@x]\"", "SUM(T[[@x]])&\"['@x]\"", "30['@x]")]
+    [TestCase("SUM(T[[@x]])", "SUM(T[[@x]])", 30)] // the text that FormulaA1 returns for the column @x
+    [TestCase("SUM(T[['@x]])", "SUM(T[[@x]])", 30)]
+    [TestCase("SUM(T[@x])", "SUM(T[[#This Row],[x]])", 1)]
     [TestCase("T[@[x]]", "T[[#This Row],[x]]", 1)]
     [TestCase("T[@'@x]", "T[[#This Row],[@x]]", 10)]
     [TestCase("T[@['@x]]", "T[[#This Row],[@x]]", 10)]
     [TestCase("T[@a'@b]", "T[[#This Row],[a@b]]", 100)]
     [TestCase("SUM(T[[x]:['@x]])", "SUM(T[[x]:[@x]])", 33)]
     [Issue("481")]
-    public void Column_whose_name_starts_with_the_operator_keeps_its_reference(string formula, string expected, object value)
+    public void Operator_is_different_from_a_column_whose_name_starts_with_it(string formula, string expected, object value)
     {
         using var wb = CreateTableWithOperatorInNames();
         var ws = wb.Worksheet(1);
@@ -134,24 +135,42 @@ public class FileReferenceTests
         Assert.AreEqual(expected, ws.Cell("E2").FormulaA1);
         ws.Cell("E2").CopyTo("E3");
         Assert.AreEqual(expected, ws.Cell("E3").FormulaA1);
+        ws.Cell("E2").FormulaR1C1 = formula;
+        Assert.AreEqual(expected, ws.Cell("E2").FormulaA1);
+        Assert.AreEqual(expected, ws.Cell("E2").FormulaR1C1);
+    }
+
+    [TestCase("[@x]", 1)]
+    [TestCase("SUM(['@x])", 30)]
+    [Issue("481")]
+    public void Array_formula_defined_name_and_evaluation_have_the_operator(string reference, double expected)
+    {
+        using var wb = CreateTableWithOperatorInNames();
+        var ws = wb.Worksheet(1);
+        ws.Range("C2").FormulaArrayA1 = reference;
+        wb.DefinedNames.Add("Name", reference.Replace("[", "T["));
+        ws.Cell("E2").FormulaA1 = "Name";
+
+        Assert.AreEqual((XLCellValue)expected, ws.Cell("C2").Value);
+        Assert.AreEqual((XLCellValue)expected, ws.Cell("E2").Value);
+        Assert.AreEqual((XLCellValue)expected, ws.Evaluate(reference, "A2"));
     }
 
     [Test]
     [Issue("481")]
-    public void Reference_without_a_table_name_finds_the_column_in_the_table_of_the_cell()
+    public void Column_in_a_file_can_start_with_the_operator([Values("T[@x]", "T['@x]", "T[[@x]]")] string reference)
     {
+        // The specification reads the first text as the column @x. The text that Excel writes is not recorded.
         using var wb = CreateTableWithOperatorInNames();
-        var ws = wb.Worksheet(1);
+        wb.Worksheet(1).Cell("E2").FormulaA1 = "SUM(T[['@x]])";
+        using var file = PackageEditor.Save(wb);
+        using var changed = PackageEditor.Edit(file, "xl/worksheets/sheet1.xml", xml => xml.Replace("T[[@x]]", reference));
 
-        ws.Cell("C2").FormulaA1 = "SUM([@x])";
-        ws.Range("C3").FormulaArrayA1 = "SUM([@x])";
-        ws.Cell("E2").FormulaA1 = "SUM([@x])";
+        using var loaded = new XLWorkbook(changed);
+        loaded.RecalculateAllFormulas();
 
-        Assert.AreEqual((XLCellValue)30, ws.Cell("C2").Value);
-        Assert.AreEqual((XLCellValue)30, ws.Cell("C3").Value);
-        Assert.AreEqual((XLCellValue)30, ws.Evaluate("SUM([@x])", "A2"));
-        Assert.AreEqual((XLCellValue)30, wb.Evaluate("SUM(T['@x])"));
-        Assert.AreEqual("SUM([[#This Row],[x]])", ws.Cell("E2").FormulaA1);
+        Assert.AreEqual("SUM(T[[@x]])", loaded.Worksheet(1).Cell("E2").FormulaA1);
+        Assert.AreEqual((XLCellValue)30, loaded.Worksheet(1).Cell("E2").Value);
     }
 
     [TestCase("[@Number]*2", 4)]

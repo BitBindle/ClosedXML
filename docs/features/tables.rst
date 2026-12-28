@@ -218,6 +218,9 @@ In a cell of the table, a formula can omit the name of the table. For example, `
 column *Sales* in the row of the formula. `PastrySales[@Sales]` is the same reference. A file has a different form, so
 `FormulaA1` is `[[#This Row],[Sales]]*2`. The saved file also has the name of the table.
 
+For a column whose name starts with `@`, write an apostrophe before the character, for example `PastrySales['@Sales]`.
+`FormulaA1` then has two pairs of brackets: `PastrySales[[@Sales]]`.
+
 The formula with the structured reference calculates again after a change of the
 table or of its cells.
 
