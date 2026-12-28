@@ -8,8 +8,8 @@ using System.Text;
 namespace ClosedXML.Excel.CalcEngine;
 
 /// <summary>
-/// Compares texts in the order of Excel. The language gives the order of the letters. These rules are the same in all
-/// languages, and they do not depend on the library that .NET uses for the languages:
+/// Compares texts in the order of Excel. The language gives the order of the letters. If a rule names no exception, it is
+/// the same in all languages. The rules do not depend on the library that .NET uses for the languages:
 /// <list type="bullet">
 ///   <item>A hyphen and an apostrophe matter only if the texts are otherwise the same. The text without them is first.</item>
 ///   <item>The symbols have the order of Excel.</item>

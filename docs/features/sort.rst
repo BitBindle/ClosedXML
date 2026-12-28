@@ -36,8 +36,8 @@ fails, the sort uses the stored value of its cell.
 Order of texts
 --------------
 
-The current culture gives the order of the letters. The other rules are the same in each culture. They do
-not depend on the operating system:
+The current culture gives the order of the letters. If another rule names no exception, it is the same in each
+culture. The rules do not depend on the operating system:
 
 * A hyphen, a dash and an apostrophe matter only if the texts are otherwise the same. The text without
   them is first, e.g. *coop*, *co-op*, *coops*.

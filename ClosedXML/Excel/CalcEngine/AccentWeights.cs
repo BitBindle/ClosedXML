@@ -55,8 +55,8 @@ internal static class AccentWeights
     /// </summary>
     /// <remarks>
     /// The languages can call two texts with different characters the same, e.g. <c>㎡é</c> and <c>m2é</c>. Such texts have the same
-    /// weights. For this reason, the weights are those of the Latin, Greek and Cyrillic letters. All other characters have no weight, and
-    /// an accent after them has no effect.
+    /// weights. For this reason, the weights are those of the Latin, Greek and Cyrillic letters. All other characters have no weight. An
+    /// accent after a letter of a different alphabet, a digit, a space or a symbol has no effect.
     /// </remarks>
     internal static int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
