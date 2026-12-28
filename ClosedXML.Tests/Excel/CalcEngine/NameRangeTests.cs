@@ -19,7 +19,6 @@ public class NameRangeTests
     [TestCase("LAMBDA(r,SUM(r:G10))(G9)", 50)]
     // This result is not recorded.
     [TestCase("LET(c,G8,SUM(c:G10))", 60)]
-    // This result is not recorded. The check workbook has only the text of the formula, so Excel possibly refuses the formula.
     // This result is not recorded. The name of the table is longer than the text of a column.
     [TestCase("SUM(tax:Sales[Amount])", 66)]
     [Issue("338")]
@@ -54,6 +53,7 @@ public class NameRangeTests
 
         ws.Cell("C8").CopyTo("C9");
 
+        Assert.AreEqual("SUM(_xlpm.C:A2)", ws.Cell("C9").FormulaA1);
         Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C9").Value);
     }
 

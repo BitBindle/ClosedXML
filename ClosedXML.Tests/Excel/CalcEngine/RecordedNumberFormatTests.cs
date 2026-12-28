@@ -285,6 +285,7 @@ public class RecordedNumberFormatTests
     [TestCase("TEXT(-0.1,\"\")", "-")]
     [TestCase("TEXT(45000.75,\"[$-F400]0/5\")", XLError.IncompatibleValue)]
     [TestCase("TEXT(45000.75,\"[$-F400]0/5;0\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(45000.75,\"[>5][$-F400]0/5;0\")", XLError.IncompatibleValue)]
     [TestCase("TEXT(45000.75,\"[$-F800]0/5\")", XLError.IncompatibleValue)]
     [TestCase("TEXT(45000.75,\"[>5][$-F800]0/5;0\")", XLError.IncompatibleValue)]
     [TestCase("TEXT(45000.75,\"[>5][$-F400]0/5\")", XLError.IncompatibleValue)]

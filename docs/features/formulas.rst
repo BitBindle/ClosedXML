@@ -606,7 +606,7 @@ The number format of ``TEXT`` has these rules:
   sections.
 * If a format has two conditions and no other section, a number that meets none of them is ``#VALUE!``. With one section, the
   result has the format ``General``. With one section for numbers and a section for texts, e.g. ``[>5]0;@``, it is ``#VALUE!``.
-  A section that has only a condition, e.g. ``[<0]``, is also ``#VALUE!`` for a number that does not meet the condition.
+  If the format has one section with only a condition, e.g. ``[<0]``, a number that does not meet the condition is ``#VALUE!``.
 * An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
 * A slash without digits or a part of a date gives ``#VALUE!``. The function also refuses a fraction after a
   placeholder for decimal places, e.g. ``0.0 ?/?``.
