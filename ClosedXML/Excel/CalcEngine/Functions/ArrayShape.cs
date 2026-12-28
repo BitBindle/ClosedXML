@@ -31,6 +31,7 @@ internal static class ArrayShape
         ce.RegisterFunction("WRAPROWS", 2, 3, WrapRows, ArrayFlags, AllowRange.Only, 0); // Returns the items of a row or a column in rows of a given size
 
         ce.RefuseSheetRanges(XLError.CellReference, "EXPAND", "WRAPCOLS", "WRAPROWS");
+        ce.UseAllCellsForOperator("DROP", "TAKE");
     }
 
     private static AnyValue ChooseCols(CalcContext ctx, Span<AnyValue> args)

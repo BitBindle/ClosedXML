@@ -178,6 +178,15 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set <see cref="FunctionDefinition.HasAllCellsForOperator"/> for functions.
+        /// </summary>
+        public void UseAllCellsForOperator(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var functionName in functionNames)
+                _func[functionName].HasAllCellsForOperator = true;
+        }
+
+        /// <summary>
         /// Set <see cref="FunctionDefinition.IntersectsArgument"/> for a function.
         /// </summary>
         public void KeepFirstResult(string functionName) => _func[functionName].IntersectsArgument = true;
