@@ -1051,15 +1051,18 @@ namespace ClosedXML.Excel.CalcEngine
             var count = 0L;
             foreach (var arg in args[2..])
             {
+                // Excel checks the size before it reads the argument.
                 if (arg.IsUnion)
-                    return XLError.IncompatibleValue;
+                    return HasSpaceForDelimiter() ? XLError.IncompatibleValue : XLError.Calculation;
 
-                // A single blank value is an empty text. A blank cell of a range is not necessary if it adds no text.
-                var isSingle = arg.TryPickReference(out var reference, out _) ? reference.IsSingleCell() : arg.IsBlank;
-                var skipsBlank = !isSingle && (ignoresEmpty || delimiters.AreEmpty);
-                foreach (var value in skipsBlank ? ctx.GetNonBlankValues(arg) : ctx.GetAllValues(arg))
+                var nextPosition = 0L;
+                foreach (var (position, value) in ctx.GetNonBlankItems(arg))
                 {
                     ctx.ThrowIfCancelled();
+                    if (!TryAddBlanks(position - nextPosition))
+                        return XLError.Calculation;
+
+                    nextPosition = position + 1;
 
                     // Excel checks the size before it reads the text, and also for a text that it ignores.
                     var delimiter = count == 0 ? string.Empty : delimiters[count - 1];
@@ -1079,12 +1082,39 @@ namespace ClosedXML.Excel.CalcEngine
                     count++;
                 }
 
-                // Excel also checks the size for a blank cell. Only a blank cell after the last text can change the result.
-                if (skipsBlank && count > 0 && result.Length + delimiters[count - 1].Length > XLHelper.CellTextLimit && ctx.IsLastValueBlank(arg))
+                if (!TryAddBlanks(CalcContext.GetItemCount(arg) - nextPosition))
                     return XLError.Calculation;
             }
 
             return result.ToString();
+
+            bool HasSpaceForDelimiter() => count == 0 || result.Length + delimiters[count - 1].Length <= XLHelper.CellTextLimit;
+
+            // Add blank items. The range can be a full sheet, so the loop reads only the delimiters with a text.
+            bool TryAddBlanks(long number)
+            {
+                if (number == 0)
+                    return true;
+
+                // Excel also checks the size for a blank item that it ignores.
+                if (ignoresEmpty)
+                    return HasSpaceForDelimiter();
+
+                // There is no delimiter before the first item.
+                var end = count + number;
+                for (var i = delimiters.GetNextIndex(Math.Max(count - 1, 0)); i < end - 1; i = delimiters.GetNextIndex(i + 1))
+                {
+                    ctx.ThrowIfCancelled();
+                    var delimiter = delimiters[i];
+                    if (result.Length + delimiter.Length > XLHelper.CellTextLimit)
+                        return false;
+
+                    result.Append(delimiter);
+                }
+
+                count = end;
+                return true;
+            }
         }
 
         private static bool TryPickErrorValue(ReadOnlySpan<AnyValue> args, out XLError error)

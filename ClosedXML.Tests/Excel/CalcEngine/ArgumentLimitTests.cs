@@ -253,6 +253,73 @@ public class ArgumentLimitTests
         Assert.AreEqual(expected, XLWorkbook.EvaluateExpr($"ADDRESS(1,1,1,TRUE,\"{name}\")"));
     }
 
+    // Excel 16 for Windows has these results. The arguments of REPT give the name, and the numbers are the length of the result.
+    [TestCase("REPT(\"x\",245)", true, 258, "x!$XFD$1048576")]
+    [TestCase("REPT(\"x\",246)", true, 252, "x!$XFD$")]
+    [TestCase("REPT(\"x\",252)", true, 258, "x!$XFD$")]
+    [TestCase("REPT(\"x\",253)", true, 258, "x!$XFD")]
+    [TestCase("REPT(\"x\",254)", true, 258, "x!$XF")]
+    [TestCase("REPT(\"x\",255)", true, 258, "x!$X")]
+    [TestCase("REPT(\"x\",243)", false, 258, "x!R1048576C16384")]
+    [TestCase("REPT(\"x\",244)", false, 254, "x!R1048576C")]
+    [TestCase("REPT(\"x\",248)", false, 258, "x!R1048576C")]
+    [TestCase("REPT(\"x\",249)", false, 258, "x!R1048576")]
+    [TestCase("REPT(\"x\",250)", false, 258, "x!RC16384")]
+    [TestCase("REPT(\"x\",251)", false, 254, "x!RC")]
+    [TestCase("REPT(\"x\",255)", false, 258, "x!RC")]
+    [TestCase("\"x \"&REPT(\"x\",242)", true, 252, "x'!$XFD$")]
+    [TestCase("\"x \"&REPT(\"x\",250)", true, 258, "x'!$XF")]
+    [TestCase("\"x \"&REPT(\"x\",252)", true, 258, "x'!$")]
+    [TestCase("\"x \"&REPT(\"x\",246)", false, 258, "x'!RC16384")]
+    [TestCase("\"x \"&REPT(\"x\",252)", false, 258, "x'!R")]
+    [TestCase("\"x'\"&REPT(\"x\",238)", false, 258, "x'!R1048576C16384")]
+    [TestCase("\"x'\"&REPT(\"x\",239)", false, 254, "x'!R1048576C")]
+    [TestCase("\"x'\"&REPT(\"x\",251)", false, 258, "x'!R")]
+    [TestCase("\"x'\"&REPT(\"x\",252)", false, 258, "x'!")]
+    [TestCase("\"x'\"&REPT(\"x\",253)", false, 259, "x'!")]
+    [TestCase("REPT(\"'\",124)", false, 258, "''!RC16384")]
+    [TestCase("REPT(\"'\",127)", false, 258, "''!R")]
+    [TestCase("REPT(\"'\",128)", false, 259, "''!")]
+    [Issue("399")]
+    public void Address_writes_only_the_characters_and_numbers_that_fit(string name, bool isA1, int length, string end)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = name;
+        var result = ws.Evaluate($"ADDRESS(1048576,16384,1,{isA1},A1)").GetText();
+        Assert.AreEqual(length, result.Length);
+        Assert.That(result, Does.EndWith(end));
+    }
+
+    // Excel 16 for Windows has these results.
+    [TestCase("REPT(\"x\",256)")]
+    [TestCase("\"x \"&REPT(\"x\",254)")]
+    [TestCase("\"x'\"&REPT(\"x\",254)")]
+    [TestCase("REPT(\"'\",129)")]
+    [Issue("399")]
+    public void Address_refuses_a_name_that_is_too_long(string name)
+    {
+        Assert.AreEqual(XLError.IncompatibleValue, XLWorkbook.EvaluateExpr($"ADDRESS(1048576,16384,1,FALSE,{name})"));
+    }
+
+    // The results are not recorded. The brackets follow the rule for the other characters. A minus sign is a part of its number.
+    [TestCase(236, "", "x!R[1048575]C[16383]")]
+    [TestCase(239, "", "x!R[1048575]C[16383]")]
+    [TestCase(240, "", "x!R[1048575]C[16383")]
+    [TestCase(241, "", "x!R[1048575]C[]")]
+    [TestCase(248, "", "x!R[1048575")]
+    [TestCase(249, "", "x!R[]C[]")]
+    [TestCase(241, "-", "x!R[-1048575]C[]")]
+    [TestCase(248, "-", "x!R[]C[]")]
+    [Issue("399")]
+    public void Address_counts_a_bracket_as_one_character(int length, string sign, string end)
+    {
+        using var wb = new XLWorkbook();
+        var result = wb.AddWorksheet().Cell("A1");
+        result.FormulaA1 = $"ADDRESS({sign}1048575,{sign}16383,4,FALSE,REPT(\"x\",{length}))";
+        Assert.That(result.GetText(), Does.EndWith(end));
+    }
+
     [TestCase("\u00A4x", false)]
     [TestCase("\u20ACx", true)]
     [TestCase("\U0001F600", false)]

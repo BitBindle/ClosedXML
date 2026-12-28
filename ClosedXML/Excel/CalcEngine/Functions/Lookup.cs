@@ -16,6 +16,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
         /// <summary>The longest text of INDIRECT.</summary>
         private const int MaxReferenceTextLength = 255;
 
+        /// <summary>
+        /// <c>ADDRESS</c> adds no character of the address after this number of characters. The name of the sheet and the exclamation
+        /// mark can have one character more. Recorded results of Excel for Windows have this limit.
+        /// </summary>
+        private const int MaxAddressLength = 258;
+
         public static void Register(FunctionRegistry ce)
         {
             ce.RegisterFunction("ADDRESS", 2, 5, WithoutLastOmitted(WithDefaults(AdaptAddress(Address), 2, 1, true), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns a reference as text to a single cell in a worksheet
@@ -90,11 +96,12 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return address;
 
             // An apostrophe in the name counts twice.
-            const int maxLength = 255;
-            if (sheetText.Length > maxLength || sheetText.Length + sheetText.AsSpan().Count('\'') > maxLength + 1)
+            const int maxNameLength = 255;
+            if (sheetText.Length > maxNameLength || sheetText.Length + sheetText.AsSpan().Count('\'') > maxNameLength + 1)
                 return XLError.IncompatibleValue;
 
-            return $"{(SheetNameText.NeedsApostrophes(sheetText) ? sheetText.AlwaysEscapeSheetName() : sheetText)}!{address}";
+            var name = SheetNameText.NeedsApostrophes(sheetText) ? sheetText.AlwaysEscapeSheetName() : sheetText;
+            return name.Length + 1 + address.Length <= MaxAddressLength ? $"{name}!{address}" : CutAddress(name, address);
 
             // A relative position is the distance from the cell of the formula.
             static bool IsValid(double number, int max, bool isAbsolute) => number <= (isAbsolute ? max : max - 1) && number >= (isAbsolute ? 1 : 1 - max);
@@ -102,6 +109,40 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             static string GetText(double number) => number.ToString(CultureInfo.InvariantCulture);
 
             static string GetPosition(double number, bool isAbsolute) => isAbsolute ? GetText(number) : number == 0 ? string.Empty : $"[{GetText(number)}]";
+        }
+
+        /// <summary>
+        /// Write the result of <c>ADDRESS</c> with a limit. Excel always writes the name and the exclamation mark. Then it writes each
+        /// other character and each complete number that still fits, e.g. <c>name!RC16384</c> without the row.
+        /// </summary>
+        private static string CutAddress(string name, string address)
+        {
+            // A name of 256 characters with its apostrophes, and the exclamation mark, can have one character more than the limit.
+            Span<char> result = stackalloc char[MaxAddressLength + 1];
+            name.CopyTo(result);
+            var length = name.Length;
+            result[length++] = '!';
+            for (var i = 0; i < address.Length;)
+            {
+                var end = i + 1;
+                if (IsPartOfNumber(address[i]))
+                {
+                    while (end < address.Length && IsPartOfNumber(address[end]))
+                        end++;
+                }
+
+                if (length + end - i <= MaxAddressLength)
+                {
+                    address.AsSpan(i, end - i).CopyTo(result[length..]);
+                    length += end - i;
+                }
+
+                i = end;
+            }
+
+            return result[..length].ToString();
+
+            static bool IsPartOfNumber(char c) => char.IsAsciiDigit(c) || c == '-';
         }
 
         private static AnyValue Choose(CalcContext ctx, double indexNumber, AnyValue[] values)
