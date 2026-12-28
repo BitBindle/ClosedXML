@@ -120,20 +120,21 @@ internal class TableResizeCheckTests
         StringAssert.Contains("more than one field name 'v1_1'", exception.Message);
     }
 
-    [TestCase("A1:B1", false, 2)]
-    [TestCase("D6:E6", false, 2)]
-    [TestCase("A1:B1", true, 3)]
-    [TestCase("D5:E5", true, 3)]
-    [TestCase("A4:B5", true, 3)]
-    [TestCase("D6:E7", true, 3)]
+    [TestCase("A1:B1", false)]
+    [TestCase("D6:E6", false)]
+    [TestCase("A1:B1", true)]
+    [TestCase("D5:E5", true)]
+    [TestCase("A4:B5", true)]
+    [TestCase("D6:E7", true)]
     [Issue("267")]
-    public void Resize_to_a_range_without_a_data_row_throws_before_the_first_change(string range, bool showTotalsRow, int minRowCount)
+    public void Resize_to_a_range_without_a_data_row_throws_before_the_first_change(string range, bool showTotalsRow)
     {
         using var wb = CreateWorkbook(out var ws);
         var table = ws.Range("A1:B3").CreateTable("T");
         table.ShowTotalsRow = showTotalsRow;
 
-        AssertThrowsWithoutChange(table, range, $"must have at least {minRowCount} rows");
+        var totalsRow = showTotalsRow ? " A range that does not end above the old totals row needs one more row." : "";
+        AssertThrowsWithoutChange(table, range, "must have at least 2 rows for the header row and the data." + totalsRow);
     }
 
     [TestCase("A1:B2", false)]

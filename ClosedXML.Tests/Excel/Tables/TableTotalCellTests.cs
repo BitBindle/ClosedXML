@@ -504,7 +504,7 @@ public class TableTotalCellTests
 
     [Test]
     [Issue("230")]
-    public void Resize_to_a_different_header_row_removes_the_functions_of_the_removed_fields([Values("A2:B5", "A2:B4", "A2:B7", "A2:C5", "A2:A5", "B2:B5")] string range)
+    public void Resize_to_a_different_header_row_removes_the_functions_of_the_removed_fields([Values("A2:B5", "A2:B3", "A2:B7", "A2:C5", "A2:A5", "B2:B5")] string range)
     {
         using var wb = new XLWorkbook();
         var table = CreateTableWithTotals(wb);
@@ -569,7 +569,7 @@ public class TableTotalCellTests
 
     [Test]
     [Issue("230")]
-    public void Resize_to_a_header_row_with_a_different_case_keeps_all_totals([Values("A2:B4", "A2:B5", "A2:B7")] string range, [Values] bool hasLabel)
+    public void Resize_to_a_header_row_with_a_different_case_keeps_all_totals([Values("A2:B3", "A2:B5", "A2:B7")] string range, [Values] bool hasLabel)
     {
         using var wb = new XLWorkbook();
         var table = CreateTable(wb).SetShowTotalsRow();

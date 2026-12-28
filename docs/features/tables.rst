@@ -79,7 +79,8 @@ different if the new range ends above the old totals row. The totals row is then
 example, a table has the range *A5:C10* with the totals row 10. `Resize("A5:C8")` gives *A5:C9*, and
 `Resize("A5:C12")` gives *A5:C12*.
 
-If all data cells of a column have the same formula, the blank cells of the new rows below also get it.
+If the table keeps its header row, the blank cells of the new rows below get the formula of their column. This applies
+if all data cells of the column have the same formula, or if the file has a formula for the column.
 
 The new range can't overlap a different table or the autofilter of the sheet. A move of the totals row also can't
 move only some of their cells, and it can't move the header cells of the new range. `IXLTable.Resize` then throws

@@ -22,7 +22,11 @@ internal static class TableResizeCheck
         // A loaded table without a data row can stay without it.
         var minRowCount = 1 + (table.IsLoadedWithoutData ? 0 : 1) + (table.ShowTotalsRow ? 1 : 0);
         if (newRange.RowCount() < minRowCount)
-            throw new InvalidOperationException($"The new range of table '{table.Name}' must have at least {minRowCount} rows for the header row, the data and the totals row.");
+        {
+            // The caller added the totals row to a range that ends above the old totals row.
+            var totalsRowText = table.ShowTotalsRow ? " A range that does not end above the old totals row needs one more row." : "";
+            throw new InvalidOperationException($"The new range of table '{table.Name}' must have at least {(table.IsLoadedWithoutData ? 1 : 2)} rows for the header row and the data.{totalsRowText}");
+        }
 
         var newArea = Area.FromRangeAddress(newRange.RangeAddress);
         if (GetMovedArea(table.Area, newArea, totalsRowChange) is not { } movedArea)

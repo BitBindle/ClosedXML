@@ -343,8 +343,8 @@ namespace ClosedXML.Excel
         /// For the move of the totals row, the resize inserts cells and can delete cells. The resize does not insert
         /// or delete full rows of the sheet. The cells below move down or up. Each range object
         /// changes with its cells after an insert or a delete. This also applies to
-        /// <paramref name="range"/>. After the resize, <paramref name="range"/> can have one row more
-        /// or one row fewer.
+        /// <paramref name="range"/>. After the resize, <paramref name="range"/> can have one row
+        /// fewer.
         /// </para>
         /// <para>
         /// If the table keeps its header row and gets more rows below, each blank cell of a new row gets the formula of its
@@ -360,8 +360,9 @@ namespace ClosedXML.Excel
         /// </remarks>
         /// <param name="range">The new table range.</param>
         /// <exception cref="InvalidOperationException">
-        /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// The new range has no place for the header row and one data row. Or the table shows a totals row, and a range that does
+        /// not end above the old totals row has no place for it. Or the range overlaps a different table or the autofilter of the
+        /// sheet. Or the move of the totals row moves only some of their cells, or it
         /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
@@ -372,8 +373,9 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="rangeAddress">The range boundaries.</param>
         /// <exception cref="InvalidOperationException">
-        /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// The new range has no place for the header row and one data row. Or the table shows a totals row, and a range that does
+        /// not end above the old totals row has no place for it. Or the range overlaps a different table or the autofilter of the
+        /// sheet. Or the move of the totals row moves only some of their cells, or it
         /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
@@ -384,8 +386,9 @@ namespace ClosedXML.Excel
         /// </summary>
         /// <param name="rangeAddress">The range boundaries.</param>
         /// <exception cref="InvalidOperationException">
-        /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// The new range has no place for the header row and one data row. Or the table shows a totals row, and a range that does
+        /// not end above the old totals row has no place for it. Or the range overlaps a different table or the autofilter of the
+        /// sheet. Or the move of the totals row moves only some of their cells, or it
         /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
@@ -397,8 +400,9 @@ namespace ClosedXML.Excel
         /// <param name="firstCell">The first cell in the range.</param>
         /// <param name="lastCell">The last cell in the range.</param>
         /// <exception cref="InvalidOperationException">
-        /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// The new range has no place for the header row and one data row. Or the table shows a totals row, and a range that does
+        /// not end above the old totals row has no place for it. Or the range overlaps a different table or the autofilter of the
+        /// sheet. Or the move of the totals row moves only some of their cells, or it
         /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
@@ -410,8 +414,9 @@ namespace ClosedXML.Excel
         /// <param name="firstCellAddress">The first cell address in the worksheet.</param>
         /// <param name="lastCellAddress">The last cell address in the worksheet.</param>
         /// <exception cref="InvalidOperationException">
-        /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// The new range has no place for the header row and one data row. Or the table shows a totals row, and a range that does
+        /// not end above the old totals row has no place for it. Or the range overlaps a different table or the autofilter of the
+        /// sheet. Or the move of the totals row moves only some of their cells, or it
         /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
@@ -423,8 +428,9 @@ namespace ClosedXML.Excel
         /// <param name="firstCellAddress">The first cell address in the worksheet.</param>
         /// <param name="lastCellAddress">The last cell address in the worksheet.</param>
         /// <exception cref="InvalidOperationException">
-        /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// The new range has no place for the header row and one data row. Or the table shows a totals row, and a range that does
+        /// not end above the old totals row has no place for it. Or the range overlaps a different table or the autofilter of the
+        /// sheet. Or the move of the totals row moves only some of their cells, or it
         /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>
@@ -438,8 +444,9 @@ namespace ClosedXML.Excel
         /// <param name="lastCellRow">The last cell's row of the range to return.</param>
         /// <param name="lastCellColumn">The last cell's column of the range to return.</param>
         /// <exception cref="InvalidOperationException">
-        /// The new range has no place for the header row, one data row and the totals row that the table shows. Or it overlaps a
-        /// different table or the autofilter of the sheet. Or the move of the totals row moves only some of their cells, or it
+        /// The new range has no place for the header row and one data row. Or the table shows a totals row, and a range that does
+        /// not end above the old totals row has no place for it. Or the range overlaps a different table or the autofilter of the
+        /// sheet. Or the move of the totals row moves only some of their cells, or it
         /// moves the header cells of the new range. The table does not change.
         /// </exception>
         /// <exception cref="ArgumentException">Two header cells of the new range have the same text. The table does not change.</exception>

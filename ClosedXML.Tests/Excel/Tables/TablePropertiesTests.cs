@@ -238,7 +238,7 @@ public class TablePropertiesTests
     private static readonly TestCaseData[] RemovedCells = new (string Name, Action<IXLWorksheet> Change)[]
     {
         ("resize", ws => ws.Table("T").Resize("A1:C3")),
-        ("resize with a totals row", ws => { ws.Table("T").ShowTotalsRow = true; ws.Table("T").Resize("A1:C4"); }),
+        ("resize with a totals row", ws => { ws.Table("T").ShowTotalsRow = true; ws.Table("T").Resize("A1:C3"); }),
     }.SelectMany(change => new[] { null, "A2*2" }, (change, formula) =>
         new TestCaseData(formula, change.Change).SetArgDisplayNames(change.Name, formula ?? "no formula")).ToArray();
 
