@@ -1740,8 +1740,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                         continue;
 
                     // Only a date has a different number in the other date system.
-                    if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, use1904DateSystem: true).TryPickT0(out var serialDate, out _) &&
-                        ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, use1904DateSystem: false).TryPickT0(out var serialDate1900, out _) &&
+                    if (ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, use1904DateSystem: true, isArgument: true).TryPickT0(out var serialDate, out _) &&
+                        ScalarValue.TextToNumber(text, ctx.Culture, ctx.TimeProvider, use1904DateSystem: false, isArgument: true).TryPickT0(out var serialDate1900, out _) &&
                         !serialDate.Equals(serialDate1900))
                         args[i] = serialDate - XLHelper.Calendar1904Offset;
                 }

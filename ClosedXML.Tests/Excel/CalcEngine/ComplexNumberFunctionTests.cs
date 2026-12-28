@@ -95,11 +95,11 @@ public class ComplexNumberFunctionTests
     [TestCase("IMPRODUCT({2,\"i\";3,1})", "6i")]
     [TestCase("IMPOWER(IFERROR(Z1,1),2)", "0")]
     [TestCase("IMSUM(\" 3 + 4 i \")", "3+4i")] // A space can be next to a number and a sign
-    [TestCase("IMSUM(\"3 + i\")", "3+i")]
+    [TestCase("IMSUM(\"3 +i\")", "3+i")]
     [TestCase("IMSUM(\"3+-4i\")", "3-4i")] // The second number can have a sign of its own
     [TestCase("IMSUM(\"3--4i\")", "3+4i")]
     [TestCase("IMSUM(\"3 - + 4i\")", "3-4i")]
-    [TestCase("IMSUM(\"3+-i\")", "3-i")]
+    [TestCase("IMSUM(\"3+-2i\")", "3-2i")]
     [TestCase("IMPRODUCT(\"i\",\"i\")", "-1")]
     [TestCase("IMPRODUCT(\"5+j\")", "5+j")]
     [TestCase("IMSUB(1,\"j\")", "1-j")]
@@ -172,7 +172,7 @@ public class ComplexNumberFunctionTests
     [TestCase("IMABS(\"+\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\".\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"1e\")", XLError.NumberInvalid)]
-    [TestCase("IMABS(\"1,000\")", XLError.NumberInvalid)]
+    [TestCase("IMABS(\"1,00\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"1E999\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"1E999+i\")", XLError.NumberInvalid)]
     [TestCase("IMABS(\"NaN\")", XLError.NumberInvalid)]
@@ -279,7 +279,14 @@ public class ComplexNumberFunctionTests
     // Excel uses the decimal separator of the culture, but the sign is always the same.
     [TestCase("de-DE", "COMPLEX(1.5,-2.5)", "1,5-2,5i")]
     [TestCase("de-DE", "IMSUM(\"1,5-2,5i\",1)", "2,5-2,5i")]
-    [TestCase("de-DE", "IFERROR(IMSUM(\"1.5-2.5i\",1),\"error\")", "error")]
+    [TestCase("de-DE", "IMSUM(\"1.5.2026-2,5i\",1)", "46144-2,5i")]
+    [TestCase("de-DE", "IMSUM(\"1.5+2i\",\"1\")", "46144+2i")]
+    [TestCase("tr-TR", "IMSUM(\"1.5+2i\",\"1\")", "46144+2i")]
+    [TestCase("fr-FR", "IFERROR(IMSUM(\"1.5+2i\",\"1\"),\"error\")", "error")]
+    // The letter e must start an exponent, also as the first letter of a month. This is not recorded in these cultures.
+    [TestCase("tr-TR", "IFERROR(IMREAL(\"Eki 1\"),\"error\")", "error")]
+    [TestCase("tr-TR", "IFERROR(IMREAL(\"+Eki 1\"),\"error\")", "error")]
+    [TestCase("es-ES", "IFERROR(IMREAL(\"ene-1\"),\"error\")", "error")]
     [TestCase("sv-SE", "COMPLEX(-1.5,-2.5)", "-1,5-2,5i")]
     [TestCase("sv-SE", "IMSUM(\"-1,5-2,5E-3i\",0)", "-1,5-0,0025i")]
     [TestCase("sv-SE", "COMPLEX(1.5E-20,-1.5E+21)", "1,5E-20-1,5E+21i")]
@@ -405,6 +412,43 @@ public class ComplexNumberFunctionTests
     {
         Assert.AreEqual(XLError.NumberInvalid, Evaluate(formula));
         Assert.True(Evaluate(formula.Replace("134217728", "134217727").Replace("1e100", "1")).IsText);
+    }
+
+    // The recorded results of Excel in the repository DnaCalc/DnaCalc.
+    [TestCase("IMABS(\"3%+4i\")", 4.000112498418013)]
+    [TestCase("IMREAL(\"50%\")", 0.5)]
+    [TestCase("IMREAL(\"1 1/2\")", 1.5)]
+    [TestCase("IMREAL(\"(5)\")", -5)]
+    [TestCase("IMREAL(\"+ 12%\")", 0.12)]
+    [TestCase("IMREAL(\"2020-01-16i\")", 2020)]
+    [TestCase("IMREAL(\"- 1 Jan\")", -46023)]
+    [TestCase("IMAGINARY(\"2020-01-16i\")", -46038)] // The second hyphen is a part of the date
+    [TestCase("IMAGINARY(\"1+2020-01-16i\")", 43846)]
+    [TestCase("IMAGINARY(\"1+Feb 1i\")", 46054)]
+    [TestCase("IMAGINARY(\"1+ 1 Jani\")", 46023)]
+    [TestCase("IMAGINARY(\"1--12%i\")", 0.12)]
+    [TestCase("IMAGINARY(\"1 +i\")", 1)]
+    [TestCase("IMAGINARY(\"1+ 2i\")", 2)]
+    [TestCase("IMREAL(\"Feb 1\")", XLError.NumberInvalid)] // The letter e must start an exponent
+    [TestCase("IMREAL(\"1e\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"1+1ei\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"- 1/2\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"1+-1/2i\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"1+ 12:34i\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"2/4\"&CHAR(10))", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"5-4\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"1,000\")", 1000)]
+    [TestCase("IMREAL(\" 1/3\")", 46025)]
+    [TestCase("IMREAL(\"0,524\")", XLError.NumberInvalid)]
+    [TestCase("IMREAL(\"1,5+2i\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"1+-i\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"1+ i\")", XLError.NumberInvalid)]
+    [TestCase("IMAGINARY(\"+ i\")", XLError.NumberInvalid)]
+    [Issue("339")]
+    public void Part_of_a_text_can_be_a_percentage_a_fraction_or_a_date(string formula, object expected)
+    {
+        using var wb = new XLWorkbook(new LoadOptions { TimeProvider = new FixedClock() });
+        Assert.AreEqual(XLCellValue.FromObject(expected), wb.AddWorksheet().Evaluate(formula));
     }
 
     [TestCase("IMSIN(134217727)", "-0.955993328772671")]
@@ -596,7 +640,7 @@ public class ComplexNumberFunctionTests
 
     private static XLCellValue Evaluate(string formula)
     {
-        using var wb = new XLWorkbook();
+        using var wb = new XLWorkbook(new LoadOptions { TimeProvider = new FixedClock() });
         return AddSheet(wb).Evaluate(formula);
     }
 
@@ -609,5 +653,10 @@ public class ComplexNumberFunctionTests
         ws.Cell("B1").Value = 1;
         ws.Cell("B2").Value = true;
         return ws;
+    }
+
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
     }
 }

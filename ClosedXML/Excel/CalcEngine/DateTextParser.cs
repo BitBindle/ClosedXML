@@ -92,6 +92,15 @@ internal static class DateTextParser
         return TryGetDateWithMonthName(fields, order, LocalNumberText.IsEastAsian(culture), timeProvider, out date);
     }
 
+    /// <summary>
+    /// Has the text only a day and the name of a month after it, e.g. <c>5 Jan</c>?
+    /// </summary>
+    internal static bool IsDayWithMonthName(ReadOnlySpan<char> text, CultureInfo culture)
+    {
+        Span<Field> fields = stackalloc Field[MaxFields];
+        return ReadFields(text.Trim(' '), culture, fields, out _, out _) == 2 && !fields[0].IsMonthName && fields[1].IsMonthName;
+    }
+
     private static bool TryGetNumericDate(ReadOnlySpan<Field> fields, FieldOrder order, out (int Year, int Month, int Day) date)
     {
         date = default;

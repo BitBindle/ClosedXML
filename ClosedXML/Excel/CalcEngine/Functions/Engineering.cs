@@ -242,7 +242,7 @@ namespace ClosedXML.Excel.CalcEngine
                 // The decimal separator depends on the culture.
                 CalculationRecorder.Current?.LocaleIfDigit(text);
                 error = XLError.NumberInvalid;
-                return ComplexNumber.TryParse(text, ctx.Culture, out number);
+                return ComplexNumber.TryParse(text, ctx, out number);
             }
 
             if (value.IsError)
