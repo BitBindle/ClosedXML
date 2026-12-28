@@ -19,4 +19,12 @@ internal sealed class GroupResultArray(Array original, bool showsFirstValue = fa
     {
         return value.TryPickArray(out var array) && array is GroupResultArray ? NestedArray.GetFirstValue(array) : value;
     }
+
+    /// <summary>
+    /// Get some rows and columns of the array of a group. They have the same rule as the array.
+    /// </summary>
+    public static AnyValue Select(Array array, Array selected)
+    {
+        return array is GroupResultArray group ? new GroupResultArray(selected, group.ShowsFirstValue) : selected;
+    }
 }

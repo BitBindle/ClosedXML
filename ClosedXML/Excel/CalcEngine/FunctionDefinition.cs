@@ -237,8 +237,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
-            if (ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup))
-                ReadFirstValuesOfGroups(args);
+            ReadFirstValuesOfGroups(args, ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup));
 
             ReadFirstValuesOfGroupResults(args);
             ReadReferences(ctx, args);
@@ -259,7 +258,12 @@ namespace ClosedXML.Excel.CalcEngine
                 arg = GroupItemResults.ToFirstValue(arg);
         }
 
-        private void ReadFirstValuesOfGroups(Span<AnyValue> args)
+        /// <summary>
+        /// Replace each array of a group with its first value, if the parameter has one value.
+        /// </summary>
+        /// <param name="args">The arguments.</param>
+        /// <param name="usesFirstValue">Does the formula use only the first value of each array of a group?</param>
+        private void ReadFirstValuesOfGroups(Span<AnyValue> args, bool usesFirstValue)
         {
             // These functions have a result for each value of the array of a group, also in a normal formula.
             if (RefusesRanges)
@@ -267,7 +271,10 @@ namespace ClosedXML.Excel.CalcEngine
 
             for (var i = 0; i < args.Length; ++i)
             {
-                if (IsItemParameter(i, args.Length))
+                if (!IsItemParameter(i, args.Length) || !args[i].TryPickArray(out var array))
+                    continue;
+
+                if (array is GroupResultArray group && (usesFirstValue || group.ShowsFirstValue))
                     args[i] = GroupResultArray.ToFirstValue(args[i]);
             }
         }

@@ -50,6 +50,7 @@ internal abstract class LambdaArray : ScalarArray
     {
         caller.ThrowIfCancelled();
         var isArrayCalculation = caller.IsArrayCalculation;
+        var isLetInArgument = caller.IsLetInArgument;
         var isOutermost = caller.LambdaDepth == 0;
         try
         {
@@ -63,6 +64,7 @@ internal abstract class LambdaArray : ScalarArray
             // The outermost call gets the error. If each call got it, a lambda with two calls of itself would
             // go to the maximum depth again and again.
             caller.IsArrayCalculation = isArrayCalculation;
+            caller.IsLetInArgument = isLetInArgument;
             return XLError.NumberInvalid;
         }
     }

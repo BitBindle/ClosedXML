@@ -479,6 +479,9 @@ public class GroupedArrayFunctionTests
     [TestCase("QUOTIENT(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2),2)", "4")]
     [TestCase("EOMONTH(INDEX(GROUPBY({\"a\";\"a\"},{7;2},LAMBDA(x,x),0,0),1,2),0)", "31")]
 
+    // This result is not recorded. The LET in an argument uses the first value, also after the error of a recursion without an end.
+    [TestCase("SUMPRODUCT(LET(f,LAMBDA(g,SUMPRODUCT(g(g))),e,f(f),ABS(@I)))", "3")]
+
     // This result is not recorded. A similar formula with INDEX(5,0,0) is recorded.
     [TestCase("N(@I)", "3")]
 
@@ -561,6 +564,10 @@ public class GroupedArrayFunctionTests
     [TestCase("LET(b,@I,EDATE(b,1))", "34")]
     [TestCase("LET(b,@I,z,A1:A2,N(b))", "3")]
     [TestCase("LET(b,@I,z,A1:A2,COUNT(QUOTIENT(b,2)))", "3")]
+
+    // These results are not recorded. A function has the rule of an operator for the value that IF returns.
+    [TestCase("COUNTA(ABS(IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2)))))", "1")]
+    [TestCase("INDEX(IF(TRUE,N(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))),0,1)", "9")]
 
     // These results are not recorded. The other functions have the rule of N.
     [TestCase("LAMBDA(v,ISEVEN(v))(INDEX(GROUPBY({\"a\";\"a\"},{9;4},LAMBDA(x,x),0,0),1,2))", "FALSE;TRUE")]

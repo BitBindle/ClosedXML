@@ -354,8 +354,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             // A row or a column of the array of a group keeps the rule of a normal formula.
             static AnyValue Select(Array array, int row, int rows, int column, int columns)
             {
-                var selected = new SlicedArray(array, row, rows, column, columns);
-                return array is GroupResultArray ? new GroupResultArray(selected) : selected;
+                return GroupResultArray.Select(array, new SlicedArray(array, row, rows, column, columns));
             }
         }
 
