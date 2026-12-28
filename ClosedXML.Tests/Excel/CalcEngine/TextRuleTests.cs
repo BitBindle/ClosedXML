@@ -742,7 +742,7 @@ public class TextRuleTests
     [TestCase("en-US", "TEXT(0,\"[=0];General\")", "0")]
     [TestCase("en-US", "TEXT(1,\"[>5]0;[<3]\")", "1")]
     [TestCase("en-US", "TEXT(-5,\"[<0]\")", "-5")]
-    [TestCase("en-US", "TEXT(5,\"[<0]\")", "5")]
+    [TestCase("en-US", "TEXT(5,\"[<0]\")", "#VALUE!")]
     [TestCase("en-US", "TEXT(-5,\"[<5]\")", "-5")]
     [TestCase("en-US", "TEXT(5,\"[Red][=0];General\")", "5")]
     [TestCase("en-US", "TEXT(-5,\"[=0][Red];General\")", "-5")]
@@ -1020,7 +1020,7 @@ public class TextRuleTests
     [TestCase("TEXT(45000.75,\"[$-x-systime]0\")", "6:00:00 PM")]
     [TestCase("TEXT(45000.75,\"[$-F800]\")", "Wednesday, March 15, 2023")]
     [TestCase("TEXT(-46000.25,\"[$-F800];[$-F400]\")", "#VALUE!")]
-    [TestCase("TEXT(45000.75,\"[>5][$-F400]0/5;0\")", "6:00:00 PM")]
+    [TestCase("TEXT(45000.75,\"[>5][$-F400]0/5;0\")", "#VALUE!")]
     [TestCase("TEXT(45000.75,\"[$-F800]0 mmm\")", "#VALUE!")]
     [Issue("359")]
     public void Language_can_select_the_pattern_of_the_operating_system(string formula, string expected)

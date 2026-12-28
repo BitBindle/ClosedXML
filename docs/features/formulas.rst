@@ -600,11 +600,13 @@ The number format of ``TEXT`` has these rules:
 * A format has at most four sections. Only the last section can have ``@``. The fourth section has no number and no date.
 * The exponent has a capital ``E``, e.g. ``0.00E+00``.
 * The languages ``[$-F800]`` and ``[$-x-sysdate]`` select the long date of the culture. The languages ``[$-F400]`` and
-  ``[$-x-systime]`` select the time.
+  ``[$-x-systime]`` select the time. If the section has number codes that cannot show the number, the result is ``#VALUE!``,
+  e.g. ``[$-F400]0/5`` for ``45000.75``. For a negative number, the codes show the number, e.g. ``TEXT(-5,"0;[$-F400]0")`` is ``5``.
 * A condition reads the longest number after its sign, e.g. ``[>1,5]`` is ``[>1]`` in English. It is valid in the first two
   sections.
 * If a format has two conditions and no other section, a number that meets none of them is ``#VALUE!``. With one section, the
   result has the format ``General``. With one section for numbers and a section for texts, e.g. ``[>5]0;@``, it is ``#VALUE!``.
+  A section that has only a condition, e.g. ``[<0]``, is also ``#VALUE!`` for a number that does not meet the condition.
 * An unknown name in brackets and more than 127 decimal places give ``#VALUE!``.
 * A slash without digits or a part of a date gives ``#VALUE!``. The function also refuses a fraction after a
   placeholder for decimal places, e.g. ``0.0 ?/?``.
@@ -621,7 +623,8 @@ The number format of ``TEXT`` has these rules:
 * A date rounds to the next day, if its time is less than half a second before midnight. After 9999-12-31, the result
   is ``#VALUE!``.
 * A negative number is valid for an elapsed time without other parts, e.g. ``TEXT(-1.75,"[h]")`` is ``-42``. Other formats of
-  a date give ``#VALUE!``, except in the 1904 date system.
+  a date give ``#VALUE!``, except in the 1904 date system. A number with ``AM/PM`` is also valid, e.g. ``TEXT(-0.25,"0 AM/PM")``
+  is ``0 am`` in the culture ``en-CH``.
 * ``bb`` and ``bbbb`` are the Buddhist year, e.g. ``TEXT(45000.5,"bbbb")`` is ``2566``. ``上午/下午`` is the Chinese form of
   ``AM/PM``.
 * ``[DBNum1]``, ``[DBNum2]`` and ``[DBNum3]`` need a Japanese, Chinese or Korean language in the format. For example,

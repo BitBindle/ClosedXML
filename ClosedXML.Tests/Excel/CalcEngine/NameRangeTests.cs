@@ -1,5 +1,6 @@
 using System.IO;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -19,7 +20,8 @@ public class NameRangeTests
     // This result is not recorded.
     [TestCase("LET(c,G8,SUM(c:G10))", 60)]
     // This result is not recorded. The check workbook has only the text of the formula, so Excel possibly refuses the formula.
-    [TestCase("SUM(tax:tbl[Amount])", 66)]
+    // This result is not recorded. The name of the table is longer than the text of a column.
+    [TestCase("SUM(tax:Sales[Amount])", 66)]
     [Issue("338")]
     public void Range_starts_with_a_name_that_has_the_text_of_a_column(string formula, double expected)
     {
@@ -28,6 +30,31 @@ public class NameRangeTests
         ws.Cell("C8").FormulaA1 = formula;
 
         Assert.AreEqual(expected, ws.Cell("C8").Value);
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Range_from_a_name_to_a_table_with_the_text_of_a_column_is_an_error()
+    {
+        using var wb = CreateWorkbook(out var ws, "tbl");
+
+        // Excel for Windows refuses the formula.
+        ws.Cell("C8").FormulaA1 = "SUM(tax:tbl[Amount])";
+
+        Assert.Throws<ExpressionParseException>(() => _ = ws.Cell("C8").Value);
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Copy_keeps_an_unknown_name_that_is_a_reference_in_the_R1C1_style()
+    {
+        using var wb = CreateWorkbook(out var ws);
+        // This result is not recorded. Excel gives the same error for SUM(A:A1).
+        ws.Cell("C8").FormulaA1 = "SUM(C:A1)";
+
+        ws.Cell("C8").CopyTo("C9");
+
+        Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C9").Value);
     }
 
     [TestCase("LET(c,1,c+1)")]
@@ -89,14 +116,14 @@ public class NameRangeTests
         Assert.AreEqual(60, cell.Value);
     }
 
-    private static XLWorkbook CreateWorkbook(out IXLWorksheet ws)
+    private static XLWorkbook CreateWorkbook(out IXLWorksheet ws, string tableName = "Sales")
     {
         var wb = new XLWorkbook();
         ws = wb.AddWorksheet("Sheet1");
         ws.Cell("G8").InsertData(new[] { 10, 20, 30 });
         ws.Cell("I7").Value = "Amount";
         ws.Cell("I8").InsertData(new[] { 1, 2, 3 });
-        ws.Range("I7:I10").CreateTable("tbl");
+        ws.Range("I7:I10").CreateTable(tableName);
         wb.DefinedNames.Add("tax", "Sheet1!$G$8");
         return wb;
     }

@@ -283,6 +283,17 @@ public class RecordedNumberFormatTests
     [TestCase("TEXT(-(2^-1030),\"0E+0;(0E+0)\")", "0E+0")]
     [TestCase("TEXT(-1E+307,\"0%\")", XLError.IncompatibleValue)]
     [TestCase("TEXT(-0.1,\"\")", "-")]
+    [TestCase("TEXT(45000.75,\"[$-F400]0/5\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(45000.75,\"[$-F400]0/5;0\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(45000.75,\"[$-F800]0/5\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(45000.75,\"[>5][$-F800]0/5;0\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(45000.75,\"[>5][$-F400]0/5\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(45000.75,\"[>5][$-F400]0/5;[$-F400]0\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(45000.75,\"[$-F400]0/5;[$-F400]0/5\")", XLError.IncompatibleValue)]
+    [TestCase("TEXT(-5,\"0;[$-F400]0\")", "5")]
+    [TestCase("TEXT(-0.25,\"0 AM/PM\")", "0 am")]
+    [TestCase("TEXT(123,\"[DBNum2][$-412]0\")", "\u58F9\u8CB3\uF96B")]
+    [TestCase("TEXT(5,\"[<0]\")", XLError.IncompatibleValue)]
     public void Text_has_the_result_of_Excel(string formula, object expected)
     {
         // The static method for an expression has the invariant culture.
