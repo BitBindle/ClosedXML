@@ -27,7 +27,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.RegisterFunction("ADDRESS", 2, 5, WithoutLastOmitted(WithDefaults(AdaptAddress(Address), 2, 1, true), 4), FunctionFlags.Scalar | FunctionFlags.KeepsSingleValue); // Returns a reference as text to a single cell in a worksheet
             ce.RegisterFunction("ANCHORARRAY", 1, 1, AnchorArray, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // A function form of the spill range operator #
             ce.RegisterFunction("AREAS", 1, 1, Areas, FunctionFlags.Range, AllowRange.All); // Returns the number of areas in a reference
-            ce.RegisterResultFunction("CHOOSE", 2, 255, Adapt(Choose), FunctionFlags.Range | FunctionFlags.ReturnsArray, (1, 254), AllowRange.Except, 0); // Chooses a value from a list of values
+            ce.RegisterRangeItemsFunction("CHOOSE", 2, 255, Adapt(Choose), FunctionFlags.Range | FunctionFlags.ReturnsArray, (1, 254), AllowRange.Except, 0); // Chooses a value from a list of values
             ce.RegisterFunction("COLUMN", 0, 1, Column, FunctionFlags.Range, AllowRange.All); // Returns the column number of a reference
             ce.RegisterFunction("COLUMNS", 1, 1, Adapt(Columns), FunctionFlags.Range | FunctionFlags.ArrayParameters, AllowRange.All); // Returns the number of columns in a reference
             ce.RegisterFunction("FORMULATEXT", 1, 1, Information.FormulaText, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All); // Returns the formula at the given reference as text

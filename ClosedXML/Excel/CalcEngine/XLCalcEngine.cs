@@ -1257,6 +1257,9 @@ namespace ClosedXML.Excel.CalcEngine
             var result = EvaluateFormula(expression, ctx);
             if (ctx.UseImplicitIntersection)
             {
+                if (result.TryPickArray(out var items) && items is RangeItemsArray rangeItems)
+                    result = rangeItems.GetIntersected();
+
                 result = result.Match(
                     () => AnyValue.Blank,
                     logical => logical,
@@ -1279,7 +1282,7 @@ namespace ClosedXML.Excel.CalcEngine
         {
             CalculateSpills(ws.Workbook);
             var ctx = new CalcContext(this, _culture, ws.Workbook, ws, address, recursive: true);
-            return EvaluateFormula(expression, ctx);
+            return RangeItemsArray.ToItems(EvaluateFormula(expression, ctx));
         }
 
         private Array EvaluateArrayFormula(string expression, XLCell masterCell, string? recalculateSheetName, WhatIf? whatIf = null)
