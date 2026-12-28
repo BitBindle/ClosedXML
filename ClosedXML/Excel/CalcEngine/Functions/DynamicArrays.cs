@@ -598,7 +598,7 @@ internal static class DynamicArrays
     /// <param name="ctx">The calculation context.</param>
     /// <param name="lines">The indexes of the lines. The method also uses this array for the merged lines.</param>
     /// <param name="compare">Compares two lines. It never gives <c>0</c>, because lines with equal keys keep their order.</param>
-    private static int[] MergeSort(CalcContext ctx, int[] lines, Comparison<int> compare)
+    internal static int[] MergeSort(CalcContext ctx, int[] lines, Comparison<int> compare)
     {
         var runEnds = new List<int>();
         for (var i = 1; i < lines.Length; ++i)

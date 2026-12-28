@@ -607,7 +607,7 @@ internal static class GroupedArrays
         /// If <c>true</c>, the sort does not keep the groups with the same first key together.
         /// </param>
         /// <param name="getTotals">Gets the results of a column for all groups of a level.</param>
-        internal void Sort(CalcContext ctx, List<int> sortOrder, bool isTable, Func<int, int, ScalarValue[]> getTotals)
+        internal void Sort(CalcContext ctx, List<int> sortOrder, bool isTable, Func<int, int, AnyValue[]> getTotals)
         {
             var resultOrder = sortOrder.Find(x => Math.Abs(x) > _keyCount);
             if (isTable)
@@ -631,7 +631,7 @@ internal static class GroupedArrays
                 var outerRanks = System.Array.ConvertAll(_parents[level], x => ranks[x]);
                 var sortKeys = new List<SortKey> { ToSortKey(outerRanks) };
                 if (resultOrder != 0)
-                    sortKeys.Add(ToSortKey(getTotals(level, Math.Abs(resultOrder) - _keyCount - 1), resultOrder < 0));
+                    sortKeys.Add(ToSortKey(GetSortValues(ctx, getTotals(level, Math.Abs(resultOrder) - _keyCount - 1)), resultOrder < 0));
 
                 sortKeys.Add(ToSortKey(_keys[level], sortOrder.Contains(-level)));
                 sorted = GetSortedLines(ctx, GetGroupCount(level), sortKeys.ToArray());
@@ -640,11 +640,11 @@ internal static class GroupedArrays
             Lines = GetLines(ctx, sorted);
         }
 
-        private void SortTable(CalcContext ctx, List<int> sortOrder, int resultOrder, Func<int, int, ScalarValue[]> getTotals)
+        private void SortTable(CalcContext ctx, List<int> sortOrder, int resultOrder, Func<int, int, AnyValue[]> getTotals)
         {
             var sortKeys = new List<SortKey>();
             if (resultOrder != 0)
-                sortKeys.Add(ToSortKey(getTotals(_keyCount, Math.Abs(resultOrder) - _keyCount - 1), resultOrder < 0));
+                sortKeys.Add(ToSortKey(GetSortValues(ctx, getTotals(_keyCount, Math.Abs(resultOrder) - _keyCount - 1)), resultOrder < 0));
 
             // The keys without an order are the last ones, and their order is ascending.
             var keyOrder = sortOrder.FindAll(x => Math.Abs(x) <= _keyCount);
@@ -664,6 +664,38 @@ internal static class GroupedArrays
             }
 
             Lines = GetLines(ctx, GetSortedLines(ctx, GetGroupCount(_keyCount), sortKeys.ToArray()));
+        }
+
+        /// <summary>
+        /// Get values that have the order of the totals. If a total is an array or a reference, the values are the positions of the totals.
+        /// </summary>
+        private static ScalarValue[] GetSortValues(CalcContext ctx, AnyValue[] totals)
+        {
+            var values = ctx.AllocateArray<ScalarValue>(totals.Length);
+            var hasOnlyScalars = true;
+            for (var i = 0; i < totals.Length; ++i)
+                hasOnlyScalars &= totals[i].TryPickScalar(out values[i], out _);
+
+            if (hasOnlyScalars)
+                return values;
+
+            var comparer = new GroupTotalComparer(ctx);
+            var sorted = ctx.AllocateArray<int>(totals.Length);
+            for (var i = 0; i < sorted.Length; ++i)
+                sorted[i] = i;
+
+            sorted = MergeSort(ctx, sorted, (x, y) => comparer.Compare(totals[x], totals[y]) is var result && result != 0 ? result : x.CompareTo(y));
+            var position = 0;
+            for (var i = 0; i < sorted.Length; ++i)
+            {
+                if (i > 0 && comparer.Compare(totals[sorted[i - 1]], totals[sorted[i]]) != 0)
+                    position = i;
+
+                // A blank total is the last one in both directions.
+                values[sorted[i]] = totals[sorted[i]].IsBlank ? ScalarValue.Blank : position;
+            }
+
+            return values;
         }
 
         private static SortKey ToSortKey(ScalarValue[] values, bool descending = false)
@@ -755,16 +787,16 @@ internal static class GroupedArrays
             _relativeTo = relativeTo;
         }
 
-        internal ScalarValue[] GetTotals(int level, int columnIndex, bool isRowAxis)
+        internal AnyValue[] GetTotals(int level, int columnIndex, bool isRowAxis)
         {
-            var totals = _ctx.AllocateArray<ScalarValue>((isRowAxis ? _rowAxis : _columnAxis).GetGroupCount(level));
+            var totals = _ctx.AllocateArray<AnyValue>((isRowAxis ? _rowAxis : _columnAxis).GetGroupCount(level));
             for (var group = 0; group < totals.Length; ++group)
             {
                 var line = new Line(level, group);
                 var (row, column) = isRowAxis ? (line, default(Line)) : (default, line);
                 var result = Calculate(row, column, columnIndex);
                 _totals[(row, column, columnIndex)] = result;
-                totals[group] = GetValue(result);
+                totals[group] = result;
             }
 
             return totals;

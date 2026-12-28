@@ -407,6 +407,37 @@ public class GroupedArrayFunctionTests
         Assert.AreEqual(expected, cell.Value.ToString(CultureInfo.InvariantCulture));
     }
 
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows. Excel shows the complete table. Each test reads the order of its
+    // keys.
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,HSTACK(25,1),SUM(x))),0,0,2),,1))", "dcba")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{25,1},SUM(x))),0,0,-2),,1))", "abcd")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{25,1},IF(SUM(x)=20,\"z\",IF(SUM(x)=30,TRUE,#N/A)))),0,0,2),,1))", "dcab")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{25,1},IF(SUM(x)=20,\"z\",IF(SUM(x)=30,TRUE,#N/A)))),0,0,-2),,1))", "bacd")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{5,1},IF(SUM(x)=20,{5;1},IF(SUM(x)=30,{5,1,1},{5})))),0,0,2),,1))", "bdac")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{5,1},IF(SUM(x)=20,{5;1},IF(SUM(x)=30,{5,1,1},{5})))),0,0,-2),,1))", "cadb")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{5,3},IF(SUM(x)=20,{5;2},IF(SUM(x)=30,{5,1,1},{4,9,9})))),0,0,2),,1))", "bdca")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{\"b\",3},IF(SUM(x)=20,{5,2},IF(SUM(x)=30,{TRUE,1},{#N/A,9})))),0,0,2),,1))", "dacb")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{5,1;0,1},IF(SUM(x)=20,{5;1},IF(SUM(x)=30,{5,1},{5;0;9})))),0,0,2),,1))", "bdca")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,A1:A2,SUM(x))),0,0,2),,1))", "dcba")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,A1:A2,SUM(x))),0,0,-2),,1))", "abcd")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{25,1},IF(SUM(x)=40,A1:A2,SUM(x)))),0,0,-2),,1))", "bacd")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,A1:A2,IF(SUM(x)=40,{25,1},SUM(x)))),0,0,-2),,1))", "abcd")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@S,LAMBDA(x,x),0,0,-2),,1))", "acb")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@S,LAMBDA(x,x),0,0,2),,1))", "bca")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@S,LAMBDA(x,x),0,0,-1),,1))", "cba")]
+    // These results are not recorded.
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{5,6},IF(SUM(x)=20,{5;6},{5,6}))),0,0,2),,1))", "dabc")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,{5,6},IF(SUM(x)=20,A9:B9,IF(SUM(x)=30,A20:B21,#N/A)))),0,0,2),,1))", "acdb")]
+    [TestCase("CONCAT(TAKE(GROUPBY(@H,LAMBDA(x,IF(SUM(x)=10,HSTACK(5,A20),IF(SUM(x)=20,{5,9},{5}))),0,0,-2),,1))", "adbc")]
+    [Issue("382")]
+    public void Arrays_of_the_groups_have_the_order_of_Excel(string formula, string expected)
+    {
+        formula = formula
+            .Replace("@H", "{\"a\";\"b\";\"c\";\"d\"},{10;40;30;20}")
+            .Replace("@S", "{\"a\";\"a\";\"b\";\"b\";\"c\";\"c\"},{9;1;2;20;5;6}");
+        Assert.AreEqual(expected, Calculate(formula));
+    }
+
     // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows. @X and @G are results of GROUPBY.
     [TestCase("@G", "a|#VALUE!;b|#VALUE!")]
     [TestCase("@G*2", "#VALUE!|#VALUE!;#VALUE!|#VALUE!")]
@@ -439,6 +470,10 @@ public class GroupedArrayFunctionTests
     [TestCase("AGGREGATE(16,6,@X,0.5)", "#N/A")]
     [TestCase("AGGREGATE(14,4,VSTACK(@X,HSTACK(1/0,1)),1)", "#DIV/0!")]
     [TestCase("COVAR(GROUPBY({\"a\";\"b\"},{1;2},LAMBDA(x,x),0,0),{1,2;3,4})", "#NUM!")]
+    [TestCase("AND(@X)", "#N/A")]
+    [TestCase("OR(@X,{FALSE,#DIV/0!})", "#N/A")]
+    [TestCase("OR({FALSE,#DIV/0!},@X)", "#DIV/0!")]
+    [TestCase("OR(@X,1/0)", "#DIV/0!")]
     // Excel 16 for Windows also has an error for these formulas. The type of the error is not recorded.
     [TestCase("ARRAYTOTEXT(@G)", "#CALC!")]
     [TestCase("ARRAYTOTEXT(GROUPBY({1;1;2},{1;2;3},TRANSPOSE,0,0))", "#CALC!")]
@@ -450,7 +485,10 @@ public class GroupedArrayFunctionTests
     [TestCase("SUM(GROUPBY({1;1;2},{1;2;3},LAMBDA(x,C2:C7),0,0))", "23")]
     [TestCase("SUM(GROUPBY({1;1;2},{1;2;3},LAMBDA(x,VSTACK(@G,HSTACK(0,1))),0,0))", "65")]
     [TestCase("SUM(INDEX(@G,1,2))", "15")]
-    [TestCase("MEDIAN(@G)", "#VALUE!")]
+    [TestCase("XOR(@X)", "#N/A")]
+    [TestCase("MEDIAN(@G)", "#N/A")]
+    [TestCase("PERCENTILE(@G,0.5)", "#N/A")]
+    [TestCase("TRIMMEAN(@G,1/0)", "#DIV/0!")]
     [TestCase("MAX(@X,C1:C7)", "#N/A")]
     [TestCase("MAX(DROP(@G,,-1))", "0")]
     [TestCase("INDEX(TRANSPOSE(@G),2,1)", "7|8")]

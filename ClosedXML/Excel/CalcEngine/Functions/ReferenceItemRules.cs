@@ -43,8 +43,9 @@ internal static class ReferenceItemRules
 
         ce.ReadNestedArrays(NestedArrayItems.AllValues, "COUNT", "COUNTA", "PERCENTOF", "SUM");
         ce.ReadNestedArrays(NestedArrayItems.NotAvailableError,
-            "AVERAGE", "AVERAGEA", "FREQUENCY", "KURT", "LARGE", "MAX", "MAXA", "MIN", "MINA", "MODE", "MODE.SNGL", "NPV", "PRODUCT",
-            "SMALL", "STDEV", "STDEV.P", "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "SUMSQ", "VAR", "VAR.P", "VAR.S", "VARA", "VARP",
-            "VARPA", "Z.TEST", "ZTEST");
+            "AVEDEV", "AVERAGE", "AVERAGEA", "DEVSQ", "FREQUENCY", "GEOMEAN", "HARMEAN", "KURT", "LARGE", "MAX", "MAXA", "MEDIAN", "MIN",
+            "MINA", "MODE", "MODE.MULT", "MODE.SNGL", "NPV", "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PERCENTRANK",
+            "PERCENTRANK.EXC", "PERCENTRANK.INC", "PRODUCT", "QUARTILE", "QUARTILE.EXC", "QUARTILE.INC", "SKEW", "SKEW.P", "SMALL", "STDEV", "STDEV.P", "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "SUMSQ", "TRIMMEAN", "VAR",
+            "VAR.P", "VAR.S", "VARA", "VARP", "VARPA", "Z.TEST", "ZTEST");
     }
 }

@@ -277,6 +277,7 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ReferenceItems.Text => NestedArray.Replace(array, string.Empty, ctx),
                 ReferenceItems.NumberError => NestedArray.Replace(array, XLError.NumberInvalid, ctx),
+                ReferenceItems.NotAvailableError => NestedArray.Replace(array, XLError.NoValueAvailable, ctx),
                 _ => array,
             };
         }
