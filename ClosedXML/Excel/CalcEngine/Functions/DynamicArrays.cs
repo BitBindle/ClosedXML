@@ -56,8 +56,11 @@ internal static class DynamicArrays
         if (args.Length < 3 || args[2].IsBlank)
             return XLError.Calculation;
 
+        // In a normal formula, the parameter uses only the first value of an array of GROUPBY, also in an argument of SUMPRODUCT.
+        var emptyResult = ctx.IntersectsArrayOfGroup ? GroupResultArray.ToFirstValue(args[2]) : args[2];
+
         // The result is always an array, also for a reference.
-        return TryGetArray(args[2], ctx, out var ifEmpty, out error) ? ifEmpty : error;
+        return TryGetArray(emptyResult, ctx, out var ifEmpty, out error) ? ifEmpty : error;
     }
 
     private static AnyValue Sequence(CalcContext ctx, Span<AnyValue> args)

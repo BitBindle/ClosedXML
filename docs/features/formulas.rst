@@ -756,6 +756,8 @@ The argument ``function`` accepts the name of a function or a lambda.
   the values give ``#N/A``, e.g. ``MAX``, ``MEDIAN`` and ``AND``. ``SUMPRODUCT`` ignores the arrays, and ``COVAR`` gives ``#NUM!``.
 * In a normal formula, an operator and a function with one result for each item use only the first value of such an array. In an
   array formula and a dynamic array formula, they use all values. Excel saves ``INDEX(GROUPBY(...),1,2)*10`` as a normal formula.
+  They also use all values in an argument of e.g. ``SUMPRODUCT``, and in a ``LAMBDA``.
+* As a complete formula, ``N`` and ``T`` of such an array give ``#VALUE!``. ``SUM(N(...))`` uses all values.
 * A sort by a column with these arrays compares the items of the arrays, e.g. ``{5}`` is before ``{5,1}``. The arrays are after the
   logical values and before the errors.
 * A total sorts the rows of ``PIVOTBY`` only if the result has the column with the totals. The totals sort the outer groups of the

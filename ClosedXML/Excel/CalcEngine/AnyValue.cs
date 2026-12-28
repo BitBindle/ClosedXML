@@ -330,7 +330,7 @@ namespace ClosedXML.Excel.CalcEngine
                 number => number,
                 text => text,
                 logical => logical,
-                array => array is GroupResultArray && !context.IsArrayFormula ? NestedArray.GetFirstValue(array) : array, // Array is unaffected by implicit intersection for operands - e.g. MMULT(COS({0,0});COS({0;0})) = 2
+                array => context.IntersectsArrayOfGroup ? GroupResultArray.ToFirstValue(array) : array, // Array is unaffected by implicit intersection for operands - e.g. MMULT(COS({0,0});COS({0;0})) = 2
                 reference =>
                 {
                     if (reference.IsSingleCell())
@@ -360,6 +360,9 @@ namespace ClosedXML.Excel.CalcEngine
         private static AnyValue IntersectOperand(in AnyValue operand, CalcContext context)
         {
             var value = ReferencesArray.ToFirstInNormalFormula(operand, context);
+            if (context.UsesFirstValueOfGroup)
+                value = GroupResultArray.ToFirstValue(value);
+
             if (!context.IsArrayFormula && value.TryPickArray(out var array) && NestedArray.ContainsArray(array, context))
                 return NestedArray.ReadFirstValues(array, context);
 
@@ -466,6 +469,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (value.TryPickSingleOrMultiValue(out var single, out var array, context))
                 return UnaryArithmeticOp(single, operatorFn, context).ToAnyValue();
 
+            context.HasArrayOperation = true;
             return array.Apply(arrayConst => UnaryArithmeticOp(arrayConst, operatorFn, context), context);
         }
 
@@ -638,6 +642,7 @@ namespace ClosedXML.Excel.CalcEngine
             // A single value has no array.
             left.TryPickSingleOrMultiValue(out var leftSingle, out var leftArray, context);
             right.TryPickSingleOrMultiValue(out var rightSingle, out var rightArray, context);
+            context.HasArrayOperation |= leftArray is not null || rightArray is not null;
 
             if (leftArray is null)
             {

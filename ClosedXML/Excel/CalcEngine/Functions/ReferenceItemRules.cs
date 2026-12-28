@@ -41,6 +41,7 @@ internal static class ReferenceItemRules
             "INTERCEPT", "PEARSON", "PROB", "RSQ", "SLOPE", "STEYX", "SUMX2MY2", "SUMX2PY2", "SUMXMY2");
         ce.ReadReferenceItems(ReferenceItems.NotAvailableError, "AND", "OR", "XOR");
 
+        ce.UseFirstValueOfGroup("IFERROR", "IFNA");
         ce.ReadNestedArrays(NestedArrayItems.AllValues, "COUNT", "COUNTA", "PERCENTOF", "SUM");
         ce.ReadNestedArrays(NestedArrayItems.NotAvailableError,
             "AVEDEV", "AVERAGE", "AVERAGEA", "DEVSQ", "FREQUENCY", "GEOMEAN", "HARMEAN", "KURT", "LARGE", "MAX", "MAXA", "MEDIAN", "MIN",

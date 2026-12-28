@@ -356,7 +356,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
                 return ToNumber(scalar).ToAnyValue();
 
             if (collection.TryPickT0(out var array, out var reference))
-                return array.Apply(static v => ToNumber(v), ctx);
+                return GroupItemResults.Create(ctx, array, array.Apply(static v => ToNumber(v), ctx));
 
             var area = reference.Areas.First();
             var referenceValue = ctx.GetCellValue(area.Worksheet, area.FirstAddress.RowNumber, area.FirstAddress.ColumnNumber);
@@ -426,6 +426,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions
 
         private static AnyValue Type(CalcContext ctx, AnyValue value)
         {
+            if (ctx.UsesFirstValueOfGroup)
+                value = GroupResultArray.ToFirstValue(value);
+
             if (!value.TryPickScalar(out var scalar, out var collection))
             {
                 if (collection.TryPickT0(out var array, out var reference))

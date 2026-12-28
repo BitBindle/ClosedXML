@@ -4,23 +4,13 @@ namespace ClosedXML.Excel.CalcEngine;
 /// The array that a function of <c>GROUPBY</c> or <c>PIVOTBY</c> returns for a group. In a normal formula, it has implicit intersection
 /// as a reference, but the result is always its first value. The calculated results of this array do not have this rule.
 /// </summary>
-internal sealed class GroupResultArray(Array original) : Array
+internal sealed class GroupResultArray(Array original) : ArrayView(original)
 {
-    public override int Width => original.Width;
-
-    public override int Height => original.Height;
-
-    public override int UsedWidth => original.UsedWidth;
-
-    public override int UsedHeight => original.UsedHeight;
-
-    public override int DistinctHeight => original.DistinctHeight;
-
-    public override int ViewDepth { get; } = original.ViewDepth + 1;
-
-    public override bool HasReferences => original.HasReferences;
-
-    public override ScalarValue this[int y, int x] => original[y, x];
-
-    public override AnyValue GetItem(int y, int x) => original.GetItem(y, x);
+    /// <summary>
+    /// Get the first value of the array of a group. Other values stay the same.
+    /// </summary>
+    public static AnyValue ToFirstValue(in AnyValue value)
+    {
+        return value.TryPickArray(out var array) && array is GroupResultArray ? NestedArray.GetFirstValue(array) : value;
+    }
 }

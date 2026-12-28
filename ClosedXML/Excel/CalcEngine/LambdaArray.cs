@@ -190,7 +190,16 @@ internal sealed class FunctionLambda : LambdaArray
         for (var i = 0; i < args.Length; ++i)
             args[i] = _function.GetArgument(args[i], isOmitted: false);
 
-        return caller.IsArrayCalculation ? _function.CallAsArray(caller, args) : _function.CallFunction(caller, args);
+        // The function has the rules of the body of a LAMBDA.
+        caller.LambdaDepth++;
+        try
+        {
+            return caller.IsArrayCalculation ? _function.CallAsArray(caller, args) : _function.CallFunction(caller, args);
+        }
+        finally
+        {
+            caller.LambdaDepth--;
+        }
     }
 }
 

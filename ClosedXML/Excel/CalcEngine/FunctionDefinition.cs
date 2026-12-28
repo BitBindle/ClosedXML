@@ -74,6 +74,12 @@ namespace ClosedXML.Excel.CalcEngine
         public NestedArrayItems NestedArrayItems { get; set; }
 
         /// <summary>
+        /// Does the function use only the first value of a <see cref="GroupResultArray"/> in all arguments of a normal formula? Other
+        /// functions use all values in an argument of e.g. <c>SUMPRODUCT</c>.
+        /// </summary>
+        public bool UsesFirstValueOfGroup { get; set; }
+
+        /// <summary>
         /// The index of the first parameter with the rule of <see cref="ReferenceItems"/>. The parameters before it read each
         /// reference as <c>#VALUE!</c>, e.g. the first reference of <c>AGGREGATE</c>.
         /// </summary>
@@ -208,10 +214,22 @@ namespace ClosedXML.Excel.CalcEngine
         /// </summary>
         public AnyValue CallAsArray(CalcContext ctx, Span<AnyValue> args)
         {
+            if (ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup))
+                ReadFirstValuesOfGroups(args);
+
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args);
             return Call(ctx, args, callItems: true);
+        }
+
+        private void ReadFirstValuesOfGroups(Span<AnyValue> args)
+        {
+            for (var i = 0; i < args.Length; ++i)
+            {
+                if (IsItemParameter(i, args.Length))
+                    args[i] = GroupResultArray.ToFirstValue(args[i]);
+            }
         }
 
         /// <summary>
@@ -367,6 +385,8 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 return Invoke(ctx, args);
             }
+
+            ctx.HasArrayOperation = true;
 
             if (HasSingleResults && HasManyItems(args))
                 RejectLargeResults(ctx, args);

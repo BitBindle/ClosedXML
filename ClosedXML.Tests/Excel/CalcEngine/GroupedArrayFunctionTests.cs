@@ -446,6 +446,30 @@ public class GroupedArrayFunctionTests
     [TestCase("SUM(MAP(@I,LAMBDA(v,v)))", "16")]
     [TestCase("CONCAT(@I&\"-\")", "3-")]
     [TestCase("LET(b,@I,SUM(ROUND(b/2,0)))", "2")]
+    [TestCase("LET(b,@I,IFNA(b,1))", "3")]
+    [TestCase("LET(b,@I,COLUMNS(IFERROR(b,0)))", "1")]
+    [TestCase("SUMPRODUCT(IFERROR(@I,0))", "3")]
+    [TestCase("ROWS(IFERROR(@I,0))", "1")]
+    [TestCase("ROWS(FILTER({1;2},{0;0},@I))", "1")]
+    [TestCase("SUMPRODUCT(FILTER({1;2},{0;0},@I))", "3")]
+    [TestCase("SUMPRODUCT(@I*2)", "32")]
+    [TestCase("LET(q,1,TYPE(@I))", "1")]
+    [TestCase("SUM(TYPE(@I))", "1")]
+    [TestCase("LET(b,@I,SUMPRODUCT(TYPE(b)))", "64")]
+    [TestCase("LET(b,@I,LET(c,1,SUMPRODUCT(TYPE(b))))", "64")]
+    [TestCase("SUMPRODUCT(LET(b,@I,TYPE(b)))", "1")]
+    [TestCase("SUMPRODUCT(LET(q,1,TYPE(@I)))", "1")]
+    [TestCase("SUMPRODUCT(LET(b,@I,ABS(b)))", "3")]
+    [TestCase("SUMPRODUCT(LET(q,1,ABS(@I)))", "3")]
+    [TestCase("SUMPRODUCT(LET(q,1,N(@I)))", "16")]
+    [TestCase("SUMPRODUCT(N(@I))", "16")]
+    [TestCase("ROWS(N(@I))", "1")]
+    [TestCase("LET(b,@I,LET(f,TYPE,f(b)))", "64")]
+    [TestCase("LAMBDA(v,LET(q,v,TYPE(q)))(@I)", "64")]
+    [TestCase("SUMPRODUCT(TRANSPOSE(@I))", "3")]
+
+    // This result is not recorded. The operators in LET have the rule of the functions.
+    [TestCase("SUMPRODUCT(LET(q,1,@I*2))", "6")]
     [Issue("382")]
     public void Normal_formula_uses_the_first_value_of_the_array_of_a_group(string formula, string expected)
     {
@@ -475,6 +499,21 @@ public class GroupedArrayFunctionTests
     [TestCase("LET(b,@I,z,SEQUENCE(2)+1,CHOOSE(1,b))", "3|9|4")]
     [Issue("382")]
     public void Array_formula_uses_the_complete_array_of_a_group(string formula, string expected)
+    {
+        Assert.AreEqual(expected, Calculate(formula.Replace("@I", ArrayOfGroup)));
+    }
+
+    // The recorded results of DnaCalc/DnaCalc for Excel 16 for Windows. An operator makes the last formula an array formula.
+    [TestCase("N(@I)", "#VALUE!")]
+    [TestCase("T(INDEX(GROUPBY({\"p\";\"p\"},{\"u\";\"v\"},LAMBDA(x,x),0,0),1,2))", "#VALUE!")]
+    [TestCase("LET(b,@I,z,SEQUENCE(2)+1,N(b))", "3|9|4")]
+    [TestCase("N(INDEX(PIVOTBY({\"a\";\"b\";\"a\"},{\"p\";\"p\";\"p\"},{1;2;3},LAMBDA(x,x+0),0,0,,0),2,2))", "1;3")]
+
+    // These results are not recorded. They have the rule of the last formula for the other operations.
+    [TestCase("N(INDEX(GROUPBY({\"a\";\"a\"},{1;3},LAMBDA(x,-x),0,0),1,2))", "-1;-3")]
+    [TestCase("N(INDEX(GROUPBY({\"a\";\"a\"},{1;3},LAMBDA(x,ABS(x)),0,0),1,2))", "1;3")]
+    [Issue("382")]
+    public void Cell_shows_an_error_for_the_items_of_an_array_of_a_group(string formula, string expected)
     {
         Assert.AreEqual(expected, Calculate(formula.Replace("@I", ArrayOfGroup)));
     }

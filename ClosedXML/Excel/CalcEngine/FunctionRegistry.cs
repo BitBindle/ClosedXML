@@ -105,6 +105,15 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
+        /// Set the registered functions with <see cref="FunctionDefinition.UsesFirstValueOfGroup"/>.
+        /// </summary>
+        public void UseFirstValueOfGroup(params ReadOnlySpan<string> functionNames)
+        {
+            foreach (var name in functionNames)
+                _func[name].UsesFirstValueOfGroup = true;
+        }
+
+        /// <summary>
         /// Set how a registered function reads the items of an array of references in some parameters.
         /// </summary>
         /// <param name="functionName">The name of the function.</param>
