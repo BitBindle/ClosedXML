@@ -173,6 +173,7 @@ public class ArrayConstantTests
     [TestCase(90, "SUM(SWITCH({1;2},1,5,2,7)*2)", "24")]
     [TestCase(92, "SUM(TAKE({1;2;3},2)*2)", "6")]
     [TestCase(94, "SUM(DROP({1;2;3},1)*2)", "10")]
+    [TestCase(96, "SUM(TAKE(AA1:AA3,2)*2)", "60")]
     [TestCase(98, "SUM(TRIMRANGE(AA1:AA3)*2)", "#VALUE!")]
     [TestCase(100, "SUM(SORT({2;1})*2)", "6")]
     [TestCase(102, "SUM(FILTER({1;2},{1;1})*2)", "6")]
@@ -211,6 +212,54 @@ public class ArrayConstantTests
         wb.DefinedNames.Add("Calc", "{1;2}*1");
         ws.Cell(row, 4).FormulaA1 = formula;
         Assert.AreEqual(expected, ws.Cell(row, 4).Value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    // Only SUM(TAKE(A1:A3,2)*2) is a recorded result of Excel. The formula is in the row 5.
+    [TestCase("SUM(TAKE(A1:A3,2)*2)", "60")]
+    [TestCase("SUM(1+(TAKE(A1:A3,2)))", "32")]
+    [TestCase("SUM(-TAKE(A1:A3,-2))", "-50")]
+    [TestCase("SUM(DROP(A1:A3,1)*2)", "100")]
+    [TestCase("SUM(LEN(TAKE(A1:A3,2)&\"x\"))", "6")]
+    [TestCase("SUM(TAKE(A1:A6,3)*2)", "120")]
+    [TestCase("SUM(TAKE(A1:A6,1)*2)", "20")]
+    [TestCase("SUM(DROP(A1:A3,3)*2)", "#CALC!")]
+    [Issue("509")]
+    public void Operator_uses_all_cells_of_a_range_that_take_or_drop_returns(string formula, string expected)
+    {
+        Assert.AreEqual(expected, CalculateInRowFive(formula));
+    }
+
+    // These results are not recorded. The formula is in the row 5.
+    [TestCase("SUM(IF(TRUE,TAKE(A1:A3,2))*2)", "#VALUE!")]
+    [TestCase("LET(x,TAKE(A1:A3,2),SUM(x*2))", "#VALUE!")]
+    [TestCase("LET(x,TAKE(A1:A6,-3),SUM(x*2))", "100")]
+    [TestCase("SUM(@TAKE(A1:A6,-3))", "50")]
+    [TestCase("SUM(LEN(TAKE(A1:A3,2)))", "#VALUE!")]
+    [TestCase("SUM(LEN(TAKE(A1:A6,-3)))", "2")]
+    [TestCase("SUM(MROUND(TAKE(A1:A3,2),2))", "#VALUE!")] // MROUND refuses each range with more than one cell.
+    [TestCase("MATCH(2,A1:A3,TAKE(A1:A3,2))", "#REF!")]
+    [Issue("509")]
+    public void Range_has_implicit_intersection_if_take_is_not_the_operand(string formula, string expected)
+    {
+        Assert.AreEqual(expected, CalculateInRowFive(formula));
+    }
+
+    // An operator for references and a parameter that accepts a range get the range.
+    [TestCase("SUM(TAKE(A1:A3,2):A3)", "60")]
+    [TestCase("ROWS(TAKE(A1:A3,2))", "2")]
+    [Issue("509")]
+    public void Result_of_take_stays_a_range(string formula, string expected)
+    {
+        Assert.AreEqual(expected, CalculateInRowFive(formula));
+    }
+
+    private static string CalculateInRowFive(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(new[] { 10, 20, 30, 40, 50, 60 });
+        ws.Cell("F5").FormulaA1 = formula;
+        return ws.Cell("F5").Value.ToString(CultureInfo.InvariantCulture);
     }
 
     // The formula is in the row 5, so A4:A6 has a cell in this row and Z1:Z2 has not. The cells Z1:Z2 are blank. These results are not

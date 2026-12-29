@@ -76,6 +76,12 @@ namespace ClosedXML.Excel.CalcEngine
         public Func<CalcContext, ScalarValue, int>? ArgumentSelector { get; set; }
 
         /// <summary>
+        /// Does an operator use all cells of a range that the function returns? Such a range has no implicit intersection in a normal
+        /// formula. Excel has this rule for <c>TAKE</c>, but not for <c>TRIMRANGE</c>. The result of Excel for a range from <c>DROP</c> is not recorded.
+        /// </summary>
+        public bool HasAllCellsForOperator { get; set; }
+
+        /// <summary>
         /// Does the function apply the implicit intersection to its argument itself? Then it gets a <see cref="FirstResultArray"/>, e.g.
         /// <c>SINGLE</c>, which is the operator <c>@</c> in a file.
         /// </summary>

@@ -31,7 +31,9 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue Visit(CalcContext context, UnaryNode node)
         {
             FormulaParser.EnsureSufficientStack();
-            var arg = node.Expression.Accept(context, this);
+            var arg = node.Operation is UnaryOp.SpillRange or UnaryOp.ImplicitIntersection
+                ? node.Expression.Accept(context, this)
+                : GetOperand(context, node.Expression);
 
             return node.Operation switch
             {
@@ -47,12 +49,17 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue Visit(CalcContext context, BinaryNode node)
         {
             FormulaParser.EnsureSufficientStack();
-            var leftArg = node.LeftExpression.Accept(context, this);
-            var rightArg = node.RightExpression.Accept(context, this);
+            AnyValue leftArg;
+            AnyValue rightArg;
             if (node.Operation is BinaryOp.Range or BinaryOp.Union or BinaryOp.Intersection)
             {
-                leftArg = ReferencesArray.ToFirstInNormalFormula(leftArg, context);
-                rightArg = ReferencesArray.ToFirstInNormalFormula(rightArg, context);
+                leftArg = ReferencesArray.ToFirstInNormalFormula(node.LeftExpression.Accept(context, this), context);
+                rightArg = ReferencesArray.ToFirstInNormalFormula(node.RightExpression.Accept(context, this), context);
+            }
+            else
+            {
+                leftArg = GetOperand(context, node.LeftExpression);
+                rightArg = GetOperand(context, node.RightExpression);
             }
 
             return node.Operation switch
@@ -74,6 +81,23 @@ namespace ClosedXML.Excel.CalcEngine
                 BinaryOp.Gt => AnyValue.IsGreaterThan(leftArg, rightArg, context),
                 _ => throw new NotSupportedException($"Unknown operator {node.Operation}.")
             };
+        }
+
+        /// <summary>
+        /// Get the value of an operand. In a normal formula, a range has implicit intersection there. But Excel uses all cells of the range
+        /// that <c>TAKE</c> returns, e.g. in <c>SUM(TAKE(A1:A3,2)*2)</c>. <c>DROP</c> has the same rule, but the result for its range is not
+        /// recorded. See <see cref="FunctionDefinition.HasAllCellsForOperator"/>.
+        /// </summary>
+        private AnyValue GetOperand(CalcContext context, ValueNode node)
+        {
+            var value = node.Accept(context, this);
+            if (context.IsArrayCalculation || node is not FunctionNode function || !value.TryPickReference(out var reference, out _) || reference.IsSingleCell())
+                return value;
+
+            if (!_functions.TryGetFunc(function.Name, out var definition) || !definition.HasAllCellsForOperator)
+                return value;
+
+            return value.TryPickSingleOrMultiValue(out var single, out var array, context) ? single.ToAnyValue() : array;
         }
 
         public AnyValue Visit(CalcContext context, FunctionNode functionNode)
@@ -123,11 +147,7 @@ namespace ClosedXML.Excel.CalcEngine
                     // A lambda that calls itself needs a condition that stops the calls. And a recursion without an end stops the complete
                     // formula. So the calculation evaluates only the used argument, as Excel does.
                     if (i == 0 && fn.ArgumentSelector is not null)
-                    {
-                        // A single item is a condition of a recursion, e.g. IF({1}*n=0,0,n+F(n-1)).
-                        var acceptsItem = context.LambdaDepth > 0 && XLHelper.FunctionComparer.Equals(functionNode.Name, "IF");
-                        selected = GetSelectedArgument(context, fn.ArgumentSelector, args[0], acceptsItem);
-                    }
+                        selected = GetSelectedArgument(context, fn.ArgumentSelector, args[0]);
                 }
 
                 var result = !context.IsArrayCalculation
@@ -179,17 +199,24 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue Visit(CalcContext context, NameNode node)
         {
-            if (node.Prefix is not null || !FunctionLambda.HasPrefix(node.Name))
+            var hasPrefix = FunctionLambda.HasPrefix(node.Name);
+            if (node.Prefix is not null || !(hasPrefix || IsFunctionValue(context, node.Name)))
                 return FirstResultArray.Create(context, node.GetValue(context));
 
             // The parameters of LET and LAMBDA are names, so a call with values is not possible.
-            var function = node.Name[FunctionLambda.Prefix.Length..];
+            var function = hasPrefix ? node.Name[FunctionLambda.Prefix.Length..] : node.Name;
             if (XLHelper.FunctionComparer.Equals(function, "LET") || XLHelper.FunctionComparer.Equals(function, "LAMBDA"))
                 return XLError.NameNotRecognized;
 
             return _functions.TryGetFunc(function, out var definition)
                 ? new FunctionLambda(function, definition)
                 : XLError.NameNotRecognized;
+        }
+
+        private static bool IsFunctionValue(CalcContext context, string name)
+        {
+            return !LocalNames<AnyValue>.TryGetValue(context.LocalNames, name, out _) &&
+                   FunctionNames.IsFunctionValue(name, context.HasWorkbook ? context.Workbook : null, context.NameScope ?? (context.HasWorksheet ? context.Worksheet : null));
         }
 
         public AnyValue Visit(CalcContext context, NotSupportedNode node)
@@ -349,11 +376,7 @@ namespace ClosedXML.Excel.CalcEngine
         /// <param name="context">The context of the calculation.</param>
         /// <param name="selector">Gets the index from the value of the first argument.</param>
         /// <param name="value">The first argument.</param>
-        /// <param name="acceptsItem">
-        /// Is an array with one item a single value? Then <c>IF</c> in a lambda can stop a recursion, but the result does not have the
-        /// size of the unused argument.
-        /// </param>
-        private static int? GetSelectedArgument(CalcContext context, Func<CalcContext, ScalarValue, int> selector, AnyValue value, bool acceptsItem)
+        private static int? GetSelectedArgument(CalcContext context, Func<CalcContext, ScalarValue, int> selector, AnyValue value)
         {
             // IFERROR and IFNA return the lambda, and the others give an error for it.
             if (value.IsLambda)
@@ -363,16 +386,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (!context.IsArrayCalculation)
                 value = value.ImplicitIntersection(context);
 
-            if (!value.TryPickSingleOrMultiValue(out var single, out var array, context))
-            {
-                if (!acceptsItem || array.Width != 1 || array.Height != 1)
-                    return null;
-
-                // The item can also be an array. A reference in an array is an error for IF.
-                single = NestedArray.GetFirstValue(array.GetItem(0, 0)).TryPickScalar(out var item, out _) ? item : XLError.IncompatibleValue;
-            }
-
-            return selector(context, single);
+            return value.TryPickSingleOrMultiValue(out var single, out _, context) ? selector(context, single) : null;
         }
 
         public AnyValue Visit(CalcContext context, PrefixNode node)

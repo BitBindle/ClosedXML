@@ -366,6 +366,17 @@ namespace ClosedXML.Excel.CalcEngine
 
             _changedTables.Add(tableName);
             _changedTableSheets.Add(sheet);
+            AddFunctionOfTable(tableName);
+        }
+
+        /// <summary>
+        /// The name of a function is a value only if no table has the text, e.g. <c>YEAR</c> in <c>TYPE(YEAR)</c>. The dependencies of
+        /// the formula have the text as a name.
+        /// </summary>
+        private void AddFunctionOfTable(string tableName)
+        {
+            if (FunctionNames.IsFunction(tableName))
+                _changedNames.Add((null, tableName));
         }
 
         /// <summary>
@@ -393,6 +404,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (XLTables.NameComparer.Equals(oldName, table.Name))
                 return;
 
+            AddFunctionOfTable(oldName);
+            AddFunctionOfTable(table.Name);
             _hasRenamedTable = true;
             _dependencyTree?.RenameTable(oldName, table.Name);
 

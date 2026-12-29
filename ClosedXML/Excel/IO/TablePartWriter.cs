@@ -171,7 +171,7 @@ namespace ClosedXML.Excel.IO
 
                 if (xlField.GetCalculatedColumnFormula() is { } columnFormula)
                 {
-                    var formula = FormulaTransformation.GetFileText(TableNameVisitor.AddTableName(columnFormula.Text, xlTable.Worksheet, xlTable.Area.FirstPoint));
+                    var formula = FormulaTransformation.GetFileText(TableNameVisitor.AddTableName(columnFormula.Text, xlTable.Worksheet, xlTable.Area.FirstPoint), xlTable.Worksheet.Workbook, xlTable.Worksheet);
 
                     while (formula.StartsWith("=") && formula.Length > 1)
                         formula = formula.Substring(1);
@@ -195,7 +195,7 @@ namespace ClosedXML.Excel.IO
                         if (xlField.TotalsRowFunction == XLTotalsRowFunction.Custom)
                         {
                             var totalsCell = (XLCell)xlField.TotalsCell!;
-                            var formula = FormulaTransformation.GetFileText(TableNameVisitor.AddTableName(totalsCell.FormulaA1, xlTable.Worksheet, totalsCell.Point));
+                            var formula = FormulaTransformation.GetFileText(TableNameVisitor.AddTableName(totalsCell.FormulaA1, xlTable.Worksheet, totalsCell.Point), xlTable.Worksheet.Workbook, xlTable.Worksheet);
                             tableColumn.TotalsRowFormula = new TotalsRowFormula
                             {
                                 Text = XmlEncoder.EncodeString(formula),

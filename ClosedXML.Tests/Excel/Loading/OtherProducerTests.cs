@@ -92,6 +92,21 @@ internal class OtherProducerTests
         Assert.AreEqual("s1", wb.Worksheets.Single().Name);
     }
 
+    // Rate is also a function. A save adds the prefix of a function only if no sheet has a defined name with this text.
+    [TestCase("Rate", "ISNUMBER(Rate)")]
+    [TestCase("Other", "ISNUMBER(_xleta.Rate)")]
+    [Issue("338")]
+    public void Defined_name_with_scope_of_chart_sheet_has_priority_over_a_function(string name, string expected)
+    {
+        using var file = CreateFileWithChartSheet(position: 0);
+        PackageEditor.Edit(file, WorkbookPart, xml => AddDefinedNames(xml,
+            $"""<definedName name="{name}" localSheetId="0">5</definedName><definedName name="Test">ISNUMBER(Rate)</definedName>"""));
+        using var wb = new XLWorkbook(file);
+        using var saved = PackageEditor.Save(wb);
+        using var savedWb = new XLWorkbook(saved);
+        Assert.AreEqual(expected, savedWb.DefinedNames.DefinedName("Test").RefersTo);
+    }
+
     [Test]
     public void Defined_name_with_scope_of_chart_sheet_is_kept()
     {

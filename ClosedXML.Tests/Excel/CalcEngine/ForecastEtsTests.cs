@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine.Functions;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -71,6 +72,17 @@ public class ForecastEtsTests
         "1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;17;18;19;20;21;22", 1347.891947799183)]
     [TestCase("FORECAST.ETS.STAT(A1:A4,B1:B4,7,1,1)", 0, "326.1153023063712;379.90747609594746;-135.85668490217006;-448.0384546393976",
         "-482.8965520771767;-159.87930078969913;4.369110608249628;178.40989557588728", 215.1228889328076)]
+    [TestCase("FORECAST.ETS.STAT(A1:A9,B1:B9,7,0,1,7)", 0, "1;1;1.4411518807585587E17;-28;1.4411518807585587E17;10;-1.4411518807585587E17;-20;-1.4411518807585587E17",
+        "0;1;1;1;0;0;1;2;0", 15.599784210580179)]
+    [TestCase("FORECAST.ETS.STAT(A1:A10,B1:B10,7,0,1,7)", 0, "-11;1;-17;-35;7.205759403792794E16;7.205759403792794E16;1;-7.205759403792794E16;-7.205759403792794E16;-5",
+        "2;3;1;0;0;3;0;0;3;3", 2.41633010343153)]
+    [TestCase("FORECAST.ETS.STAT(A1:A18,B1:B18,7,0,1,7)", 0, "2;0;2;2;3;1;3;2;0;1;0;1;-3.602879701896397E16;2;3.602879701896397E16;3;1;0",
+        "10;0;15;2;3;9;11;14;12;13;8;1;15;6;15;7;5;4", 1.088388400249894)]
+    [TestCase("FORECAST.ETS(C1,A1:A7,B1:B7)", 8642.439085607777, "40.610670034081906;-2.2488484483679017;25.883094283137083;-11.476289842536438;-11.972060030977062;42.421139909771824;-38.238964782770964",
+        "6.462348535570529E-27;1.2924697071141057E-26;8642.439085607777;2.5849394142282115E-26;-1.114321557715546E-09;1.9387045606711586E-26;0", 25.750206425945958)]
+    [TestCase("FORECAST.ETS.SEASONALITY(A1:A6,B1:B6)", 0, "3.2672005086645015;-41.91620205955442;-49.11569936819752;29.533395444592813;27.825003767823986;24.846206050673658",
+        "58908832505298.766;0;27495905077375.445;1;3;2", 2)]
+    [TestCase("FORECAST.ETS.STAT(A1:A6,B1:B6,8)", 0, "1;2;3;4;5;6", "-1.152921504606847E-82;0;1E-100;2E-100;3E-100;6.8719476736E-90", 1E-100)]
     [TestCase("FORECAST.ETS.STAT(A1:A6,B1:B6,1,0)", 0, "1.8130599958803164E154;1.4552119998698478E154;-1.2177665328002494E154;-1.950419826386025E154;-1.579188458386485E154;3.719806442910722E154",
         "0;1;2;3;4;5", 0.998)]
     public void Result_has_the_digits_of_Excel(string formula, double target, string values, string times, double expected)
@@ -83,6 +95,74 @@ public class ForecastEtsTests
         Assert.AreEqual(expected, ws.Evaluate(formula));
 
         static IEnumerable<double> ParseNumbers(string text) => text.Split(';').Select(number => double.Parse(number, CultureInfo.InvariantCulture));
+    }
+
+    // Recorded results of Excel. The last time is so large that the complete timeline before it is lost in the rounding.
+    [TestCase("0;5;10;15;12;17;22;27", "-3;0;1;2;3;4;5;4.611686018427388E18", 7, XLError.DivisionByZero)]
+    [TestCase("0;5;10;15;12;17", "-2;0;1;2;3;1.4411518807585587E17", 7, XLError.DivisionByZero)]
+    [TestCase("1;2;3;4;5", "0;1E+36;2E+36;3E+36;1.4411518807585588E+53", 8, XLError.DivisionByZero)]
+    // These results are not recorded.
+    [TestCase("1;2;3;4;5;6;7", "-1E+30;0;1;2;3;4;1E+30", 7, XLError.DivisionByZero)]
+    [TestCase("1;2;3", "0;1;4E+9", 8, XLError.NumberInvalid)]
+    [TestCase("1;2;3;4;5;6", "0;1E-20;1E-7;2E-7;3E-7;2.3E-6", 8, XLError.NumberInvalid)]
+    [Issue("451")]
+    public void Time_that_is_too_far_from_the_others_is_an_error(string values, string times, int statistic, XLError expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").InsertData(values.Split(';').Select(number => double.Parse(number, CultureInfo.InvariantCulture)));
+        ws.Cell("B1").InsertData(times.Split(';').Select(number => double.Parse(number, CultureInfo.InvariantCulture)));
+        Assert.AreEqual(expected, ws.Evaluate($"FORECAST.ETS.STAT(A1:A9,B1:B9,{statistic},0)"));
+    }
+
+    // The orders are from the tests of the repository DnaCalc/DnaCalc. A value is the number of its row.
+    [TestCase("1;1;1;2;3", "1;2;3;4;5")]
+    [TestCase("3;2;1;1;1", "4;3;5;2;1")]
+    [TestCase("2;3;1;1;1;1;4;1;1", "5;8;3;4;9;6;1;2;7")]
+    [Issue("451")]
+    public void Points_with_the_same_time_have_the_order_of_the_c_library(string times, string expected)
+    {
+        var points = times.Split(';').Select((time, i) => (Time: double.Parse(time, CultureInfo.InvariantCulture), Value: i + 1d)).ToArray();
+        TimePointSort.Sort(points, CancellationToken.None);
+        Assert.AreEqual(expected, string.Join(";", points.Select(point => point.Value.ToString(CultureInfo.InvariantCulture))));
+    }
+
+    [Test]
+    [Issue("451")]
+    public void Cancellation_stops_the_sort()
+    {
+        var points = Enumerable.Range(0, 100).Select(i => (Time: (double)-i, Value: 0d)).ToArray();
+        Assert.Throws<OperationCanceledException>(() => TimePointSort.Sort(points, new CancellationToken(true)));
+    }
+
+    [Test]
+    [Issue("451")]
+    public void Sort_gives_the_order_of_the_times()
+    {
+        for (var length = 0; length < 200; ++length)
+        {
+            var state = 1u;
+            AssertSorted(i => Next(5));
+            AssertSorted(i => Next(1000));
+            AssertSorted(i => -i);
+            AssertSorted(i => Math.Min(i, length - i));
+            AssertSorted(_ => 7);
+
+            double Next(uint limit)
+            {
+                state = unchecked(state * 1664525 + 1013904223);
+                return (state >> 16) % limit;
+            }
+
+            void AssertSorted(Func<int, double> getTime)
+            {
+                var points = Enumerable.Range(0, length).Select(i => (Time: getTime(i), Value: (double)i)).ToArray();
+                var expected = points.OrderBy(point => point.Time).Select(point => point.Time).ToArray();
+                TimePointSort.Sort(points, CancellationToken.None);
+                CollectionAssert.AreEqual(expected, points.Select(point => point.Time));
+                CollectionAssert.AreEquivalent(Enumerable.Range(0, length).Select(i => (double)i), points.Select(point => point.Value));
+            }
+        }
     }
 
     [Test]

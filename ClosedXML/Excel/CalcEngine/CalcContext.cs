@@ -37,6 +37,7 @@ internal sealed class CalcContext
         _memoryOwner = this;
         HasFormulaAddress = formulaAddress is not null;
         HasWorksheet = worksheet is not null;
+        HasWorkbook = workbook is not null;
         IsRecursive = recursive;
         Culture = culture;
 
@@ -101,6 +102,8 @@ internal sealed class CalcContext
     /// <see cref="XLWorkbook.Evaluate"/> doesn't. Such a formula can't use a defined name.
     /// </summary>
     internal bool HasWorksheet { get; }
+
+    internal bool HasWorkbook { get; }
 
     /// <summary>
     /// The names of <c>LET</c> and the parameters of <c>LAMBDA</c> that the evaluated part of the formula can use.

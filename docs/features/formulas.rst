@@ -361,6 +361,10 @@ The place that uses such a value selects the rule:
 * An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all results.
   ``IXLWorksheet.Evaluate`` without a formula address also uses them.
 
+``TAKE`` can return a range. An operator uses all cells of this range, without implicit intersection. So ``SUM(TAKE(A1:A3,2)*2)`` uses
+two cells. The range that ``TRIMRANGE`` returns has implicit intersection. ClosedXML has the rule of ``TAKE`` also for ``DROP``, but the
+result of Excel for a range from ``DROP`` is not recorded.
+
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
 ``INDEX`` uses the first item of an array in its arguments. ``VLOOKUP``, ``HLOOKUP`` and ``XLOOKUP`` use only the first lookup value,
 e.g. in ``SUM(XLOOKUP({1;2},A1:A9,B1:B9))``. An argument of a function such as ``SUMPRODUCT`` uses all lookup values.
@@ -657,11 +661,13 @@ which found them with recorded results of Excel. The file ``THIRD-PARTY-NOTICES.
 
    ws.Cell("D1").FormulaA1 = "FORECAST.ETS(DATE(2027,1,1),B2:B37,A2:A37)";
 
-* The points can be in any order. A step can also be a month, a quarter, a half year or a number of years.
+* The points can be in any order. The sort of a large timeline is slow for some orders. A cancellation token stops it.
+* A step can also be a month, a quarter, a half year or a number of years.
 * The timeline can have 30% missing points. More missing points, or intervals without a usual length, give ``#NUM!``.
 * The timeline and the values can have at most 1,048,576 cells each. This is one full column. More cells give ``#NUM!``. Excel
   has no documented limit.
-* If more than one value has the same time, the last digit of a result can be different from Excel.
+* If an interval is larger than 2,147,483,647 steps, it counts as one step. If a time is so large that the step is lost in its
+  digits, the result can be ``#DIV/0!`` or different from Excel.
 * Two seasons can have almost the same quality. Then Excel can select the other one.
 * The intervals of a timeline can be very different, for example 25, 995, 881, 3024 and 995 days. Then the result can be
   different from Excel.
@@ -694,7 +700,8 @@ Local names and lambdas
   the same formula does not get this error, but a formula in another cell gets it. An unused name of ``LET`` has the same
   effect.
 * ``IF``, ``IFERROR``, ``IFNA`` and ``CHOOSE`` evaluate only the argument that they use. If the first argument is an array, they
-  evaluate all arguments. There is one exception: ``IF`` in a lambda uses an array with one item as a single value.
+  evaluate all arguments, also for an array with one item. So ``IF({1}*n=0,0,n+F(n-1))`` does not stop a recursion.
+  In a normal formula, they read only the first value of a larger array from a name of ``LET``, so they use one argument.
 * A defined name with the scope of a sheet can use other names in its formula. The calculation looks for them
   first in the sheet of the name, not in the sheet of the cell.
 * ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't.
@@ -734,7 +741,10 @@ item, row or column.
   * ``IF`` or ``CHOOSE`` selects the function, e.g. ``IF(A1,SUM,MAX)(1,2)``.
   * The name is an argument of a lambda in the same place, e.g. ``LAMBDA(f,f(-2))(ABS)``.
 
-* In other places, the name can be a defined name. Then write the prefix, e.g. ``TYPE(_xleta.SUM)``.
+* In other places, the calculation looks for a defined name and for a table first, e.g. for ``Rate`` in ``A1*Rate``. If there is none,
+  the name is the function. So ``TYPE(SUM)`` is ``128``, and ``LET(g,LAMBDA(f,f(4)),g(SQRT))`` is ``2``. A save of a cell formula or of a
+  defined name then adds the prefix. The formula of a conditional format or of a data validation needs the prefix. If a table with the text
+  comes after the formula, the name is ``#NAME?``.
 * ``GROUPBY`` and ``PIVOTBY`` accept several functions only if ``HSTACK`` or ``VSTACK`` is directly the argument, not in a
   name of ``LET``.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.

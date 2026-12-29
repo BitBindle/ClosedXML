@@ -493,10 +493,8 @@ namespace ClosedXML.Excel.CalcEngine
             if (functionNode.Accept(context, this) is { } functionAreas)
                 context.AddAreas(functionAreas);
 
-            if (functionNode is NameNode { Prefix: null } name && FunctionLambda.HasPrefix(name.Name))
+            if (TryGetFunction(context, functionNode, out _))
             {
-                VisitFunction(context, name);
-
                 // A function such as CHOOSE returns one of its arguments.
                 return isReduce ? itemArguments.SelectMany(static x => x.Areas ?? []).ToList() : null;
             }
@@ -534,15 +532,31 @@ namespace ClosedXML.Excel.CalcEngine
         }
 
         /// <summary>
-        /// Visit a function that is an argument, e.g. <c>_xleta.SUM</c>.
+        /// Visit a function that is a value, e.g. <c>_xleta.SUM</c>. The formula can call it.
         /// </summary>
-        private static void VisitFunction(DependenciesContext context, NameNode node)
+        private static void VisitFunction(DependenciesContext context, string function)
         {
-            var function = node.Name[FunctionLambda.Prefix.Length..];
             if (ReturnsUnknownReference(function))
                 context.AddAllCells();
 
             AddSettings(context, function);
+        }
+
+        /// <summary>
+        /// Get the name of the function if the part of the formula is a function as a value, e.g. <c>_xleta.SUM</c> or <c>SUM</c>.
+        /// </summary>
+        private static bool TryGetFunction(DependenciesContext context, ValueNode node, [NotNullWhen(true)] out string? function)
+        {
+            function = null;
+            if (node is not NameNode { Prefix: null } name)
+                return false;
+
+            if (FunctionLambda.HasPrefix(name.Name))
+                function = name.Name[FunctionLambda.Prefix.Length..];
+            else if (!LocalNames<LocalDependency>.TryGetValue(context.LocalNames, name.Name, out _) && !TryGetName(context, name, out _, out _) && FunctionNames.IsFunction(name.Name))
+                function = name.Name;
+
+            return function is not null;
         }
 
         /// <summary>
@@ -551,9 +565,9 @@ namespace ClosedXML.Excel.CalcEngine
         private void VisitFunctions(DependenciesContext context, ValueNode node)
         {
             FormulaParser.EnsureSufficientStack();
-            if (node is NameNode { Prefix: null } name && FunctionLambda.HasPrefix(name.Name))
+            if (TryGetFunction(context, node, out _))
             {
-                VisitFunction(context, name);
+                node.Accept(context, this);
                 return;
             }
 
@@ -835,6 +849,10 @@ namespace ClosedXML.Excel.CalcEngine
             // The caller can change the list, so give it a copy.
             if (node.Prefix is null && LocalNames<LocalDependency>.TryGetValue(context.LocalNames, node.Name, out var local))
                 return local?.Areas?.ToList();
+
+            // The user can add a defined name or a table with the text of the function later, so also add the name.
+            if (TryGetFunction(context, node, out var function))
+                VisitFunction(context, function);
 
             var name = (node.Prefix?.Sheet ?? context.NameScope?.Name) is { } sheetName
                 ? new XLName(sheetName, node.Name)

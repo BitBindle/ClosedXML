@@ -41,6 +41,26 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
         var root = FormulaParser<object?, object?, string>.CellFormulaA1(formula, formula, Instance);
         var positions = new SortedDictionary<int, (string Prefix, Node? Optional)>();
         FindPositions(root as Node, null, positions);
+        return Insert(formula, positions);
+    }
+
+    /// <summary>
+    /// Add the prefix to the functions that are a value, e.g. <c>TYPE(SUM)</c> to <c>TYPE(_xleta.SUM)</c>. A local name with the text of a
+    /// function stays as it is, also if it does not have its prefix.
+    /// </summary>
+    /// <param name="formula">The formula in A1 form.</param>
+    /// <param name="isFunctionValue">Is a name that is not a local name the function?</param>
+    /// <exception cref="ParsingException">The formula is not valid.</exception>
+    internal static string AddFunctionPrefixes(string formula, Func<string, bool> isFunctionValue)
+    {
+        var root = FormulaParser<object?, object?, string>.CellFormulaA1(formula, formula, Instance);
+        var positions = new SortedDictionary<int, (string Prefix, Node? Optional)>();
+        FindFunctionValues(root as Node, null, isFunctionValue, positions);
+        return Insert(formula, positions);
+    }
+
+    private static string Insert(string formula, SortedDictionary<int, (string Prefix, Node? Optional)> positions)
+    {
         if (positions.Count == 0)
             return formula;
 
@@ -214,6 +234,38 @@ internal sealed class LocalNameVisitor : CollectVisitor<string>
             FindPositions(value.Node, value.Names, positions, value.Use.IsCalled);
 
         return uses;
+    }
+
+    private static void FindFunctionValues(Node? node, LocalNames<object?>? names, Func<string, bool> isFunctionValue, SortedDictionary<int, (string Prefix, Node? Optional)> positions)
+    {
+        // Text in brackets is a column or an optional parameter.
+        if (node is null || node.OptionalLength > 0)
+            return;
+
+        FormulaParser.EnsureSufficientStack();
+        var (start, name, isFunction, children, _) = node;
+        if (!isFunction && name is not null && !LocalNames<object?>.TryGetValue(names, name, out _) && isFunctionValue(name))
+            positions[start] = (FunctionLambda.Prefix, null);
+
+        var isLet = isFunction && IsFunction(name, "LET");
+        var hasNames = isLet || (isFunction && IsFunction(name, "LAMBDA"));
+        for (var i = 0; i < children.Count; ++i)
+        {
+            var child = children[i] as Node;
+
+            // LET has pairs of a name and a value. LAMBDA has only names before the result.
+            var isName = hasNames && i < children.Count - 1 && (!isLet || i % 2 == 0);
+            if (!isName)
+                FindFunctionValues(child, names, isFunctionValue, positions);
+            else if (child is { Name: { } localName, IsFunction: false })
+            {
+                // The value of a name can't use the name.
+                if (isLet)
+                    FindFunctionValues(children[++i] as Node, names, isFunctionValue, positions);
+
+                names = new LocalNames<object?>(names, LocalName.RemovePrefix(localName), null);
+            }
+        }
     }
 
     private static bool IsFunction(string? name, string function)

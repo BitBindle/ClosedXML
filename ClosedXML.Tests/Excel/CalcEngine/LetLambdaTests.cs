@@ -352,20 +352,6 @@ public class LetLambdaTests
         Assert.AreEqual(XLError.NumberInvalid, result);
     }
 
-    // The results are not recorded. IF does not read a reference in an array, so it uses no other argument.
-    [TestCase("LAMBDA(x,IF(OFFSET(A1,{0},0,2,1),1,2))(1)")]
-    [TestCase("LAMBDA(n,IF(OFFSET(A1,{0},0),F(n),2))(1)")]
-    [Issue("501")]
-    public void Reference_in_an_array_is_an_error_in_a_condition(string formula)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet();
-        wb.DefinedNames.Add("F", "LAMBDA(n,F(n+1))");
-        ws.Cell("A1").Value = true;
-        ws.Cell("C1").SetDynamicFormulaA1(formula);
-        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("C1").Value);
-    }
-
     [Test]
     [Issue("501")]
     public void Argument_that_needs_the_full_stack_stops_the_formula()
@@ -383,7 +369,8 @@ public class LetLambdaTests
     }
 
     // The size of the result comes from all arguments if the first one is an array. The repository DnaCalc/DnaCalc has the recorded results
-    // for IFERROR(5,{7;8}) and TYPE. The other results are not recorded.
+    // for TYPE, and a check workbook has the results of the other formulas. The results for a LAMBDA as the first argument, for IFNA in a
+    // LAMBDA and for GROUPBY are not recorded.
     [TestCase("IFERROR(5,{7;8})", 1, "5")]
     [TestCase("IFNA(5,{7;8})", 1, "5")]
     [TestCase("IFERROR(LAMBDA(x,x),{7;8})", 1, "#CALC!")]
@@ -393,6 +380,8 @@ public class LetLambdaTests
     [TestCase("IF({1},5,{1;2;3})", 3, "5")]
     [TestCase("IFERROR({5},{1;2;3})", 3, "5")]
     [TestCase("CHOOSE({1},5,{1;2;3})", 3, "5")]
+    [TestCase("IFNA({5},{1;2;3})", 3, "5")]
+    [TestCase("LAMBDA(x,IF({1},5,{1;2;3}))(1)", 3, "5")]
     [TestCase("LAMBDA(x,IFERROR({5},{1;2;3}))(1)", 3, "5")]
     [TestCase("LAMBDA(x,IFNA({5},{1;2;3}))(1)", 3, "5")]
     [TestCase("LAMBDA(x,CHOOSE({1},5,{1;2;3}))(1)", 3, "5")]
@@ -428,16 +417,22 @@ public class LetLambdaTests
         Assert.AreEqual(6, ws.Cell("A3").Value);
     }
 
-    // The recorded results of Excel in the repository DnaCalc/DnaCalc and in a check workbook. The recorded depth is 5000. Excel stops the
-    // complete formula, so no function gets the error.
+    // The recorded results of Excel in the repository DnaCalc/DnaCalc and in a check workbook. The recursion of DnaCalc has the depth 5000,
+    // and the recursion of the check workbook has no end. Excel stops the complete formula, so no function gets the error.
     [TestCase("IFERROR(f(f,5000),7)")]
     [TestCase("ISERROR(f(f,5000))")]
     [TestCase("ERROR.TYPE(f(f,5000))")]
     [TestCase("SWITCH(1,1,5,f(f,5000))")]
     [TestCase("SUMPRODUCT(LET(e,f(f,5000),ABS(5)))")]
+    [TestCase("IF({1},5,f(f,5000))")]
+    [TestCase("IFERROR({5},f(f,5000))")]
+    [TestCase("CHOOSE({2},f(f,5000),5)")]
+    [TestCase("IFS(TRUE,5,TRUE,f(f,5000))")]
+    [TestCase("XLOOKUP(1,{1,2},{5,6},f(f,5000))")]
     // These results are not recorded.
     [TestCase("IFERROR(MAP({1;2},LAMBDA(x,f(f,5000))),7)")]
     [TestCase("LAMBDA(x,1)(f(f,5000))")]
+    [TestCase("LET(h,LAMBDA(g,n,IF({1}*n=0,0,n+g(g,n-1))),h(h,3))")]
     [Issue("501")]
     public void Recursion_that_is_too_deep_stops_the_formula(string formula)
     {
@@ -453,7 +448,8 @@ public class LetLambdaTests
         Assert.AreEqual(8, ws.Cell("C1").Value);
     }
 
-    // Excel evaluates only the argument that the function uses.
+    // Excel evaluates only the argument that the function uses. A check workbook has the results for IF, IFERROR, IFNA and CHOOSE with a
+    // number as the first argument.
     [TestCase("IF(TRUE,5,F(1))")]
     [TestCase("IF(0,F(1),5)")]
     [TestCase("IF(FALSE,F(1))+5")]
@@ -486,7 +482,6 @@ public class LetLambdaTests
     [TestCase("LAMBDA(n,CHOOSE(IF(n=0,1,2),0,n+F(n-1)))", 5050)]
     [TestCase("LAMBDA(n,IFERROR(0/(n=0),n+F(n-1)))", 5050)]
     [TestCase("LAMBDA(n,IF(n,n+F(n-1)))", 5050)]
-    [TestCase("LAMBDA(n,IF({1}*n=0,0,n+F(n-1)))", 5050)]
     public void Recursion_stops_at_condition(string lambda, double expected)
     {
         using var wb = new XLWorkbook();

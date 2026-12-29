@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace ClosedXML.Excel.CalcEngine.Functions;
 
@@ -50,7 +51,7 @@ internal sealed class TimeSeries
         if (points.Count < 2)
             return XLError.DivisionByZero;
 
-        points.Sort(static (left, right) => left.Time.CompareTo(right.Time));
+        TimePointSort.Sort(CollectionsMarshal.AsSpan(points), ctx.CancellationToken);
         var times = GetDistinctTimes(ctx, points);
         if (times.Length < 2)
             return XLError.NumberInvalid;
@@ -62,14 +63,41 @@ internal sealed class TimeSeries
         if (TimelineStep.Find(intervals) is not { } step)
             return XLError.NumberInvalid;
 
+        var farCount = intervals.Count(interval => TimelineGrid.IsFar(interval, step.Length));
+        if (farCount > 0)
+        {
+            if (farCount >= intervals.Length - farCount)
+                return XLError.NumberInvalid;
+
+            // A time can be so large that a step before it is the same number. Excel has a number as the result of some of these timelines,
+            // but the rule is not known.
+            for (var i = 0; i < intervals.Length && farCount > 1; ++i)
+            {
+                if (TimelineGrid.IsFar(intervals[i], step.Length) && times[i + 1] - step.Length == times[i + 1])
+                    return XLError.DivisionByZero;
+            }
+
+            // The other intervals decide the positions.
+            step = new TimelineStep(step.Length, true);
+        }
+
         var period = CalendarPeriod.Find(ctx, step, times, intervals);
         ctx.ThrowIfCancelled();
         if (TimelineGrid.Create(ctx, times, step, period) is not { } grid)
             return XLError.NumberInvalid;
 
-        // Excel accepts 30% missing points.
         var positions = grid.Positions;
         var count = positions[^1] + 1;
+        var last = times[grid.Last];
+
+        // Excel counts the steps back from the last time. A large interval is only one step.
+        var first = farCount > 0 ? last - (count - 1) * step.Length : times[0];
+
+        // The last time is so large that the difference is lost in its digits.
+        if (first == last && farCount == 1)
+            return XLError.DivisionByZero;
+
+        // Excel accepts 30% missing points.
         var found = 1;
         for (var i = 1; i < positions.Length; ++i)
         {
@@ -81,7 +109,7 @@ internal sealed class TimeSeries
             return XLError.NumberInvalid;
 
         var values = GetValues(ctx, points, times, grid, step.Length, interpolates, aggregation);
-        return new TimeSeries(values, times[0], times[grid.Last], step.Length, period);
+        return new TimeSeries(values, first, last, step.Length, period);
     }
 
     /// <summary>
