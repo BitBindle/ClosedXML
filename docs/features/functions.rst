@@ -135,6 +135,11 @@ ClosedXML can evaluate formula functions.
    the number of sheets in the workbook. The value of ``"release"`` is ``16.0``. The other types describe the Excel application or its computer, for
    example ``"directory"`` and ``"system"``. Their result is ``#N/A``.
 
+.. note::
+   The cube functions and ``RTD`` need a data source outside of the workbook. The calculation has no access to it, so their result is ``#N/A``.
+   Excel has the same result if it can't find the connection or the program. An error in an argument has priority. A load of a file
+   keeps the results of the file until the next calculation of the formula.
+
 Standard functions
 ##################
 
@@ -147,25 +152,25 @@ Standard functions
 
    * - :rspan:`6` Cube
      - CUBEKPIMEMBER
-     - No
+     - **Yes**
 
    * - CUBEMEMBER
-     - No
+     - **Yes**
 
    * - CUBEMEMBERPROPERTY
-     - No
+     - **Yes**
 
    * - CUBERANKEDMEMBER
-     - No
+     - **Yes**
 
    * - CUBESET
-     - No
+     - **Yes**
 
    * - CUBESETCOUNT
-     - No
+     - **Yes**
 
    * - CUBEVALUE
-     - No
+     - **Yes**
 
    * - :rspan:`11` Database
      - DAVERAGE
@@ -673,7 +678,7 @@ Standard functions
      - **YES**
 
    * - RTD
-     - No
+     - **Yes**
 
    * - TRANSPOSE
      - **Yes**

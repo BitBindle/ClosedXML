@@ -510,14 +510,14 @@ public class LetLambdaTests
         Assert.AreEqual(expected, ws.EvaluateFormula("=" + formula).Value);
     }
 
-    [TestCase("LET(cubeset,1,CUBESET(cubeset))")]
-    [TestCase("_xlfn.LET(_xlpm.cubeset,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),CUBESET(4))")]
-    [TestCase("CUBEVALUE(4)")]
+    [TestCase("LET(copilot,1,COPILOT(copilot))")]
+    [TestCase("_xlfn.LET(_xlpm.copilot,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),COPILOT(4))")]
+    [TestCase("THAIDIGIT(4)")]
     public void Function_without_calculation_is_not_a_call_of_a_name(string formula)
     {
         using var wb = new XLWorkbook();
         var ws = AddNumbers(wb);
-        wb.DefinedNames.Add("CubeValue", "LAMBDA(x,x*2)");
+        wb.DefinedNames.Add("ThaiDigit", "LAMBDA(x,x*2)");
         ws.Cell("C1").FormulaA1 = formula;
         Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C1").Value);
         Assert.AreEqual(XLError.NameNotRecognized, ws.Evaluate(formula));

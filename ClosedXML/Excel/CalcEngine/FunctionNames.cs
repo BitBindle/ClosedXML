@@ -9,15 +9,6 @@ namespace ClosedXML.Excel.CalcEngine;
 internal static class FunctionNames
 {
     /// <summary>
-    /// The functions that are not future functions and that the calculation does not have.
-    /// </summary>
-    private static readonly string[] MissingFunctions =
-    [
-        "CUBEKPIMEMBER", "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
-        "RTD",
-    ];
-
-    /// <summary>
     /// Future functions that <see cref="XLConstants.FutureFunctionMap"/> does not have.
     /// </summary>
     private static readonly string[] OtherFutureFunctions =
@@ -33,7 +24,6 @@ internal static class FunctionNames
     {
         var names = new HashSet<string>(XLCalcEngine.GetFunctionTable().Names, XLHelper.FunctionComparer);
         names.UnionWith(XLConstants.FutureFunctionMap.Value.Keys);
-        names.UnionWith(MissingFunctions);
         names.UnionWith(OtherFutureFunctions);
         return names;
     });
