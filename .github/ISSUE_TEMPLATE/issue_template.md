@@ -21,7 +21,7 @@ If you answered `No`, please test with [the latest release](https://github.com/B
 
 **Version of ClosedXML**
 
-e.g. 0.107.3
+e.g. 0.108.0
 
 **What is the current behavior?**
 
@@ -33,7 +33,7 @@ Complete this.
 
 **Is this a regression from the previous version?**
 
-Regressions get higher priority. Test against the latest release of the previous minor version. Give the two versions that you tested. For 0.107, the previous version is 0.106 of the original project on nuget.org.
+Regressions get higher priority. Test against the latest release of the previous minor version. Give the two versions that you tested. For 0.108, the previous version is 0.107.
 
 ## Reproducibility
 **This is an important section. Read it carefully.**
