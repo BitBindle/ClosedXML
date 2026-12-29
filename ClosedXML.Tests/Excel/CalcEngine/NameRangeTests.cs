@@ -96,6 +96,39 @@ public class NameRangeTests
         Assert.AreEqual(copy, ws.Cell("C9").FormulaA1);
     }
 
+    // Excel for Windows gives the first result with the R1C1 reference style. The other results are not recorded.
+    [TestCase("LET(x1,5,x1+1)", "_xlfn.LET(_xlpm.x1,5,_xlpm.x1+1)", 6)]
+    [TestCase("LET(x1,RC[4],x1+1)", "_xlfn.LET(_xlpm.x1,G8,_xlpm.x1+1)", 11)]
+    [TestCase("LET(x1,LAMBDA(y,y*2),x1(RC[4]))", "_xlfn.LET(_xlpm.x1,_xlfn.LAMBDA(_xlpm.y,_xlpm.y*2),_xlpm.x1(G8))", 20)]
+    [TestCase("LAMBDA(x,[x1],x+x1)(1,2)", "_xlfn.LAMBDA(_xlpm.x,_xlop.x1,_xlpm.x+_xlpm.x1)(1,2)", 3)]
+    [TestCase("LET(x,RC[4],y,R[2]C[4],SUM(x:y))", "_xlfn.LET(_xlpm.x,G8,_xlpm.y,G10,SUM((_xlpm.x):_xlpm.y))", 60)]
+    [TestCase("SUM(tax:tax)", "SUM((tax):tax)", 10)]
+    [Issue("338")]
+    public void Name_in_the_R1C1_style_does_not_change_to_a_reference_of_the_A1_style(string formulaR1C1, string formulaA1, double expected)
+    {
+        using var wb = CreateWorkbook(out var ws);
+
+        ws.Cell("C8").FormulaR1C1 = formulaR1C1;
+
+        Assert.AreEqual(formulaA1, ws.Cell("C8").FormulaA1);
+        Assert.AreEqual(expected, ws.Cell("C8").Value);
+    }
+
+    // The results are not recorded.
+    [TestCase("SUM(G:G)", "SUM((G):G)")]
+    [TestCase("G8+1", "_xlpm.G8+1")]
+    [TestCase("SUM(G8:G10)", "SUM(_xlpm.G8:_xlpm.G10)")]
+    [Issue("338")]
+    public void Text_of_an_A1_reference_is_an_unknown_name_in_the_R1C1_style(string formulaR1C1, string formulaA1)
+    {
+        using var wb = CreateWorkbook(out var ws);
+
+        ws.Cell("C8").FormulaR1C1 = formulaR1C1;
+
+        Assert.AreEqual(formulaA1, ws.Cell("C8").FormulaA1);
+        Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C8").Value);
+    }
+
     [TestCase("LET(a,G8,SUM(a:G10))", "_xlfn.LET(_xlpm.a,G8,SUM(_xlpm.a:G10))")]
     [TestCase("SUM(tax:G10)", "SUM(tax:G10)")]
     [Issue("338")]
