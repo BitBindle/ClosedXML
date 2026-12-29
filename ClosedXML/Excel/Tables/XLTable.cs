@@ -2040,7 +2040,7 @@ namespace ClosedXML.Excel
                     if (newIndex is not null)
                     {
                         movedFields.Add(field);
-                        if (field.GetCustomTotalsRowFormula() is { } formula)
+                        if (field.ReadFormulaOfRemovedTotal() is { } formula)
                             _movedTotalsRowFormulas.Add(field, formula);
                     }
 
@@ -2815,7 +2815,7 @@ namespace ClosedXML.Excel
             XLCellShift? delete = totalsRowChanged < 0 ? null : new XLCellShift(Worksheet, tableArea.SliceFromBottom(1), false, true);
             foreach (var field in Fields.Cast<XLTableField>())
             {
-                if (field.GetCustomTotalsRowFormula() is not { } formula)
+                if (field.ReadFormulaOfRemovedTotal() is not { } formula)
                     continue;
 
                 formula.MoveTotalsRow(tableArea, newArea.BottomRow, delete, insert);

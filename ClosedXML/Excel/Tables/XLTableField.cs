@@ -403,14 +403,24 @@ namespace ClosedXML.Excel
         /// <summary>
         /// Keeps the formula of the user, because the table deletes the totals cell.
         /// </summary>
-        internal void KeepTotalsRowFormula() => HiddenTotalsRowFormula = GetCustomTotalsRowFormula();
+        internal void KeepTotalsRowFormula() => HiddenTotalsRowFormula = ReadFormulaOfRemovedTotal();
 
-        internal XLHiddenTotalsRowFormula? GetCustomTotalsRowFormula()
+        /// <summary>
+        /// Read the formula of the totals cell. Call the method before the table removes the cell or its formula.
+        /// </summary>
+        /// <returns>The custom formula, or <c>null</c> if the total has no custom formula.</returns>
+        internal XLHiddenTotalsRowFormula? ReadFormulaOfRemovedTotal()
         {
-            return totalsRowFunction == XLTotalsRowFunction.Custom
-                ? XLHiddenTotalsRowFormula.Create(table, (XLCell)table.ShownTotalsRow().Cell(Index + 1))
-                : null;
+            var cell = (XLCell)table.ShownTotalsRow().Cell(Index + 1);
+            _removedFormulaOfFunction = HasTotalWithFunction ? cell.Formula : null;
+            return totalsRowFunction == XLTotalsRowFunction.Custom ? XLHiddenTotalsRowFormula.Create(table, cell) : null;
         }
+
+        /// <summary>
+        /// The formula of a total with a function, while the sheet does not have the totals cell. It gives the type and the
+        /// attributes of the new formula. The function gives the text, because the name of the column can change.
+        /// </summary>
+        private XLCellFormula? _removedFormulaOfFunction;
 
         /// <summary>
         /// The custom formula of the user while the sheet does not have the totals cell.
@@ -422,6 +432,7 @@ namespace ClosedXML.Excel
             totalsRowLabel = field.totalsRowLabel;
             totalsRowFunction = field.totalsRowFunction;
             HiddenTotalsRowFormula = field.HiddenTotalsRowFormula?.CopyTo(table);
+            _removedFormulaOfFunction = field._removedFormulaOfFunction;
         }
 
         /// <summary>
@@ -474,6 +485,7 @@ namespace ClosedXML.Excel
             totalsRowLabel = null;
             totalsRowFunction = XLTotalsRowFunction.None;
             HiddenTotalsRowFormula = null;
+            _removedFormulaOfFunction = null;
         }
 
         /// <summary>
@@ -690,6 +702,11 @@ namespace ClosedXML.Excel
         /// <param name="tableName">The name of the table, or an empty text for a reference without the name.</param>
         internal string GetArgumentOfFunction(string tableName) => tableName + GetReferenceInTotal();
 
+        private XLCellFormula? GetIfOfFunction(XLCellFormula? formula)
+        {
+            return formula is not null && TryGetFunction(formula.A1, out var function, out _) && function == totalsRowFunction ? formula : null;
+        }
+
         internal void UpdateTableFieldTotalsRowFormula()
         {
             // A table that does not show the totals row keeps the function, but has no cell for the formula.
@@ -701,11 +718,13 @@ namespace ClosedXML.Excel
                 var code = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
                 var formula = $"SUBTOTAL({code},{argument})";
 
-                // The formula of the file keeps its type and its attributes, if the total keeps its function.
-                if (cell.Formula is { } source && TryGetFunction(source.A1, out var function, out _) && function == totalsRowFunction)
+                // The formula keeps its type and its attributes, if the total keeps its function.
+                if ((GetIfOfFunction(cell.Formula) ?? GetIfOfFunction(_removedFormulaOfFunction)) is { } source)
                     cell.WriteCopiedFormulaA1(source, formula);
                 else
                     cell.WriteFormulaA1(formula);
+
+                _removedFormulaOfFunction = null;
 
                 var lastCell = table.LastRow().Cell(Index + 1);
                 if (lastCell.DataType != XLDataType.Text)

@@ -163,6 +163,44 @@ public class AlwaysCalculateFormulaTests
         AssertSavedFormulas(wb, columnFormula, differentFormula, columnFormula);
     }
 
+    [Test]
+    public void Total_with_function_keeps_attributes_when_its_cell_changes(
+        [Values("<f ca=\"1\">SUBTOTAL(109,Old[First Number])</f>", "<f t=\"array\" aca=\"1\" ref=\"A3:A3\" ca=\"1\">SUBTOTAL(109,Old[First Number])</f>")] string formula,
+        [Values] bool isDynamic,
+        [Values("hide and show", "resize", "rename of hidden column", "copy with hidden totals row")] string change)
+    {
+        using var file = CreateFile(ws => AddTableWithTotal(ws, isDynamic), formula);
+        using var wb = new XLWorkbook(file);
+        var ws = wb.Worksheet(1);
+        var table = ws.Tables.Single();
+        var sheetPart = SheetPart;
+
+        switch (change)
+        {
+            case "hide and show":
+                table.SetShowTotalsRow(false).SetShowTotalsRow();
+                break;
+            case "resize":
+                table.Resize("A1:A5");
+                formula = formula.Replace("A3", "A5");
+                break;
+            case "rename of hidden column":
+                table.SetShowTotalsRow(false);
+                table.Field(0).Name = "Second Number";
+                table.SetShowTotalsRow();
+                formula = formula.Replace("First", "Second");
+                break;
+            default:
+                table.SetShowTotalsRow(false);
+                var copy = ws.CopyTo("Copy").Tables.Single().SetShowTotalsRow();
+                formula = formula.Replace("Old", copy.Name);
+                sheetPart = SecondSheetPart;
+                break;
+        }
+
+        AssertSavedFormulas(wb, [formula], sheetPart);
+    }
+
     /// <summary>
     /// The total has the name of the table only if the name of the column has a space.
     /// </summary>
@@ -206,8 +244,7 @@ public class AlwaysCalculateFormulaTests
 
         wb.Worksheet("Second").Tables.Single().Name = "New";
 
-        using var saved = PackageEditor.Save(wb);
-        CollectionAssert.AreEqual(new[] { formula.Replace("Old", "New") }, PackageEditor.ReadElements(saved, SecondSheetPart, "f"));
+        AssertSavedFormulas(wb, [formula.Replace("Old", "New")], SecondSheetPart);
     }
 
     [Test]
@@ -272,9 +309,11 @@ public class AlwaysCalculateFormulaTests
         return file;
     }
 
-    private static void AssertSavedFormulas(XLWorkbook wb, params string[] formulas)
+    private static void AssertSavedFormulas(XLWorkbook wb, params string[] formulas) => AssertSavedFormulas(wb, formulas, SheetPart);
+
+    private static void AssertSavedFormulas(XLWorkbook wb, string[] formulas, string sheetPart)
     {
         using var saved = PackageEditor.Save(wb);
-        CollectionAssert.AreEqual(formulas, PackageEditor.ReadElements(saved, SheetPart, "f").ToArray());
+        CollectionAssert.AreEqual(formulas, PackageEditor.ReadElements(saved, sheetPart, "f"));
     }
 }
