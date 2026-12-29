@@ -50,23 +50,19 @@ internal abstract class LambdaArray : ScalarArray
     internal AnyValue Call(CalcContext caller, AnyValue[] args)
     {
         caller.ThrowIfCancelled();
-        var isArrayCalculation = caller.IsArrayCalculation;
-        var isLetInArgument = caller.IsLetInArgument;
+        if (caller.LambdaDepth >= MaxDepth)
+            throw ExpressionParseException.CreateForRecursion();
+
+        // The filter of the exception runs before the inner calls restore the depth.
         var isOutermost = caller.LambdaDepth == 0;
         try
         {
-            if (caller.LambdaDepth >= MaxDepth)
-                throw new ExpressionParseException("A lambda calls itself too many times.") { IsTooDeep = true };
-
             return FirstResultArray.ToAll(Evaluate(caller, args));
         }
-        catch (ExpressionParseException ex) when (ex.IsTooDeep && isOutermost)
+        catch (ExpressionParseException ex) when (ex is { IsTooDeep: true, IsRecursion: false } && isOutermost)
         {
-            // The outermost call gets the error. If each call got it, a lambda with two calls of itself would
-            // go to the maximum depth again and again.
-            caller.IsArrayCalculation = isArrayCalculation;
-            caller.IsLetInArgument = isLetInArgument;
-            return XLError.NumberInvalid;
+            // The stack of the thread is full before the maximum depth.
+            throw ExpressionParseException.CreateForRecursion();
         }
     }
 
