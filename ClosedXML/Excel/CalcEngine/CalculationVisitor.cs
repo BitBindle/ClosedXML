@@ -85,16 +85,17 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Get the value of an operand. In a normal formula, a range has implicit intersection there. But Excel uses all cells of the range
-        /// that <c>TAKE</c> returns, e.g. in <c>SUM(TAKE(A1:A3,2)*2)</c>. <c>DROP</c> has the same rule, but the result for its range is not
-        /// recorded. See <see cref="FunctionDefinition.HasAllCellsForOperator"/>.
+        /// that some functions return, e.g. in <c>SUM(TAKE(A1:A3,2)*2)</c>. See <see cref="FunctionDefinition.HasAllCellsForOperator"/>.
         /// </summary>
-        private AnyValue GetOperand(CalcContext context, ValueNode node)
+        private AnyValue GetOperand(CalcContext context, ValueNode node) => GetAllCells(context, node, node.Accept(context, this));
+
+        private AnyValue GetAllCells(CalcContext context, ValueNode node, AnyValue value)
         {
-            var value = node.Accept(context, this);
             if (context.IsArrayCalculation || node is not FunctionNode function || !value.TryPickReference(out var reference, out _) || reference.IsSingleCell())
                 return value;
 
-            if (!_functions.TryGetFunc(function.Name, out var definition) || !definition.HasAllCellsForOperator)
+            // The operator or the function has the error for a range of sheets.
+            if (reference.IsThreeDimensional || !_functions.TryGetFunc(function.Name, out var definition) || !definition.HasAllCellsForOperator)
                 return value;
 
             return value.TryPickSingleOrMultiValue(out var single, out var array, context) ? single.ToAnyValue() : array;
@@ -143,6 +144,9 @@ namespace ClosedXML.Excel.CalcEngine
                     context.IsArrayCalculation = !fn.HasIntersectedArguments(context) && (isArrayCalculation || fn.IsArrayParameter(i, parameters.Count));
                     var isOmitted = parameters[i] is ScalarNode { Value.IsBlank: true };
                     var arg = fn.IsLambdaParameter(i, parameters.Count) ? GetFunctions(context, parameters[i]) : parameters[i].Accept(context, this);
+                    if (fn.UsesAllCells(i, parameters.Count))
+                        arg = GetAllCells(context, parameters[i], arg);
+
                     args[i] = fn.GetArgument(arg, isOmitted);
                     context.IsArrayCalculation = isArrayCalculation;
                     context.IsLetInArgument = isLetInArgument;

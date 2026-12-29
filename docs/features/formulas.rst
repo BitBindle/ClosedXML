@@ -355,15 +355,22 @@ The place that uses such a value selects the rule:
 
 * An operator for values, e.g. ``*`` or ``&``, a parameter for one value and the cell use only the first result. So
   ``SUM(IF({1;0},5,7)*2)`` is ``10``, and ``LET(x,{1;2},SUM(x*1))`` is ``1``.
-* If the first result is a range, it gets implicit intersection. So ``CHOOSE({1;1},A1:A2)&"x"`` is ``#VALUE!`` if the formula is not
+* If the first result is a range, it gets implicit intersection. ``XLOOKUP`` is an exception, see below. So ``CHOOSE({1;1},A1:A2)&"x"`` is ``#VALUE!`` if the formula is not
   in the row 1 or 2.
 * A parameter that accepts an array uses all results. So ``SUM(IF({1;0},5,7))`` is ``12``. ``TRANSPOSE`` is an exception.
 * An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all results.
   ``IXLWorksheet.Evaluate`` without a formula address also uses them.
 
-``TAKE`` can return a range. An operator uses all cells of this range, without implicit intersection. So ``SUM(TAKE(A1:A3,2)*2)`` uses
-two cells. The range that ``TRIMRANGE`` returns has implicit intersection. ClosedXML has the rule of ``TAKE`` also for ``DROP``, but the
-result of Excel for a range from ``DROP`` is not recorded.
+``TAKE``, ``DROP``, ``IFS``, ``SWITCH`` and ``XLOOKUP`` can return a range. An operator and a parameter for one value use all cells of
+this range, without implicit intersection. So ``SUM(TAKE(A1:A3,2)*2)`` and ``SUM(LEN(TAKE(A1:A3,2)))`` use two cells. The range that
+``IF``, ``CHOOSE`` or ``TRIMRANGE`` returns has implicit intersection. The same applies to a name of ``LET`` with a range.
+
+Some parameters for one value do not use all cells of this range:
+
+* The indexes of ``INDEX`` and the lookup value of ``VLOOKUP``, ``HLOOKUP`` and ``XLOOKUP`` have implicit intersection. The column number of
+  ``VLOOKUP`` and the row number of ``HLOOKUP`` have the same rule.
+* Functions that refuse a range, e.g. ``EDATE`` and ``MROUND``, give ``#VALUE!``. The field of a database function, e.g. ``DSUM``, also gives it.
+* The match type of ``MATCH`` gives ``#REF!``.
 
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
 ``INDEX`` uses the first item of an array in its arguments. ``VLOOKUP``, ``HLOOKUP`` and ``XLOOKUP`` use only the first lookup value,
@@ -385,7 +392,8 @@ The column number of ``VLOOKUP`` and the row number of ``HLOOKUP`` have an addit
 The match type of ``MATCH`` always uses the cell of a range in the same row or column, also in an array formula. If the range
 has no such cell or the cell has no number, the result is ``#REF!``.
 
-A range in an argument of one value is still the cell in the same row or column.
+In a normal formula, a different range in an argument of one value is still the cell in the same row or column. For the range of ``TAKE``, ``DROP``,
+``IFS``, ``SWITCH`` and ``XLOOKUP``, see above.
 
 ``TRANSPOSE`` also uses only this cell of a range in the normal formula of a cell, e.g. in ``SUMPRODUCT(TRANSPOSE(A1:A3*1))``.
 Use an array formula or a dynamic array formula to transpose the complete range. An array of constants does not change.

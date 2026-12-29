@@ -24,6 +24,7 @@ namespace ClosedXML.Excel.CalcEngine
             ce.RegisterFunction("XOR", 1, 254, Xor, FunctionFlags.Range | FunctionFlags.Future, AllowRange.All);
 
             ce.UseOneResultForOperator("IF");
+            ce.UseAllCellsForOperator("IFS", "SWITCH");
         }
 
         private static AnyValue And(CalcContext ctx, Span<AnyValue> args)
