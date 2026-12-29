@@ -144,15 +144,5 @@ namespace ClosedXML.Excel
                 Add(newRow, movedRow);
             }
         }
-
-        public void RemoveAll(Func<XLRow, Boolean> predicate)
-        {
-            foreach (var row in _dictionary.Values.Where(predicate).Where(row1 => !Deleted.ContainsKey(row1.RowNumber())))
-            {
-                Deleted.Add(row.RowNumber(), row);
-            }
-
-            _dictionary.RemoveAll(predicate);
-        }
     }
 }

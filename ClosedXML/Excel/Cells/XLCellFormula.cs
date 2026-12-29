@@ -108,10 +108,24 @@ namespace ClosedXML.Excel
         internal Boolean Input2Deleted => _flags.HasFlag(FormulaFlags.Input2Deleted);
 
         /// <summary>
-        /// Returns true, if the array formula has the always calculate array flag.
-        /// This property is meaningless, if called for non-array formula.
+        /// Does Excel always calculate the whole array? It is the attribute <c>aca</c> of the file.
+        /// This property is meaningless, if called for a formula that is not an array formula or a dynamic array formula.
         /// </summary>
-        internal Boolean AlwaysCalculateArray => _flags.HasFlag(FormulaFlags.AlwaysCalculateArray);
+        internal Boolean AlwaysCalculateArray
+        {
+            get => _flags.HasFlag(FormulaFlags.AlwaysCalculateArray);
+            set => SetFlag(FormulaFlags.AlwaysCalculateArray, value);
+        }
+
+        /// <summary>
+        /// Does Excel always calculate the cell? It is the attribute <c>ca</c> of the file. Excel sets it for a formula with
+        /// a volatile function. The save sets it for each data table, so this property is meaningless for a data table.
+        /// </summary>
+        internal Boolean AlwaysCalculateCell
+        {
+            get => _flags.HasFlag(FormulaFlags.AlwaysCalculateCell);
+            set => SetFlag(FormulaFlags.AlwaysCalculateCell, value);
+        }
 
         /// <summary>
         /// Is it a dynamic array formula? The formula is in one cell and has the type <see cref="FormulaType.Normal"/>.
@@ -214,13 +228,17 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Create a formula of one cell with a different text. A dynamic array formula stays dynamic.
+        /// Create a formula of one cell with a different text and the same flags. A dynamic array formula stays dynamic.
         /// </summary>
         /// <param name="formulaA1">Formula in A1 form. Shouldn't start with <c>=</c>.</param>
         internal XLCellFormula WithA1(string formulaA1)
         {
             Debug.Assert(Type == FormulaType.Normal, "An array formula and a data table have more than one cell.");
-            return IsDynamic ? DynamicA1(formulaA1) : NormalA1(formulaA1);
+            return new XLCellFormula(formulaA1)
+            {
+                Type = FormulaType.Normal,
+                _flags = _flags
+            };
         }
 
         /// <summary>
@@ -319,8 +337,7 @@ namespace ClosedXML.Excel
             None = 0,
 
             /// <summary>
-            /// For Array formula. Not fully clear from documentation, but seems to be some kind of dirty flag.
-            /// Current excel just writes <c>ca="1"</c> to each cell of array formula for cases described in the DOC.
+            /// For an array formula and a dynamic array formula. The attribute <c>aca</c> of the file.
             /// </summary>
             AlwaysCalculateArray = 1,
 
@@ -351,7 +368,14 @@ namespace ClosedXML.Excel
             /// For a formula of one cell. The formula has the dynamic array flag in the cell metadata.
             /// </summary>
             Dynamic = 32,
+
+            /// <summary>
+            /// For each type of formula except a data table. The attribute <c>ca</c> of the file.
+            /// </summary>
+            AlwaysCalculateCell = 64,
         }
+
+        private void SetFlag(FormulaFlags flag, bool value) => _flags = value ? _flags | flag : _flags & ~flag;
 
         /// <summary>
         /// Get a lazy initialized AST for the formula.
@@ -546,6 +570,7 @@ namespace ClosedXML.Excel
             var originR1C1 = FormulaConverter.ToR1C1(A1, origin.Row, origin.Column);
             var targetA1 = FormulaConverter.ToA1(originR1C1, destination.Row, destination.Column);
             var copy = Array(targetA1, range, AlwaysCalculateArray);
+            copy.AlwaysCalculateCell = AlwaysCalculateCell;
             copy.IsDirty = true;
             return copy;
         }

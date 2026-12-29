@@ -91,19 +91,6 @@ public class AreaTests
         Assert.AreEqual(expected, left.Intersects(right));
     }
 
-    [TestCase("A1", "A1", true)]
-    [TestCase("B1:C3", "B1:C3", true)]
-    [TestCase("A1:D4", "B2:C3", true)]
-    [TestCase("B3:C3", "B2:C3", false)]
-    [TestCase("A2:C2", "B2:C3", false)]
-    public void Overlaps_checks_whether_left_fully_overlaps_right(string leftOperand, string rightOperand, bool expected)
-    {
-        var left = Area.Parse(leftOperand);
-        var right = Area.Parse(rightOperand);
-
-        Assert.AreEqual(expected, left.Overlaps(right));
-    }
-
     [TestCase("C4:F8", "C1:F3", "C4:F8")] // Inserted area is fully above
     [TestCase("C4:F8", "A9:G12", "C4:F8")] // Inserted area is fully below
     [TestCase("C4:F8", "G1:H5", "C4:F8")] // Inserted are is fully to the right

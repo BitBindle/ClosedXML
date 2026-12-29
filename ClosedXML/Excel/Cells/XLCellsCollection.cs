@@ -161,16 +161,6 @@ namespace ClosedXML.Excel
             }
         }
 
-        internal IEnumerable<XLCell> GetCellsInColumn(Int32 column)
-        {
-            return GetCells(1, column, XLHelper.MaxRowNumber, column);
-        }
-
-        internal IEnumerable<XLCell> GetCellsInRow(Int32 row)
-        {
-            return GetCells(row, 1, row, XLHelper.MaxColumnNumber);
-        }
-
         /// <summary>
         /// Get cell or null, if cell is not used.
         /// </summary>

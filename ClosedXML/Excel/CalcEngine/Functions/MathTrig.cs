@@ -143,41 +143,6 @@ namespace ClosedXML.Excel.CalcEngine
 
         #endregion Register
 
-        public static double ASinh(double x)
-        {
-            return Math.Log(x + Math.Sqrt(x * x + 1.0));
-        }
-
-        public static double DegreesToGrads(double degrees)
-        {
-            return degrees / 9.0 * 10.0;
-        }
-
-        public static double DegreesToRadians(double degrees)
-        {
-            return Math.PI / 180.0 * degrees;
-        }
-
-        public static double GradsToDegrees(double grads)
-        {
-            return grads / 10.0 * 9.0;
-        }
-
-        public static double GradsToRadians(double grads)
-        {
-            return grads / 200.0 * Math.PI;
-        }
-
-        public static double RadiansToDegrees(double radians)
-        {
-            return 180.0 / Math.PI * radians;
-        }
-
-        public static double RadiansToGrads(double radians)
-        {
-            return radians / Math.PI * 200.0;
-        }
-
         /// <summary>
         /// Get the result of a function that can be too large for a number.
         /// </summary>

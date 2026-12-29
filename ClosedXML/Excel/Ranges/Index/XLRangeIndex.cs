@@ -281,7 +281,7 @@ namespace ClosedXML.Excel.Ranges.Index
 
         protected override Quadrant CreateQuadTree()
         {
-            return new Quadrant<T>();
+            return new Quadrant();
         }
     }
 }

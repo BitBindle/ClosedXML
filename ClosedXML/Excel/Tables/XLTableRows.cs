@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -73,13 +72,6 @@ namespace ClosedXML.Excel
             foreach (XLTableRow container in _ranges)
                 cells.Add(container.RangeAddress);
             return cells;
-        }
-
-        public IXLCells CellsUsed(Boolean includeFormats)
-        {
-            return CellsUsed(includeFormats
-                ? XLCellsUsedOptions.All
-                : XLCellsUsedOptions.AllContents);
         }
 
         public IXLCells CellsUsed(XLCellsUsedOptions options)

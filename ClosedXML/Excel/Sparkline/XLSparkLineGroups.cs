@@ -72,19 +72,6 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Add a copy of an existing sparkline group to the specified worksheet
-        /// </summary>
-        /// <param name="sparklineGroupToCopy">The sparkline group to copy</param>
-        /// <param name="targetWorksheet">The worksheet the sparkline group is being added to</param>
-        /// <returns>The new sparkline group added</returns>
-        public IXLSparklineGroup AddCopy(IXLSparklineGroup sparklineGroupToCopy, IXLWorksheet targetWorksheet)
-        {
-            var sparklineGroup = new XLSparklineGroup(targetWorksheet, sparklineGroupToCopy);
-            _sparklineGroups.Add(sparklineGroup);
-            return sparklineGroup;
-        }
-
-        /// <summary>
         /// Copy this sparkline group to a different worksheet
         /// </summary>
         /// <param name="targetSheet">The worksheet to copy the sparkline group to</param>

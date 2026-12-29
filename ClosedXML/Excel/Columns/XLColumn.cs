@@ -553,11 +553,6 @@ namespace ClosedXML.Excel
             return Range(rangeAddress);
         }
 
-        public IXLRangeColumn Range(int firstRow, int lastRow)
-        {
-            return Range(firstRow, 1, lastRow, 1).Column(1);
-        }
-
         private XLColumn ColumnShift(Int32 columnsToShift)
         {
             return Worksheet.Column(ColumnNumber() + columnsToShift);

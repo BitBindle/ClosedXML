@@ -304,11 +304,6 @@ namespace ClosedXML.Excel
             return (XLTable)Worksheet.Table(this, name, true, true);
         }
 
-        public IXLTable CreateTable(String name, Boolean setAutofilter)
-        {
-            return Worksheet.Table(this, name, true, setAutofilter);
-        }
-
         public IXLRange CopyTo(IXLCell target)
         {
             base.CopyTo((XLCell)target);

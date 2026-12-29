@@ -203,11 +203,6 @@ namespace ClosedXML.Excel
             return Math.Max(XLHelper.MinColumnNumber, Math.Min(XLHelper.MaxColumnNumber, columnNumber));
         }
 
-        internal static int TrimRowNumber(int rowNumber)
-        {
-            return Math.Max(XLHelper.MinRowNumber, Math.Min(XLHelper.MaxRowNumber, rowNumber));
-        }
-
         public static bool IsValidColumn(string column)
         {
             if (String.IsNullOrWhiteSpace(column))
@@ -412,45 +407,6 @@ namespace ClosedXML.Excel
             return rows;
         }
 
-        [GeneratedRegex(
-      @"(?<=\W)(?<one>\$?[a-zA-Z]{1,3}\$?\d{1,7})(?=\W)" // A1
-    + @"|(?<=\W)(?<two>\$?\d{1,7}:\$?\d{1,7})(?=\W)" // 1:1
-    + @"|(?<=\W)(?<three>\$?[a-zA-Z]{1,3}:\$?[a-zA-Z]{1,3})(?=\W)")] // A:A
-        private static partial Regex A1RegexRelative { get; }
-
-        private static string Evaluator(Match match, Int32 row, String column)
-        {
-            if (match.Groups["one"].Success)
-            {
-                var split = match.Groups["one"].Value.Split('$');
-                if (split.Length == 1) return column + row; // A1
-                if (split.Length == 3) return match.Groups["one"].Value; // $A$1
-                var a = XLAddress.Create(match.Groups["one"].Value);
-                if (split[0].Length == 0) return "$" + a.ColumnLetter + row; // $A1
-                return column + "$" + a.RowNumber;
-            }
-
-            if (match.Groups["two"].Success)
-                return ReplaceGroup(match.Groups["two"].Value, row.ToString());
-
-            return ReplaceGroup(match.Groups["three"].Value, column);
-        }
-
-        private static String ReplaceGroup(String value, String item)
-        {
-            var split = value.Split(':');
-            String ret1 = split[0].StartsWith("$") ? split[0] : item;
-            String ret2 = split[1].StartsWith("$") ? split[1] : item;
-            return ret1 + ":" + ret2;
-        }
-
-        internal static String ReplaceRelative(String value, Int32 row, String column)
-        {
-            var oldValue = ">" + value + "<";
-            var newVal = A1RegexRelative.Replace(oldValue, m => Evaluator(m, row, column));
-            return newVal.Substring(1, newVal.Length - 2);
-        }
-
         public static Boolean AreEqual(Double d1, Double d2)
         {
             return Math.Abs(d1 - d2) < Epsilon;
@@ -588,8 +544,6 @@ namespace ClosedXML.Excel
 
         internal static double PixelsToPoints(double pixels, double dpi) => pixels * 72d / dpi;
 
-        internal static double PointsToPixels(double points, double dpi) => points * dpi / 72d;
-
         /// <summary>
         /// Convert size in pixels to a size in NoC (number of characters).
         /// </summary>
@@ -646,11 +600,6 @@ namespace ClosedXML.Excel
         internal static int WidthToPixels(double width, int mdw)
         {
             return (width * mdw).RoundToInt();
-        }
-
-        internal static double PixelsToWidth(double width, int mdw)
-        {
-            return Math.Truncate(width * mdw * 256) / 256d;
         }
 
         /// <summary>

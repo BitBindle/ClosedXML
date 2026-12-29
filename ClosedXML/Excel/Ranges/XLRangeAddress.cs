@@ -236,21 +236,6 @@ namespace ClosedXML.Excel
             return Contains(in xlAddress);
         }
 
-        /// <summary>
-        /// Does this range contains whole another range?
-        /// </summary>
-        public bool ContainsWhole(IXLRangeAddress range)
-        {
-            if (!range.IsValid)
-                return false;
-
-            return
-                range.FirstAddress.ColumnNumber >= FirstAddress.ColumnNumber &&
-                range.FirstAddress.RowNumber >= FirstAddress.RowNumber &&
-                range.LastAddress.ColumnNumber <= LastAddress.ColumnNumber &&
-                range.LastAddress.RowNumber <= LastAddress.RowNumber;
-        }
-
         internal IXLRangeAddress WithoutWorksheet()
         {
             return new XLRangeAddress(

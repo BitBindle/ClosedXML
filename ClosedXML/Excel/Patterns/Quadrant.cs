@@ -361,42 +361,4 @@ namespace ClosedXML.Excel.Patterns
 
         #endregion Private Methods
     }
-
-    /// <summary>
-    /// A generic version of <see cref="Quadrant"/>
-    /// </summary>
-    internal class Quadrant<T> : Quadrant
-        where T:IXLAddressable
-    {
-        public new IEnumerable<T>? Ranges => base.Ranges?.Cast<T>();
-
-        public bool Add(T range)
-        {
-            return base.Add(range);
-        }
-
-        public new IEnumerable<T> GetAll()
-        {
-            return base.GetAll().Cast<T>();
-        }
-
-        public new IEnumerable<T> GetIntersectedRanges(IXLRangeAddress rangeAddress)
-        {
-            return base.GetIntersectedRanges(rangeAddress).Cast<T>();
-        }
-
-        public new IEnumerable<T> GetIntersectedRanges(IXLAddress address)
-        {
-            return base.GetIntersectedRanges(address).Cast<T>();
-        }
-
-        public bool Remove(T range)
-        {
-            return Remove(range.RangeAddress);
-        }
-        public IEnumerable<T> RemoveAll(Predicate<T> predicate)
-        {
-            return base.RemoveAll(r => predicate((T) r)).Cast<T>();
-        }
-    }
 }

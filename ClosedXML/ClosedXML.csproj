@@ -44,4 +44,6 @@
   <ItemGroup>
     <ProjectReference Include="..\ClosedXML.IO\ClosedXML.IO.csproj" />
   </ItemGroup>
+
+  <Import Project="..\ClosedXML.DocFilter\ClosedXML.DocFilter.targets" />
 </Project>

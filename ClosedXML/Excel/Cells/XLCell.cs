@@ -1952,7 +1952,7 @@ namespace ClosedXML.Excel
 
             // Do not use the setter of the formula, because it reads the data tables of the sheet. At this point, a data
             // table can already have its new range, but its formula is still in the old cell.
-            Formula = formula.IsDynamic ? formula.WithA1(shiftedFormulaA1) : CreateNormalFormula(shiftedFormulaA1, isUserText: false);
+            Formula = formula.WithA1(formula.IsDynamic ? shiftedFormulaA1 : GetFileFormula(shiftedFormulaA1, isUserText: false));
             InvalidateFormula();
         }
 

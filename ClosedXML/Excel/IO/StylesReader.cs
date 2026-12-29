@@ -21,8 +21,6 @@ internal partial class StylesReader
     private readonly XLNumberFormat _defaultNumberFormat;
     private readonly XLFillFormatValue _defaultFillFormat;
     private readonly XLBorderFormatValue _defaultBorderFormat;
-    private readonly XLAlignmentFormatValue _defaultAlignmentFormat;
-    private readonly XLProtectionFormatValue _defaultProtectionFormat;
     private XLFontFormatValue _defaultFontFormat;
 
     // Currently read CT_TableStyle element
@@ -44,8 +42,6 @@ internal partial class StylesReader
         _defaultFontFormat = styles.DefaultNormalStyle.Font;
         _defaultFillFormat = styles.DefaultNormalStyle.Fill;
         _defaultBorderFormat = styles.DefaultNormalStyle.Border;
-        _defaultAlignmentFormat = styles.DefaultNormalStyle.Alignment;
-        _defaultProtectionFormat = styles.DefaultNormalStyle.Protection;
     }
 
     internal void Load()

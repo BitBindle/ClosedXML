@@ -2794,8 +2794,14 @@ namespace ClosedXML.Excel.IO
                         {
                             xml.WriteStartElement("f", Main2006SsNs);
                             xml.WriteAttributeString("t", "array");
+                            if (xlFormula.AlwaysCalculateArray)
+                                xml.WriteAttributeString("aca", TrueValue);
+
                             var formulaReference = xlCell.FormulaReference ?? throw new InvalidOperationException("The array formula has no range.");
                             xml.WriteAttributeString("ref", formulaReference.ToStringRelative());
+                            if (xlFormula.AlwaysCalculateCell)
+                                xml.WriteAttributeString("ca", TrueValue);
+
                             xml.WriteString(GetFormulaText(xlCell));
                             xml.WriteEndElement(); // f
                         }
@@ -2803,6 +2809,9 @@ namespace ClosedXML.Excel.IO
                     else
                     {
                         xml.WriteStartElement("f", Main2006SsNs);
+                        if (xlFormula.AlwaysCalculateCell)
+                            xml.WriteAttributeString("ca", TrueValue);
+
                         xml.WriteString(GetFormulaText(xlCell));
                         xml.WriteEndElement(); // f
                     }

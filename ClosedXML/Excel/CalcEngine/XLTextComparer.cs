@@ -25,8 +25,6 @@ internal sealed class XLTextComparer : StringComparer
     /// </summary>
     private const string Marks = "'-\u2212\u2010\u2011\u2027\u2043\u2012\u2013\u2014\u2015";
 
-    private const char SoftHyphen = '\u00AD';
-
     /// <summary>
     /// The spaces and the symbols in the order of Excel. A text that ends is before each of them, and a digit is after
     /// them.

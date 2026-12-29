@@ -12,6 +12,7 @@ ClosedXML is a .NET library that reads and writes Excel files (`.xlsx`, `.xlsm`)
 | `ClosedXML` | The library. Targets `net10.0`. |
 | `ClosedXML.IO` | Low-level readers and writers for the package parts. Targets `net10.0`. |
 | `ClosedXML.IO.CodeGen` | Code generator for `ClosedXML.IO`. |
+| `ClosedXML.DocFilter` | Build tool. It removes the internal members from the XML documentation of the packages. |
 | `ClosedXML.Tests` | NUnit tests. Targets `net10.0`. |
 | `ClosedXML.Examples` | Examples. Some tests use them. |
 | `ClosedXML.Sandbox` | Console application for manual experiments. |

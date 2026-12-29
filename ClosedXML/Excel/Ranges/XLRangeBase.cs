@@ -733,17 +733,6 @@ namespace ClosedXML.Excel
             return RangeAddress.LastAddress.RowNumber - RangeAddress.FirstAddress.RowNumber + 1;
         }
 
-        public Int32 RowCount(XLCellsUsedOptions cellsUsedOptions)
-        {
-            var lcu = LastCellUsed(cellsUsedOptions);
-            if (lcu == null) return 0;
-
-            var fcu = FirstCellUsed(cellsUsedOptions);
-            if (fcu == null) return 0;
-
-            return lcu.Address.RowNumber - fcu.Address.RowNumber + 1;
-        }
-
         public Int32 RowNumber()
         {
             return RangeAddress.FirstAddress.RowNumber;
@@ -752,17 +741,6 @@ namespace ClosedXML.Excel
         public Int32 ColumnCount()
         {
             return RangeAddress.LastAddress.ColumnNumber - RangeAddress.FirstAddress.ColumnNumber + 1;
-        }
-
-        public Int32 ColumnCount(XLCellsUsedOptions cellsUsedOptions)
-        {
-            var lcu = LastCellUsed(cellsUsedOptions);
-            if (lcu == null) return 0;
-
-            var fcu = FirstCellUsed(cellsUsedOptions);
-            if (fcu == null) return 0;
-
-            return lcu.Address.ColumnNumber - fcu.Address.ColumnNumber + 1;
         }
 
         public Int32 ColumnNumber()

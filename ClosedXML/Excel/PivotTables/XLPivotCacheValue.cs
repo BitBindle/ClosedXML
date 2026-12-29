@@ -76,19 +76,6 @@ namespace ClosedXML.Excel
             return new XLPivotCacheValue(XLPivotCacheValueType.String, BitConverter.Int64BitsToDouble(index));
         }
 
-        internal static XLPivotCacheValue ForText(string text, Dictionary<string, int> stringMap, List<string> storage)
-        {
-            if (!stringMap.TryGetValue(text, out var index))
-            {
-                index = storage.Count;
-                storage.Add(text);
-                stringMap.Add(text, index);
-                return new XLPivotCacheValue(XLPivotCacheValueType.String, BitConverter.Int64BitsToDouble(index));
-            }
-
-            return new XLPivotCacheValue(XLPivotCacheValueType.String, BitConverter.Int64BitsToDouble(index));
-        }
-
         /// <summary>
         /// Get the item of a pivot cache for the value of a cell. A date and a time with the same number are one item.
         /// </summary>
