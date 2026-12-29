@@ -728,18 +728,13 @@ item, row or column.
    ws.Cell("F1").SetDynamicFormulaA1("BYROW(A1:C9,SUM)");
    ws.Cell("G1").SetDynamicFormulaA1("SCAN(0,A1:A9,LAMBDA(total,x,total+x))");
 
-* The name of a function can replace the lambda. A file has the prefix ``_xleta.`` for it. A set of a cell formula or
-  of a defined name adds the prefix if the formula calls the function in one of these ways:
-
-  * The name is an argument that ``MAP``, ``GROUPBY`` or a similar function calls.
-  * The name is the value of a name of ``LET``, e.g. ``LET(f,ABS,f(-2))``.
-  * ``IF`` or ``CHOOSE`` selects the function, e.g. ``IF(A1,SUM,MAX)(1,2)``.
-  * The name is an argument of a lambda in the same place, e.g. ``LAMBDA(f,f(-2))(ABS)``.
-
-* In other places, the calculation looks for a defined name and for a table first, e.g. for ``Rate`` in ``A1*Rate``. If there is none,
-  the name is the function. So ``TYPE(SUM)`` is ``128``, and ``LET(g,LAMBDA(f,f(4)),g(SQRT))`` is ``2``. A save of a cell formula or of a
-  defined name then adds the prefix. The formula of a conditional format or of a data validation needs the prefix. If a table with the text
-  comes after the formula, the name is ``#NAME?``.
+* The name of a function can replace the lambda. It is also a value in other places, so ``TYPE(SUM)`` is ``128``, and
+  ``LET(g,LAMBDA(f,f(4)),g(SQRT))`` is ``2``.
+* The calculation looks for a defined name and for a table first, e.g. for ``Rate`` in ``A1*Rate`` or for ``Even`` in ``MAP(A1:A9,Even)``. If
+  there is none, the name is the function. If a table with the text comes after the formula, the name is ``#NAME?``.
+  A name with the prefix ``_xleta.`` is always the function.
+* A file has the prefix ``_xleta.`` for a function without a call. A save of a cell formula or of a defined name adds it. The formula of a
+  conditional format or of a data validation needs the prefix.
 * ``GROUPBY`` and ``PIVOTBY`` accept several functions only if ``HSTACK`` or ``VSTACK`` is directly the argument, not in a
   name of ``LET``.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.
@@ -784,8 +779,8 @@ The argument ``function`` accepts the name of a function or a lambda.
    ws.Cell("H1").SetDynamicFormulaA1("GROUPBY(A1:A9,B1:B9,LAMBDA(x,MAX(x)-MIN(x)))");
 
 * A file has the prefix ``_xleta.`` for the name of a function as an argument, e.g.
-  ``_xlfn.GROUPBY(A1:A9,B1:B9,_xleta.SUM)``. A set of a cell formula or of a defined name adds the prefix. If a
-  defined name has the same name as a function, the formula uses the function.
+  ``_xlfn.GROUPBY(A1:A9,B1:B9,_xleta.SUM)``. A save of a cell formula or of a defined name adds the prefix. If a
+  defined name has the same name as a function, the formula uses the defined name.
 * ``HSTACK(SUM,COUNT)`` calculates several functions. ``VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})`` also gives the
   texts above the results.
 * Functions below each other, e.g. ``VSTACK(SUM,COUNT)``, give one row for each group and function. A column after the row

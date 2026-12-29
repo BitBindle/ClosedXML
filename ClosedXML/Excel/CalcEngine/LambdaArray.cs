@@ -129,7 +129,7 @@ internal sealed class FormulaLambda : LambdaArray
 
     internal override string Label => "CUSTOM";
 
-    internal override bool HasSameResultForBlankCells => PositionVisitor.IsIndependentOfPosition(_node, _localNames);
+    internal override bool HasSameResultForBlankCells => PositionVisitor.IsIndependentOfPosition(_node, _localNames, _context);
 
     protected override AnyValue Evaluate(CalcContext caller, AnyValue[] args)
     {
