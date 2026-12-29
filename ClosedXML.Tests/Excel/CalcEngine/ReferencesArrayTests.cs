@@ -148,6 +148,8 @@ public class ReferencesArrayTests
     [TestCase("LOOKUP(2,{1;2},OFFSET(B1,{0;1},0))", "20")]
     [TestCase("OFFSET(A1,{0;-1},0)", "#VALUE!;#REF!")]
     [TestCase("SUBTOTAL(9,OFFSET(A1,{0;-1},0))", "1;#REF!")]
+    [TestCase("SUBTOTAL(9,OFFSET(A1,{-1;-2},0))", "#REF!;#REF!")]
+    [TestCase("SUM(SUMIF(INDIRECT({\"Missing!A1\",\"Missing!B1\"}),1))", "#REF!")]
     [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{\">1\",\">2\"})", "1,0;2,1")]
     [TestCase("COUNTIF(OFFSET(A1,{0;1},0,2),{1;2;3})", "1;1;#N/A")]
     [TestCase("SUM(+OFFSET(A1,{0;1;2},0,2))", "#VALUE!")]

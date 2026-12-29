@@ -1296,9 +1296,12 @@ namespace ClosedXML.Excel.CalcEngine
                     return error;
 
                 // An option to skip errors does not skip a reference or an array of an array. An error of a value is before the error
-                // of an array.
+                // of an array. A lambda is an error value.
                 List<double> numbers = [];
-                var hasArray = args[2].TryPickArray(out var referenceValues) && NestedArray.ContainsArray(referenceValues, ctx);
+                if (args[2].TryPickArray(out var referenceValues) && referenceValues.HasReferences)
+                    args[2] = referenceValues = NestedArray.ReadLambdas(referenceValues, ctx);
+
+                var hasArray = referenceValues is not null && NestedArray.ContainsArray(referenceValues, ctx);
                 if (hasArray)
                     args[2] = referenceValues = NestedArray.Replace(referenceValues!, string.Empty, ctx);
 

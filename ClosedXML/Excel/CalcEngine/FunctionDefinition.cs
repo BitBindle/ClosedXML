@@ -257,6 +257,7 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args, bool isFunctionValue = false)
         {
             ReadFirstValuesOfGroupResults(args);
+            ReadFunctions(ctx, args);
 
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
@@ -340,10 +341,26 @@ namespace ClosedXML.Excel.CalcEngine
             ReadFirstValuesOfGroups(args, ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup));
 
             ReadFirstValuesOfGroupResults(args);
+            ReadFunctions(ctx, args);
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args, isFunctionValue);
             return Call(ctx, args, callItems: true);
+        }
+
+        /// <summary>
+        /// Change an array that can have functions to one value for the <see cref="LambdaParameter"/>, e.g. for <c>GROUPBY</c>.
+        /// </summary>
+        private void ReadFunctions(CalcContext ctx, Span<AnyValue> args)
+        {
+            for (var i = 0; LambdaParameter is not null && i < args.Length; ++i)
+            {
+                ref var arg = ref args[i];
+                if (!IsLambdaParameter(i, args.Length) || !arg.TryPickArray(out var array) || !NestedArray.ContainsLambda(array, ctx))
+                    continue;
+
+                arg = LambdaArray.TryGet(arg, out var lambda) ? lambda : new FunctionTable(array);
+            }
         }
 
         /// <summary>
@@ -398,6 +415,13 @@ namespace ClosedXML.Excel.CalcEngine
                 }
 
                 var items = GetReferenceItems(i, args.Length);
+                if (items is ReferenceItems.Each or ReferenceItems.EachInArrayFormula && NestedArray.ContainsLambda(array, ctx) && !array.ContainsReference(ctx))
+                {
+                    // An array of functions and values has no reference, so it is a usual array for a function such as COUNTIF.
+                    arg = ReferencesArray.Read(array, ReferenceItems.Text, ctx);
+                    continue;
+                }
+
                 if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
                     continue;
 
@@ -434,6 +458,15 @@ namespace ClosedXML.Excel.CalcEngine
                 }
             }
 
+            // A function that moves items keeps all of them, e.g. INDEX.
+            if (NestedArrayItems != NestedArrayItems.NotAvailableError && items is not (ReferenceItems.Text or ReferenceItems.NumberError or ReferenceItems.NotAvailableError))
+                return array;
+
+            // The other functions have a value for an array. A lambda is an error for them.
+            array = NestedArray.ReadLambdas(array, ctx);
+            if (!NestedArray.ContainsArray(array, ctx))
+                return array;
+
             // FREQUENCY uses only the bins before the first array.
             if (NestedArrayItems == NestedArrayItems.NotAvailableError)
                 return paramIndex <= LastReferenceItems ? GetOtherError(ctx, args) ?? XLError.NoValueAvailable : NestedArray.ReadValuesBeforeArray(array, ctx);
@@ -442,14 +475,13 @@ namespace ClosedXML.Excel.CalcEngine
             {
                 ReferenceItems.Text => NestedArray.Replace(array, string.Empty, ctx),
                 ReferenceItems.NumberError => NestedArray.Replace(array, XLError.NumberInvalid, ctx),
-                ReferenceItems.NotAvailableError => NestedArray.Replace(array, XLError.NoValueAvailable, ctx),
-                _ => array,
+                _ => NestedArray.Replace(array, XLError.NoValueAvailable, ctx),
             };
         }
 
         /// <summary>
         /// Get the first error of the arguments that is not the value of an array or of a reference in an array. A text argument that
-        /// is not a number is also an error.
+        /// is not a number is also an error, and a lambda in an array too.
         /// </summary>
         private static XLError? GetOtherError(CalcContext ctx, Span<AnyValue> args)
         {
@@ -467,7 +499,11 @@ namespace ClosedXML.Excel.CalcEngine
                         ctx.ThrowIfCancelled();
                         for (var column = 0; column < array.Width; ++column)
                         {
-                            if (array.GetItem(row, column).TryPickError(out var error))
+                            var item = array.GetItem(row, column);
+                            if (item.IsLambda)
+                                return XLError.Calculation;
+
+                            if (item.TryPickError(out var error))
                                 return error;
                         }
                     }
@@ -576,6 +612,10 @@ namespace ClosedXML.Excel.CalcEngine
                 if (!IsItemParameter(i, args.Length) && arg.IsReference)
                     continue;
 
+                // The only item of an array can be a lambda.
+                if (IsItemParameter(i, args.Length) && LambdaArray.TryGet(arg, out var lambda))
+                    arg = lambda;
+
                 // Each item gets the lambda, not its error value.
                 if (arg.IsLambda || HasResultForEachReference(i, args))
                     continue;
@@ -627,7 +667,7 @@ namespace ClosedXML.Excel.CalcEngine
                     var itemResult = InvokeForItem(row, column);
                     if (itemResult.IsLambda)
                     {
-                        // An array of values can't have a lambda.
+                        // The result of this calculation has only values.
                         result[row, column] = XLError.Calculation;
                         continue;
                     }
@@ -670,7 +710,14 @@ namespace ClosedXML.Excel.CalcEngine
                         continue;
                     }
 
-                    var item = arg.GetArray()[row, column];
+                    var array = arg.GetArray();
+                    if (array.HasReferences && array.GetItem(row, column) is { IsLambda: true } function)
+                    {
+                        itemArg[i] = function;
+                        continue;
+                    }
+
+                    var item = array[row, column];
                     itemArg[i] = keepsSingleValue && item.IsBlank && !isOmitted[i]
                         ? new ScalarArray(item, 1, 1)
                         : item.ToAnyValue();

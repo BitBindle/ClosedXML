@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using ClosedXML.Parser;
 
 namespace ClosedXML.Excel.CalcEngine;
@@ -41,6 +42,22 @@ internal abstract class LambdaArray : ScalarArray
     /// The text that describes the lambda in the result of a function, e.g. <c>SUM</c>.
     /// </summary>
     internal abstract string Label { get; }
+
+    /// <summary>
+    /// Get the lambda from a value. An array with one item can have a lambda, e.g. <c>TAKE(HSTACK(SUM,MAX),1,1)</c>.
+    /// </summary>
+    internal static bool TryGet(in AnyValue value, [NotNullWhen(true)] out LambdaArray? lambda)
+    {
+        lambda = null;
+        if (!value.TryPickArray(out var array))
+            return false;
+
+        lambda = array as LambdaArray;
+        if (lambda is null && array is { HasReferences: true, Width: 1, Height: 1 } && array.GetItem(0, 0).TryPickArray(out var item))
+            lambda = item as LambdaArray;
+
+        return lambda is not null;
+    }
 
     /// <summary>
     /// Call the lambda.
@@ -203,8 +220,8 @@ internal sealed class FunctionLambda : LambdaArray
 }
 
 /// <summary>
-/// The functions of an argument such as <c>HSTACK(SUM,COUNT)</c>. An array of values can't contain a lambda, so only the
-/// parameter <see cref="FunctionDefinition.LambdaParameter"/> gets this value.
+/// The array with the functions of <c>GROUPBY</c> or <c>PIVOTBY</c>, e.g. <c>HSTACK(SUM,COUNT)</c>. It is one value for the parameter
+/// <see cref="FunctionDefinition.LambdaParameter"/>, so the function does not calculate a result for each item.
 /// </summary>
 internal sealed class FunctionTable : ScalarArray
 {
@@ -225,11 +242,11 @@ internal sealed class FunctionTable : ScalarArray
     /// The functions. The array is empty if the first row and the first column also have values, or if both have several functions.
     /// </param>
     /// <param name="labels">
-    /// The items of the second row or column, e.g. the texts of <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c>. Excel does not
-    /// read more rows or columns.
+    /// The items of the second row or column, e.g. the texts of <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c>. An item can also be a
+    /// function. Excel does not read more rows or columns.
     /// </param>
     /// <param name="isVertical">Are the functions below each other, e.g. in <c>VSTACK(SUM,COUNT)</c>?</param>
-    internal void Read(CalcContext ctx, out LambdaArray[] functions, out ScalarValue[]? labels, out bool isVertical)
+    internal void Read(CalcContext ctx, out LambdaArray[] functions, out AnyValue[]? labels, out bool isVertical)
     {
         functions = GetFunctions(ctx, isColumn: false);
         isVertical = false;
@@ -250,9 +267,13 @@ internal sealed class FunctionTable : ScalarArray
         if (functions.Length == 0 || (isVertical ? _items.Width : _items.Height) == 1)
             return;
 
-        labels = ctx.AllocateArray<ScalarValue>(functions.Length);
+        labels = ctx.AllocateArray<AnyValue>(functions.Length);
         for (var i = 0; i < labels.Length; ++i)
-            labels[i] = isVertical ? _items[i, 1] : _items[1, i];
+        {
+            var (y, x) = isVertical ? (i, 1) : (1, i);
+            var item = _items.GetItem(y, x);
+            labels[i] = item.IsLambda ? item : _items[y, x].ToAnyValue();
+        }
     }
 
     private LambdaArray[] GetFunctions(CalcContext ctx, bool isColumn)
@@ -273,7 +294,7 @@ internal sealed class FunctionTable : ScalarArray
 }
 
 /// <summary>
-/// A function as the item of a <see cref="FunctionTable"/>. As a value, it is <c>#CALC!</c>, as in other arrays.
+/// A lambda as the item of an array, e.g. of <c>HSTACK(SUM,MAX)</c>. The value of the item is <c>#CALC!</c>, as in the cell of a lambda.
 /// </summary>
 internal sealed class FunctionItem : ScalarArray
 {
@@ -284,6 +305,8 @@ internal sealed class FunctionItem : ScalarArray
     {
         _function = function;
     }
+
+    public override bool HasReferences => true;
 
     public override AnyValue GetItem(int y, int x) => _function;
 }

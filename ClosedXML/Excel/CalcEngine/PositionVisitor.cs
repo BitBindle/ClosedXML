@@ -83,9 +83,11 @@ internal static class PositionVisitor
                 return false;
         }
 
-        // The value of a local name can be a lambda from outside, so only a lambda in the call is known.
+        // The value of a local name can be a lambda from outside, so only a lambda in the call is known. An item of an array can also be such
+        // a lambda, and a function such as MAP calls it.
         return !LambdaFunctions.CallsLastArgument(function.Name) || function.Parameters[^1] is LambdaNode ||
-               (function.Parameters[^1] is NameNode { Prefix: null } name && TryGetFunction(name.Name, names, scope, out _));
+               (function.Parameters[^1] is NameNode { Prefix: null } name && TryGetFunction(name.Name, names, scope, out var calledFunction) &&
+                !LambdaFunctions.CallsLastArgument(calledFunction));
     }
 
     /// <summary>

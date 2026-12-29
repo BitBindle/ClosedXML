@@ -68,7 +68,7 @@ internal static class GroupedArrays
         var result = ctx.AllocateArray<ScalarValue>((int)height, (int)width);
         var row = 0;
         if (columns.HasLabelRow)
-            FillRow(result, row++, firstColumn, i => columns.GetLabel(i));
+            FillLabelRow(ctx, result, ref items, row++, firstColumn, columns);
 
         if (source.ShowsHeaders)
         {
@@ -79,7 +79,7 @@ internal static class GroupedArrays
         var valueNames = GetValueNames(values, columns, source);
         foreach (var line in rowAxis.Lines)
         {
-            FillLineLabels(result, row, rowAxis, line, rowKeys.Width, columns, valueNames);
+            FillLineLabels(ctx, result, ref items, row, rowAxis, line, rowKeys.Width, columns, valueNames);
             for (var i = 0; i < columns.Items.Length; ++i)
             {
                 var (y, x) = columns.GetPosition(i);
@@ -168,7 +168,7 @@ internal static class GroupedArrays
 
         row += columnKeys.Width;
         if (columns.HasLabelRow)
-            FillRow(result, row++, firstColumn, i => columns.GetLabel(i % columns.LineWidth));
+            FillLabelRow(ctx, result, ref items, row++, firstColumn, columns);
 
         if (hasHeaderRow)
         {
@@ -185,7 +185,7 @@ internal static class GroupedArrays
         var valueNames = GetValueNames(values, columns, source);
         foreach (var line in hasRows ? rowAxis.Lines : [])
         {
-            FillLineLabels(result, row, rowAxis, line, rowKeys.Width, columns, valueNames);
+            FillLineLabels(ctx, result, ref items, row, rowAxis, line, rowKeys.Width, columns, valueNames);
             var column = firstColumn;
             if (columns.Items.Length < lineWidth)
                 FillEmpty(result, row, column);
@@ -218,18 +218,13 @@ internal static class GroupedArrays
     /// </summary>
     private static void Write(CalcContext ctx, ScalarValue[,] values, ref AnyValue[,]? items, int row, int column, AnyValue result)
     {
-        values[row, column] = GetValue(result);
+        values[row, column] = NestedArray.GetValue(result);
         if (result.IsScalarType)
             return;
 
         items ??= ctx.AllocateArray<AnyValue>(values.GetLength(0), values.GetLength(1));
         items[row, column] = result;
     }
-
-    /// <summary>
-    /// Get the value that a cell shows for a result of the function.
-    /// </summary>
-    private static ScalarValue GetValue(AnyValue result) => result.TryPickScalar(out var value, out _) ? value : XLError.IncompatibleValue;
 
     private static AnyValue CreateResult(ScalarValue[,] values, AnyValue[,]? items)
     {
@@ -255,6 +250,16 @@ internal static class GroupedArrays
     {
         for (var column = 0; column < result.GetLength(1); ++column)
             result[row, column] = column < firstColumn ? string.Empty : getValue(column - firstColumn);
+    }
+
+    /// <summary>
+    /// Fill the row with the names of the functions, or with the items that replace them.
+    /// </summary>
+    private static void FillLabelRow(CalcContext ctx, ScalarValue[,] result, ref AnyValue[,]? items, int row, int firstColumn, Columns columns)
+    {
+        FillRow(result, row, firstColumn, static _ => string.Empty);
+        for (var column = firstColumn; column < result.GetLength(1); ++column)
+            Write(ctx, result, ref items, row, column, columns.GetLabel((column - firstColumn) % columns.LineWidth));
     }
 
     private static void FillEmpty(ScalarValue[,] result, int row, int firstColumn)
@@ -314,13 +319,13 @@ internal static class GroupedArrays
     /// <summary>
     /// Fill the cells before the results of a line. The result has a row for each function, if the functions are below each other.
     /// </summary>
-    private static void FillLineLabels(ScalarValue[,] result, int row, Axis axis, Line line, int keyCount, Columns columns, ScalarValue[] valueNames)
+    private static void FillLineLabels(CalcContext ctx, ScalarValue[,] result, ref AnyValue[,]? items, int row, Axis axis, Line line, int keyCount, Columns columns, ScalarValue[] valueNames)
     {
         for (var i = 0; i < columns.LineHeight; ++i)
         {
             axis.FillLabels(line, (column, label) => result[row + i, column] = label);
             if (columns.IsVertical)
-                result[row + i, keyCount] = columns.GetLabel(i);
+                Write(ctx, result, ref items, row + i, keyCount, columns.GetLabel(i));
 
             if (valueNames.Length > 0)
                 result[row + i, keyCount + 1] = valueNames[i];
@@ -408,7 +413,7 @@ internal static class GroupedArrays
             return false;
 
         LambdaArray[] functions = array is LambdaArray lambda ? [lambda] : [];
-        ScalarValue[]? labels = null;
+        AnyValue[]? labels = null;
         var isVertical = false;
         (array as FunctionTable)?.Read(ctx, out functions, out labels, out isVertical);
         if (functions.Length == 0)
@@ -436,11 +441,11 @@ internal static class GroupedArrays
     /// <summary>
     /// Get the names of the functions. Several lambdas have a number after the name.
     /// </summary>
-    private static ScalarValue[] GetNames(LambdaArray[] functions)
+    private static AnyValue[] GetNames(LambdaArray[] functions)
     {
         var hasSeveralLambdas = functions.Count(static x => x is FormulaLambda) > 1;
         var number = 0;
-        return System.Array.ConvertAll<LambdaArray, ScalarValue>(
+        return System.Array.ConvertAll<LambdaArray, AnyValue>(
             functions,
             x => hasSeveralLambdas && x is FormulaLambda ? FormattableString.Invariant($"{x.Label}{++number}") : x.Label);
     }
@@ -630,11 +635,11 @@ internal static class GroupedArrays
     /// The results of a line and of a column of the groups. They are next to each other or below each other.
     /// </summary>
     /// <param name="Items">The functions and the columns with their values.</param>
-    /// <param name="Labels">The names of the functions, or the texts that replace them.</param>
+    /// <param name="Labels">The names of the functions, or the items that replace them.</param>
     /// <param name="HasLabels">Does the result have the names of functions that are next to each other?</param>
     /// <param name="IsVertical">Are the functions below each other? Then the result always has their names.</param>
     /// <param name="ValueCount">The number of columns with values.</param>
-    private readonly record struct Columns(Column[] Items, ScalarValue[] Labels, bool HasLabels, bool IsVertical, int ValueCount)
+    private readonly record struct Columns(Column[] Items, AnyValue[] Labels, bool HasLabels, bool IsVertical, int ValueCount)
     {
         internal bool HasOneFunction => Labels.Length == 1;
 
@@ -666,7 +671,7 @@ internal static class GroupedArrays
 
         internal (int Row, int Column) GetPosition(int item) => IsVertical ? (item, 0) : (0, item);
 
-        internal ScalarValue GetLabel(int item) => Labels[HasOneFunction ? 0 : item];
+        internal AnyValue GetLabel(int item) => Labels[HasOneFunction ? 0 : item];
 
         /// <summary>
         /// Record a different result in Excel, if one function has a text next to it and there are several columns with values. Excel

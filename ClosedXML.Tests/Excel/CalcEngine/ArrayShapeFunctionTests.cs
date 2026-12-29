@@ -169,7 +169,7 @@ public class ArrayShapeFunctionTests
         Assert.AreEqual(expected, GetSpill(ws.Cell("R6")));
     }
 
-    // An array can't have a lambda, but a result with only the lambda keeps it.
+    // A result that has only the lambda is the lambda.
     [TestCase("TAKE(LAMBDA(x,x+1),1)(2)", 3)]
     [TestCase("LET(f,CHOOSECOLS(LAMBDA(x,x+1),1),f(2))", 3)]
     [TestCase("LET(f,HSTACK(LAMBDA(x,x+1)),f(2))", 3)]
