@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -176,7 +177,6 @@ public class LetLambdaTests
     [TestCase("IF({TRUE;FALSE},LAMBDA(x,x),1)", XLError.Calculation, 1)]
     [TestCase("CHOOSE({1;2},LAMBDA(x,x),1)", XLError.Calculation, 1)]
     [TestCase("IFERROR({1;#N/A},LAMBDA(x,x))", 1, XLError.Calculation)]
-    [TestCase("IFERROR(LAMBDA(x,x),{1;2})", XLError.Calculation, XLError.Calculation)]
     [TestCase("XLOOKUP({1;9},{1;2},{3;4},LAMBDA(x,x))", 3, XLError.Calculation)]
     [TestCase("{1;2}+LAMBDA(x,x)", XLError.IncompatibleValue, XLError.IncompatibleValue)]
     [TestCase("ROUND({1;2},LAMBDA(x,x))", XLError.IncompatibleValue, XLError.IncompatibleValue)]
@@ -323,7 +323,7 @@ public class LetLambdaTests
         var thread = new Thread(() =>
         {
             result = ws.Evaluate("F(1)");
-            next = ws.Evaluate("SUM(1,2)+IFERROR(F(1),5)");
+            next = ws.Evaluate("SUM(1,2)+IFERROR(5,F(1))");
         }, 512 * 1024);
         thread.Start();
         thread.Join();
@@ -334,9 +334,154 @@ public class LetLambdaTests
         Assert.AreEqual(XLError.NumberInvalid, ws.Cell("A1").Value);
     }
 
+    // The lambda is in the formula itself, so all calls have the same context.
+    [TestCase("LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),IFERROR(f(f,5000),7))")]
+    [TestCase("LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),IFERROR(LAMBDA(x,x)(f(f,5000)),7))")]
+    [TestCase("SUM(MAP({1;2},LAMBDA(x,IFERROR(F(x),7))))")]
+    [Issue("501")]
+    public void Recursion_that_fills_the_stack_stops_the_formula(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("F", "LAMBDA(n,F(n+1))");
+
+        XLCellValue result = Blank.Value;
+        var thread = new Thread(() => result = ws.Evaluate(formula), 512 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.AreEqual(XLError.NumberInvalid, result);
+    }
+
+    [Test]
+    [Issue("501")]
+    public void Argument_that_needs_the_full_stack_stops_the_formula()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        var formula = "IFERROR(LAMBDA(x,x)(" + string.Join("+", Enumerable.Repeat("1", 3000)) + "),5)";
+        Assert.AreEqual(3000, ws.Evaluate(formula));
+
+        XLCellValue result = Blank.Value;
+        var thread = new Thread(() => result = ws.Evaluate(formula), 256 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.AreEqual(XLError.NumberInvalid, result);
+    }
+
+    // The size of the result comes from all arguments if the first one is an array. The repository DnaCalc/DnaCalc has the recorded results
+    // for TYPE, and a check workbook has the results of the other formulas. The results for a LAMBDA as the first argument, for IFNA in a
+    // LAMBDA and for GROUPBY are not recorded.
+    [TestCase("IFERROR(5,{7;8})", 1, "5")]
+    [TestCase("IFNA(5,{7;8})", 1, "5")]
+    [TestCase("IFERROR(LAMBDA(x,x),{7;8})", 1, "#CALC!")]
+    [TestCase("IFNA(LAMBDA(x,x),{7;8})", 1, "#CALC!")]
+    [TestCase("TYPE(IF({TRUE},1,2))", 1, "64")]
+    [TestCase("TYPE(IFERROR({5},0))", 1, "64")]
+    [TestCase("IF({1},5,{1;2;3})", 3, "5")]
+    [TestCase("IFERROR({5},{1;2;3})", 3, "5")]
+    [TestCase("CHOOSE({1},5,{1;2;3})", 3, "5")]
+    [TestCase("IFNA({5},{1;2;3})", 3, "5")]
+    [TestCase("LAMBDA(x,IF({1},5,{1;2;3}))(1)", 3, "5")]
+    [TestCase("LAMBDA(x,IFERROR({5},{1;2;3}))(1)", 3, "5")]
+    [TestCase("LAMBDA(x,IFNA({5},{1;2;3}))(1)", 3, "5")]
+    [TestCase("LAMBDA(x,CHOOSE({1},5,{1;2;3}))(1)", 3, "5")]
+    [TestCase("IF(TAKE(GROUPBY({\"m\";\"n\"},{4;6},LAMBDA(x,{3,9,4}),0,0),1,-1),5,6)", 1, "5")]
+    [TestCase("LAMBDA(n,IF(TAKE(GROUPBY({\"m\";\"n\"},{4;6},LAMBDA(x,{3,9,4}),0,0),1,-1),n,6))(5)", 1, "5")]
+    [Issue("501")]
+    public void Unused_argument_can_have_an_effect_on_the_size_of_the_result(string formula, int rows, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").SetDynamicFormulaA1(formula);
+        ws.RecalculateAllFormulas();
+        Assert.AreEqual(expected, ws.Cell("A1").Value.ToString(CultureInfo.InvariantCulture));
+        Assert.AreEqual(rows, ws.CellsUsed().Count());
+    }
+
+    // Excel calculates a formula if its evaluation does not get to the circular reference. The repository DnaCalc/DnaCalc has this rule for
+    // IF. The results of the other functions are not recorded.
+    [TestCase("IF(FALSE,{0},5)")]
+    [TestCase("IFERROR(5,{0})")]
+    [TestCase("IFNA(5,{0})")]
+    [TestCase("CHOOSE(2,{0},5)")]
+    [Issue("501")]
+    public void Circular_reference_in_an_argument_that_is_not_used_is_not_an_error(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = formula.Replace("{0}", "A1");
+        ws.Cell("A2").FormulaA1 = formula.Replace("{0}", "A3");
+        ws.Cell("A3").FormulaA1 = "A2+1";
+        Assert.AreEqual(5, ws.Cell("A1").Value);
+        Assert.AreEqual(5, ws.Cell("A2").Value);
+        Assert.AreEqual(6, ws.Cell("A3").Value);
+    }
+
+    // The recorded results of Excel in the repository DnaCalc/DnaCalc and in a check workbook. The recursion of DnaCalc has the depth 5000,
+    // and the recursion of the check workbook has no end. Excel stops the complete formula, so no function gets the error.
+    [TestCase("IFERROR(f(f,5000),7)")]
+    [TestCase("ISERROR(f(f,5000))")]
+    [TestCase("ERROR.TYPE(f(f,5000))")]
+    [TestCase("SWITCH(1,1,5,f(f,5000))")]
+    [TestCase("SUMPRODUCT(LET(e,f(f,5000),ABS(5)))")]
+    [TestCase("IF({1},5,f(f,5000))")]
+    [TestCase("IFERROR({5},f(f,5000))")]
+    [TestCase("CHOOSE({2},f(f,5000),5)")]
+    [TestCase("IFS(TRUE,5,TRUE,f(f,5000))")]
+    [TestCase("XLOOKUP(1,{1,2},{5,6},f(f,5000))")]
+    // These results are not recorded.
+    [TestCase("IFERROR(MAP({1;2},LAMBDA(x,f(f,5000))),7)")]
+    [TestCase("LAMBDA(x,1)(f(f,5000))")]
+    [TestCase("LET(h,LAMBDA(g,n,IF({1}*n=0,0,n+g(g,n-1))),h(h,3))")]
+    [Issue("501")]
+    public void Recursion_that_is_too_deep_stops_the_formula(string formula)
+    {
+        const string recursion = "LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),{0})";
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        ws.Cell("A1").FormulaA1 = recursion.Replace("{0}", formula);
+        ws.Cell("B1").SetDynamicFormulaA1(recursion.Replace("{0}", formula));
+        ws.Cell("C1").FormulaA1 = "IFERROR(A1,8)";
+        Assert.AreEqual(XLError.NumberInvalid, ws.Cell("A1").Value);
+        Assert.AreEqual(XLError.NumberInvalid, ws.Cell("B1").Value);
+        Assert.AreEqual(XLError.NumberInvalid, ws.Evaluate(recursion.Replace("{0}", formula)));
+        Assert.AreEqual(8, ws.Cell("C1").Value);
+    }
+
+    // Excel evaluates only the argument that the function uses. A check workbook has the results for IF, IFERROR, IFNA and CHOOSE with a
+    // number as the first argument.
+    [TestCase("IF(TRUE,5,F(1))")]
+    [TestCase("IF(0,F(1),5)")]
+    [TestCase("IF(FALSE,F(1))+5")]
+    [TestCase("IFERROR(5,F(1))")]
+    [TestCase("IFNA(5,F(1))")]
+    [TestCase("IFERROR(IFNA(#N/A,5),F(1))")]
+    [TestCase("CHOOSE(2.9,F(1),5,F(2))")]
+    [TestCase("IFERROR(CHOOSE(3,F(1),F(2)),5)")]
+    [TestCase("IFERROR(CHOOSE(\"x\",F(1),F(2)),5)")]
+    [TestCase("IFERROR(IFNA(#REF!,F(1)),5)")]
+    [TestCase("IFERROR(IF(\"x\",F(1),F(2)),5)")]
+    [TestCase("LET(g,IFERROR(LAMBDA(x,x+1),F(1)),g(4))")]
+    [TestCase("LET(g,IFNA(LAMBDA(x,x+1),F(1)),g(4))")]
+    [TestCase("IFERROR(IF(LAMBDA(x,x),F(1),2),5)")]
+    [TestCase("LAMBDA(n,IFERROR(IF(LAMBDA(x,x),F(n),2),n))(5)")]
+    [TestCase("IFERROR(CHOOSE(LAMBDA(x,x),F(1),2),5)")]
+    [Issue("501")]
+    public void Recursion_in_an_argument_that_is_not_used_has_no_effect(string formula)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("F", "LAMBDA(n,F(n+1))");
+        ws.Cell("A1").FormulaA1 = formula;
+        ws.Cell("B1").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(5, ws.Cell("A1").Value);
+        Assert.AreEqual(5, ws.Cell("B1").Value);
+    }
+
     [TestCase("LAMBDA(n,IF(n=0,0,n+F(n-1)))", 5050)]
+    [TestCase("LAMBDA(n,CHOOSE(IF(n=0,1,2),0,n+F(n-1)))", 5050)]
+    [TestCase("LAMBDA(n,IFERROR(0/(n=0),n+F(n-1)))", 5050)]
     [TestCase("LAMBDA(n,IF(n,n+F(n-1)))", 5050)]
-    [TestCase("LAMBDA(n,IF({1}*n=0,0,n+F(n-1)))", 5050)]
     public void Recursion_stops_at_condition(string lambda, double expected)
     {
         using var wb = new XLWorkbook();

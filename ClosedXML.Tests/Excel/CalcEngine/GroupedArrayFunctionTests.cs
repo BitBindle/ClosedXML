@@ -455,7 +455,7 @@ public class GroupedArrayFunctionTests
         wb.DefinedNames.Add("Endless", "LAMBDA(x,Endless(x)+1)");
         ws.Cell("A1").SetDynamicFormulaA1("GROUPBY({\"a\";\"b\"},{1;2},Endless,0,0)");
         ws.RecalculateAllFormulas();
-        Assert.AreEqual("a|#NUM!;b|#NUM!", GetText(ws, "A1"));
+        Assert.AreEqual("#NUM!", GetText(ws, "A1"));
     }
 
     // A function is an argument only with its prefix, but a local name and a defined name stay as they are
