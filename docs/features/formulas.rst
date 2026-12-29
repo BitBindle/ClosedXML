@@ -661,11 +661,13 @@ which found them with recorded results of Excel. The file ``THIRD-PARTY-NOTICES.
 
    ws.Cell("D1").FormulaA1 = "FORECAST.ETS(DATE(2027,1,1),B2:B37,A2:A37)";
 
-* The points can be in any order. A step can also be a month, a quarter, a half year or a number of years.
+* The points can be in any order. The sort of a large timeline is slow for some orders. A cancellation token stops it.
+* A step can also be a month, a quarter, a half year or a number of years.
 * The timeline can have 30% missing points. More missing points, or intervals without a usual length, give ``#NUM!``.
 * The timeline and the values can have at most 1,048,576 cells each. This is one full column. More cells give ``#NUM!``. Excel
   has no documented limit.
-* If more than one value has the same time, the last digit of a result can be different from Excel.
+* If an interval is larger than 2,147,483,647 steps, it counts as one step. If a time is so large that the step is lost in its
+  digits, the result can be ``#DIV/0!`` or different from Excel.
 * Two seasons can have almost the same quality. Then Excel can select the other one.
 * The intervals of a timeline can be very different, for example 25, 995, 881, 3024 and 995 days. Then the result can be
   different from Excel.

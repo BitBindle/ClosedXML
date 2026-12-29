@@ -50,7 +50,14 @@ internal sealed class TimelineGrid
     internal static TimelineGrid? Create(CalcContext ctx, double[] times, TimelineStep step, CalendarPeriod? period)
     {
         // Such a timeline has more than 30% missing points. The rounding of an interval removes less than half a step.
-        if ((times[^1] - times[0]) / step.Length > 2d * times.Length)
+        var steps = 0d;
+        for (var i = 1; i < times.Length; ++i)
+        {
+            var interval = times[i] - times[i - 1];
+            steps += IsFar(interval, step.Length) ? 1 : interval / step.Length;
+        }
+
+        if (steps > 2d * times.Length)
             return null;
 
         var grid = new TimelineGrid(ctx, times, step.Length);
@@ -69,6 +76,11 @@ internal sealed class TimelineGrid
         return grid;
     }
 
+    /// <summary>
+    /// Is an interval too large for a number of steps with 32 bits? Excel counts it as one step.
+    /// </summary>
+    internal static bool IsFar(double interval, double step) => interval / step >= 2147483648d;
+
     private static int Round(double value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
 
     /// <summary>
@@ -82,7 +94,7 @@ internal sealed class TimelineGrid
         {
             var steps = (_times[i] - _times[anchor]) / _step;
             var isAtEnd = i >= _times.Length - 2;
-            var count = steps is 0.5 or 1.5 && !isAtEnd ? (int)steps : Round(steps);
+            var count = IsFar(_times[i] - _times[i - 1], _step) ? 1 : steps is 0.5 or 1.5 && !isAtEnd ? (int)steps : Round(steps);
             Positions[i] = Positions[i - 1] + count;
             if (count > 0)
                 last = i;
