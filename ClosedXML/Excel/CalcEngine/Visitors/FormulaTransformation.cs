@@ -88,6 +88,29 @@ internal static partial class FormulaTransformation
         if (!workbook.WorksheetsInternal.Any<XLWorksheet>(static x => x.Tables.Any<XLTable>()))
             return false;
 
+        return MightContainName(formula, GetTablePredicate(workbook));
+
+        // A separate method, so that a workbook without tables needs no memory for the delegate.
+        static NamePredicate GetTablePredicate(XLWorkbook workbook) => name => HasTable(workbook, name);
+
+        static bool HasTable(XLWorkbook workbook, ReadOnlySpan<char> name)
+        {
+            foreach (var sheet in workbook.WorksheetsInternal)
+            {
+                if (sheet.Tables.Contains(name))
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Can the formula have a name that agrees with the <paramref name="predicate"/>? The name of a function with its arguments and the
+    /// name of a sheet do not count. The method does not parse the formula, so it can also find a name that is not in the formula.
+    /// </summary>
+    private static bool MightContainName(ReadOnlySpan<char> formula, NamePredicate predicate)
+    {
         var brackets = 0;
         for (var i = 0; i < formula.Length;)
         {
@@ -116,9 +139,9 @@ internal static partial class FormulaTransformation
                 while (i < formula.Length && IsNameCharacter(formula[i]))
                     i++;
 
-                // A function, a sheet or a table with a column has one of the characters.
-                var isOther = char.IsAsciiDigit(c) || (i < formula.Length && formula[i] is '(' or '!' or '[');
-                if (!isOther && HasTable(workbook, formula[start..i]))
+                // A function, a sheet or a table with a column has one of the characters. A reference can have a dollar sign.
+                var isOther = char.IsAsciiDigit(c) || (i < formula.Length && formula[i] is '(' or '!' or '[' or '$') || (start > 0 && formula[start - 1] == '$');
+                if (!isOther && predicate(formula[start..i]))
                     return true;
             }
             else
@@ -128,17 +151,6 @@ internal static partial class FormulaTransformation
         }
 
         return false;
-
-        static bool HasTable(XLWorkbook workbook, ReadOnlySpan<char> name)
-        {
-            foreach (var sheet in workbook.WorksheetsInternal)
-            {
-                if (sheet.Tables.Contains(name))
-                    return true;
-            }
-
-            return false;
-        }
 
         static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || char.IsSurrogate(c) || char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark || c is '_' or '.' or '\\' or '?';
     }
@@ -168,6 +180,55 @@ internal static partial class FormulaTransformation
     /// </summary>
     /// <param name="formula">The formula in A1 form.</param>
     internal static string GetFileText(string formula) => ThisRowOperator.RemoveColumnBrackets(ReplaceDynamicArrayOperators(formula));
+
+    /// <summary>
+    /// Get the text for a file from a formula of the workbook. The method also adds the prefix to the name of a function that is a value,
+    /// e.g. <c>TYPE(SUM)</c> to <c>TYPE(_xleta.SUM)</c>.
+    /// </summary>
+    /// <param name="formula">The formula in A1 form.</param>
+    /// <param name="workbook">The workbook with the defined names and the tables.</param>
+    /// <param name="sheet">The sheet of the formula, or null for a formula of the workbook.</param>
+    internal static string GetFileText(string formula, XLWorkbook workbook, XLWorksheet? sheet)
+    {
+        return AddFunctionPrefixes(GetFileText(formula), workbook, sheet);
+    }
+
+    /// <summary>
+    /// Add the prefix to the names of functions that are a value. See <see cref="FunctionNames.IsFunctionValue"/>.
+    /// </summary>
+    /// <inheritdoc cref="GetFileText(string, XLWorkbook, XLWorksheet?)"/>
+    internal static string AddFunctionPrefixes(string formula, XLWorkbook workbook, XLWorksheet? sheet)
+    {
+        // Most formulas have no function without its arguments, so don't parse them.
+        return MightContainName(formula, static name => FunctionNames.IsFunction(name))
+            ? ParseFunctionPrefixes(formula, workbook, sheet)
+            : formula;
+    }
+
+    private static string ParseFunctionPrefixes(string formula, XLWorkbook workbook, XLWorksheet? sheet)
+    {
+        try
+        {
+            // The evaluation accepts the equals sign, but the parser doesn't.
+            return formula.StartsWith('=')
+                ? "=" + LocalNameVisitor.AddFunctionPrefixes(formula[1..], IsFunctionValue)
+                : LocalNameVisitor.AddFunctionPrefixes(formula, IsFunctionValue);
+        }
+        catch (ParsingException)
+        {
+            // The workbook keeps a formula that the parser can't read.
+            return formula;
+        }
+
+        // A formula without a sheet uses the defined names of the sheet with the calculated cell. That can be each sheet.
+        bool IsFunctionValue(string name)
+        {
+            return FunctionNames.IsFunctionValue(name, workbook, sheet) &&
+                   (sheet is not null ||
+                    (!workbook.WorksheetsInternal.Any<XLWorksheet>(x => x.DefinedNames.Contains(name)) &&
+                     !workbook.UnsupportedSheets.Exists(x => x.DefinedNames.Contains(name))));
+        }
+    }
 
     /// <summary>
     /// Replace the operators <c>#</c> and <c>@</c> with their functions (e.g. <c>SUM(D1#)</c> with
@@ -358,6 +419,8 @@ internal static partial class FormulaTransformation
             return ReplaceUnary(ctx, range, $"{name}[]");
         }
     }
+
+    private delegate bool NamePredicate(ReadOnlySpan<char> name);
 
     /// <summary>
     /// Replaces the operators of dynamic arrays with the functions that a file has for them.

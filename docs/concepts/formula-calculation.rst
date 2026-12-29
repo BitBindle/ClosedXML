@@ -239,6 +239,8 @@ The function gets the stored name of a defined name or a table. For a name that
 the workbook doesn't have, it gets the text of the formula, so compare names
 without case (``StringComparer.OrdinalIgnoreCase`` above). A name of a different
 workbook, e.g. ``[1]Sheet1!Rate``, is also a name that the workbook doesn't have.
+If the workbook has no name or table with the text of a function, the text is the
+function, e.g. ``Rate`` in ``Rate*2``. The filter does not get the name of a function.
 
 A formula that uses a blocked name throws an ``InvalidOperationException``,
 also through ``INDIRECT`` or a structured reference.
