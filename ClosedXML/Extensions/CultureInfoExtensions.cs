@@ -13,6 +13,40 @@ namespace ClosedXML.Extensions
         private static readonly ConditionalWeakTable<CultureInfo, CultureInfo> GregorianCultures = new();
 
         /// <summary>
+        /// The copies of the cultures that can't change, with a colon in a time.
+        /// </summary>
+        private static readonly ConditionalWeakTable<CultureInfo, CultureInfo> ColonCultures = new();
+
+        /// <summary>
+        /// Get the culture with a colon as the separator of a time. Excel reads only this separator in a text. Some cultures of .NET have
+        /// a different one, e.g. the culture <c>fi-FI</c> has a point.
+        /// </summary>
+        internal static CultureInfo WithColonInTime(this CultureInfo culture)
+        {
+            const string colon = ":";
+            if (culture.DateTimeFormat.TimeSeparator == colon)
+                return culture;
+
+            // The settings of the other cultures can change after the copy.
+            return culture.IsReadOnly ? ColonCultures.GetValue(culture, Create) : Create(culture);
+
+            static CultureInfo Create(CultureInfo culture)
+            {
+                var colonCulture = (CultureInfo)culture.Clone();
+                var format = colonCulture.DateTimeFormat;
+                var separator = format.TimeSeparator;
+                format.TimeSeparator = colon;
+                if (separator.Length > 0)
+                {
+                    format.ShortTimePattern = format.ShortTimePattern.Replace(separator, colon);
+                    format.LongTimePattern = format.LongTimePattern.Replace(separator, colon);
+                }
+
+                return colonCulture;
+            }
+        }
+
+        /// <summary>
         /// Get the culture with the Gregorian calendar. Excel uses this calendar in each language, for the year of a text and
         /// for the name of a month. Some cultures of .NET have a different calendar, e.g. the culture <c>th-TH</c> has the
         /// Buddhist calendar. .NET sets the date patterns, the date separator and the names of the months and the days again for

@@ -1580,10 +1580,11 @@ namespace ClosedXML.Tests.Excel.CalcEngine
         [Test]
         [Issue("189")]
         [SetCulture("fi-FI")]
-        public void Value_reads_a_time_in_the_pattern_of_the_language()
+        public void Value_does_not_read_a_time_with_the_separator_of_the_language()
         {
+            // .NET has a point in the pattern of a time in Finnish. A check workbook has the result of Excel for 18.30.15.
             using var wb = new XLWorkbook();
-            Assert.AreEqual(0.7, (double)wb.Evaluate("VALUE(\"16.48.00\")"), 1e-15);
+            Assert.AreEqual(XLError.IncompatibleValue, wb.Evaluate("VALUE(\"18.30.15\")"));
         }
 
         [Test]

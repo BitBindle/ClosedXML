@@ -12,8 +12,8 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// <c>TT.MM.JJJJ</c> and <c>0,00</c> in German. This class writes the format with the English letters and separators.
 /// </summary>
 /// <remarks>
-/// The project DnaCalc has recorded results of Excel for German, French, Turkish, Japanese and English. The letters of the other
-/// languages are from the documentation of Microsoft for <c>TEXT</c>, as this project has them. The file
+/// The project DnaCalc has recorded results of Excel for German, French, Turkish, Japanese and English. A check workbook has results for
+/// Finnish. The letters of the other languages are from the documentation of Microsoft for <c>TEXT</c>, as this project has them. The file
 /// <c>THIRD-PARTY-NOTICES.md</c> has its license.
 /// </remarks>
 internal sealed class LocalFormatCode
@@ -40,7 +40,7 @@ internal sealed class LocalFormatCode
         ["da"] = ("dmåts", "dmyhs"),
         ["de"] = ("tMmjhs", "dmNyhs"),
         ["es"] = ("dmhs", "dmhs"),
-        ["fi"] = ("pkvthms", "dMyhhNs"),
+        ["fi"] = ("pkvtms", "dMyhNs"),
         ["fr"] = ("jmhs", "dmhs"),
         ["hu"] = ("néhópm", "dyMhNs"),
         ["it"] = ("gmhs", "dmhs"),
@@ -364,8 +364,7 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Get the letter of an elapsed time, e.g. <c>[h]</c>. It is not recorded if the English letters are
-    /// valid in each language. ClosedXML accepts them.
+    /// Get the letter of an elapsed time, e.g. <c>[h]</c>. The English letters are valid only if the language also has them.
     /// </summary>
     private char? GetElapsedLetter(ReadOnlySpan<char> token)
     {
@@ -377,7 +376,7 @@ internal sealed class LocalFormatCode
             'h' => 'h',
             'm' or Minute => 'm',
             's' => 's',
-            _ => token[1] is 'h' or 'H' or 'm' or 'M' or 's' or 'S' ? token[1] : null,
+            _ => null,
         };
     }
 

@@ -883,13 +883,32 @@ public class TextRuleTests
     [TestCase("nl-NL", "TEXT(46000.75,\"dd-mm-jjjj uu:mm\")", "09-12-2025 18:00")]
     [TestCase("fi-FI", "TEXT(46000.75,\"p.k.vvvv\")", "9.12.2025")]
     [TestCase("fi-FI", "TEXT(46000.7548,\"t:mm:ss\")", "18:06:55")]
-    [TestCase("fi-FI", "TEXT(46000.7548,\"hh:mm k/vv\")", "18:06 12/25")]
+    [TestCase("fi-FI", "TEXT(46000.7548,\"tt:mm k/vv\")", "18:06 12/25")]
     [TestCase("hu-HU", "TEXT(46000.75,\"\u00E9\u00E9\u00E9\u00E9.hh.nn \u00F3\u00F3:pp\")", "2025.12.09 18:00")]
     [TestCase("ru-RU", "TEXT(46000.75,\"\u0414\u0414.\u041C\u041C.\u0413\u0413\u0413\u0413 \u0447\u0447:\u043C\u043C\")", "09.12.2025 18:00")]
     [TestCase("da-DK", "TEXT(9.807,\"0,00\")", "9,81")]
     [TestCase("nb-NO", "TEXT(46000,\"dd.mm.\u00E5\u00E5\u00E5\u00E5\")", "09.12.2025")]
     [Issue("359")]
     public void Format_has_the_documented_letters_of_the_language(string culture, string formula, string expected)
+    {
+        Assert.AreEqual(expected, Evaluate(culture, formula));
+    }
+
+    // A check workbook has these results of Excel for Windows with an English display language.
+    [TestCase("fi-FI", "TEXT(46000.75,\"h:mm\")", "h:00")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"d.m.yyyy h:mm\")", "d.0.yyyy h:00")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"[$-409]h:mm\")", "h:00")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"[$-fi-FI]h:mm\")", "h:00")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"[$-40B]d.m.yyyy h:mm\")", "d.0.yyyy h:00")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"[$-410]h:mm:ss\")", "h:00:00")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"d/m/yyyy h:mm:ss\")", "#VALUE!")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"[$-407]d/m/yyyy h:mm\")", "#VALUE!")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"[h]:mm\")", "#VALUE!")]
+    [TestCase("fi-FI", "DOLLAR(5)", "5,00 \u20AC")]
+    [TestCase("ja-JP", "DOLLAR(5)", "\u00A55.00")]
+    [TestCase("ja-JP", "TEXT(46000.75,\"h:mm\")", "18:00")]
+    [Issue("453")]
+    public void Region_has_the_recorded_results(string culture, string formula, string expected)
     {
         Assert.AreEqual(expected, Evaluate(culture, formula));
     }

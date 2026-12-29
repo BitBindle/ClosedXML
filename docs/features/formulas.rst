@@ -540,6 +540,8 @@ The functions read their arguments as Excel does:
   seconds. For example, ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. After a date, the point and the digits
   after it have no effect. Before a date, the time is ``#VALUE!``. The rule also
   applies if the culture has a point and the user changes the separator in Windows.
+* The separator of a time is a colon in each culture. So ``"18.30"*1`` is ``#VALUE!`` in the culture ``fi-FI``, although .NET has a point
+  there.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
