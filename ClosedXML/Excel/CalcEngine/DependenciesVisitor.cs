@@ -493,8 +493,12 @@ namespace ClosedXML.Excel.CalcEngine
             if (functionNode.Accept(context, this) is { } functionAreas)
                 context.AddAreas(functionAreas);
 
-            if (TryGetFunction(context, functionNode, out _))
+            if (TryGetFunction(context, functionNode, out var functionName))
             {
+                // An item of an array can be a lambda, and a function such as MAP calls it. The lambda can read any cell.
+                if (context.Workbook.CalcEngine.GetFunction(functionName) is { LambdaParameter: not null })
+                    context.AddAllCells();
+
                 // A function such as CHOOSE returns one of its arguments.
                 return isReduce ? itemArguments.SelectMany(static x => x.Areas ?? []).ToList() : null;
             }

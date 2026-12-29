@@ -231,7 +231,7 @@ internal static class LambdaFunctions
     private static bool TryGetLambda(Span<AnyValue> args, int parameterCount, out LambdaArray lambda)
     {
         lambda = null!;
-        if (!args[^1].TryPickArray(out var array) || array is not LambdaArray function || !function.AcceptsArgumentCount(parameterCount))
+        if (!LambdaArray.TryGet(args[^1], out var function) || !function.AcceptsArgumentCount(parameterCount))
             return false;
 
         lambda = function;

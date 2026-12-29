@@ -740,8 +740,9 @@ item, row or column.
   the name is the function. So ``TYPE(SUM)`` is ``128``, and ``LET(g,LAMBDA(f,f(4)),g(SQRT))`` is ``2``. A save of a cell formula or of a
   defined name then adds the prefix. The formula of a conditional format or of a data validation needs the prefix. If a table with the text
   comes after the formula, the name is ``#NAME?``.
-* ``GROUPBY`` and ``PIVOTBY`` accept several functions only if ``HSTACK`` or ``VSTACK`` is directly the argument, not in a
-  name of ``LET``.
+* A lambda or a function can be an item of an array, e.g. of ``HSTACK(SUM,MAX)``. ``INDEX``, ``XLOOKUP`` and the functions that move items
+  keep it, so ``INDEX(HSTACK(SUM,MAX),1,2)(2,3)`` is ``3``. The cell of such an item has the value ``#CALC!``. An array from ``IF`` or from
+  another function that calculates each item has ``#CALC!`` and not the lambda.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.
 * If the lambda gives an array with more than one item, the result is ``#CALC!``. Only ``REDUCE`` accepts such a
   result.

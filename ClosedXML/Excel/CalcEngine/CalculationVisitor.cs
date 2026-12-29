@@ -142,8 +142,7 @@ namespace ClosedXML.Excel.CalcEngine
                     context.IsLetInArgument = isLetInArgument && !fn.IsArrayParameter(i, parameters.Count);
                     context.IsArrayCalculation = !fn.HasIntersectedArguments(context) && (isArrayCalculation || fn.IsArrayParameter(i, parameters.Count));
                     var isOmitted = parameters[i] is ScalarNode { Value.IsBlank: true };
-                    var arg = fn.IsLambdaParameter(i, parameters.Count) ? GetFunctions(context, parameters[i]) : parameters[i].Accept(context, this);
-                    args[i] = fn.GetArgument(arg, isOmitted);
+                    args[i] = fn.GetArgument(parameters[i].Accept(context, this), isOmitted);
                     context.IsArrayCalculation = isArrayCalculation;
                     context.IsLetInArgument = isLetInArgument;
 
@@ -310,7 +309,7 @@ namespace ClosedXML.Excel.CalcEngine
             if (called.IsReference)
                 return XLError.CellReference;
 
-            if (!called.TryPickArray(out var array) || array is not LambdaArray lambda)
+            if (!LambdaArray.TryGet(called, out var lambda))
                 return XLError.IncompatibleValue;
 
             if (!lambda.AcceptsArgumentCount(arguments.Count))
@@ -333,43 +332,6 @@ namespace ClosedXML.Excel.CalcEngine
                 context.IsLetInArgument = isLetInArgument;
                 return XLError.NumberInvalid;
             }
-        }
-
-        /// <summary>
-        /// Get the functions for the argument <see cref="FunctionDefinition.LambdaParameter"/>. An array of values can't contain a
-        /// lambda, so <c>HSTACK(SUM,COUNT)</c> and <c>VSTACK(HSTACK(SUM,COUNT),{"Sum","Count"})</c> have a special value.
-        /// </summary>
-        private AnyValue GetFunctions(CalcContext context, ValueNode node)
-        {
-            var functions = GetFunctionItems(context, node);
-            return functions.TryPickArray(out var array) && IsStack(node, out _) ? new FunctionTable(array) : functions;
-        }
-
-        /// <summary>
-        /// Get the value of a part of the argument with the functions. The items of <c>HSTACK</c> and <c>VSTACK</c> can be lambdas.
-        /// </summary>
-        private AnyValue GetFunctionItems(CalcContext context, ValueNode node)
-        {
-            if (!IsStack(node, out var stack))
-                return node.Accept(context, this);
-
-            FormulaParser.EnsureSufficientStack();
-            var items = new AnyValue[stack.Parameters.Count];
-            for (var i = 0; i < items.Length; ++i)
-            {
-                items[i] = GetFunctionItems(context, stack.Parameters[i]);
-                if (items[i].TryPickArray(out var array) && array is LambdaArray function)
-                    items[i] = new FunctionItem(function);
-            }
-
-            return ArrayShape.Stack(context, items, isVertical: XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK"));
-        }
-
-        private static bool IsStack(ValueNode node, [NotNullWhen(true)] out FunctionNode? stack)
-        {
-            stack = node as FunctionNode;
-            return stack is { Prefix: null, Parameters.Count: > 0 } &&
-                   (XLHelper.FunctionComparer.Equals(stack.Name, "HSTACK") || XLHelper.FunctionComparer.Equals(stack.Name, "VSTACK"));
         }
 
         /// <summary>

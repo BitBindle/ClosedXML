@@ -303,7 +303,7 @@ internal static class ArrayShape
         if (rows == array.Height && columns == array.Width)
             return array;
 
-        return new ResizedArray(ReplaceLambda(array), (int)rows, (int)columns, padding);
+        return new ResizedArray(ToItem(array), (int)rows, (int)columns, padding);
 
         static bool TryGetSize(CalcContext ctx, Span<AnyValue> args, int index, int defaultSize, out double size, out XLError error)
         {
@@ -527,17 +527,17 @@ internal static class ArrayShape
             return;
         }
 
-        AddPart(arg.TryPickSingleOrMultiValue(out var scalar, out var array, ctx) ? new ScalarArray(scalar, 1, 1) : ReplaceLambda(array));
+        AddPart(arg.TryPickSingleOrMultiValue(out var scalar, out var array, ctx) ? new ScalarArray(scalar, 1, 1) : ToItem(array));
 
         void AddPart(Array part) => parts.Add(isTransposed ? new TransposedArray(part) : part);
     }
 
     /// <summary>
-    /// An array with more than one item can't have a lambda.
+    /// Get the array with the lambda as its item. Other arrays stay the same.
     /// </summary>
-    private static Array ReplaceLambda(Array array)
+    private static Array ToItem(Array array)
     {
-        return array is LambdaArray ? new ScalarArray(XLError.Calculation, 1, 1) : array;
+        return array is LambdaArray lambda ? new FunctionItem(lambda) : array;
     }
 
     /// <summary>

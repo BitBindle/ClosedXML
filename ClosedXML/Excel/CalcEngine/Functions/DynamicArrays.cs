@@ -307,9 +307,9 @@ internal static class DynamicArrays
                 ? new SlicedArray(returnArray!, index, 1, 0, width)
                 : new SlicedArray(returnArray!, 0, height, index, 1);
 
-            // The result is the reference, not an array with one reference.
-            return found is { HasReferences: true, Width: 1, Height: 1 } && found.GetItem(0, 0).TryPickReference(out var reference, out _)
-                ? reference
+            // The result is the reference or the lambda, not an array with one of them.
+            return found is { HasReferences: true, Width: 1, Height: 1 } && found.GetItem(0, 0) is var foundItem && (foundItem.IsReference || foundItem.IsLambda)
+                ? foundItem
                 : found;
         }
 

@@ -157,7 +157,11 @@ namespace ClosedXML.Excel.CalcEngine
                     else if (row > 0)
                         result.Append(rowSeparator);
 
-                    result.Append(ToText(ctx, array[row, column], isStrict));
+                    // The text of a function is its name.
+                    var value = array.HasReferences && array.GetItem(row, column).TryPickArray(out var item) && item is FunctionLambda function
+                        ? function.Label
+                        : array[row, column];
+                    result.Append(ToText(ctx, value, isStrict));
                     if (result.Length > XLHelper.CellTextLimit)
                         return XLError.IncompatibleValue;
                 }

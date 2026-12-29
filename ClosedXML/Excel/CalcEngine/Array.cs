@@ -60,20 +60,21 @@ internal abstract class Array : IEnumerable<ScalarValue>
     public abstract ScalarValue this[int y, int x] { get; }
 
     /// <summary>
-    /// Can an item be a reference or an array? The value of such an item is <c>#VALUE!</c>. See <see cref="ReferencesArray"/> and
-    /// <see cref="NestedArray"/>.
+    /// Can an item be a reference, an array or a lambda? The value of a reference or an array is <c>#VALUE!</c>, and the value of a lambda is
+    /// <c>#CALC!</c>. See <see cref="ReferencesArray"/>, <see cref="NestedArray"/> and <see cref="FunctionItem"/>.
     /// </summary>
     public virtual bool HasReferences => false;
 
     /// <summary>
-    /// Get the item at specified coordinate. Unlike the value, it can be a reference.
+    /// Get the item at specified coordinate. Unlike the value, it can be a reference, an array or a lambda.
     /// </summary>
     /// <param name="y">Uses 0-based notation.</param>
     /// <param name="x">Uses 0-based notation.</param>
     public virtual AnyValue GetItem(int y, int x) => this[y, x].ToAnyValue();
 
     /// <summary>
-    /// Is an item a reference or an array? A part of an array with <see cref="HasReferences"/> can have only other items.
+    /// Is an item a reference or an array? A lambda is not such an item. A part of an array with <see cref="HasReferences"/> can have only
+    /// other items.
     /// </summary>
     public bool ContainsReference(CalcContext ctx)
     {
@@ -85,7 +86,8 @@ internal abstract class Array : IEnumerable<ScalarValue>
             ctx.ThrowIfCancelled();
             for (var column = 0; column < Width; ++column)
             {
-                if (!GetItem(row, column).TryPickScalar(out _, out _))
+                var item = GetItem(row, column);
+                if (!item.TryPickScalar(out _, out _) && !item.IsLambda)
                     return true;
             }
         }
@@ -427,6 +429,10 @@ internal class RepeatedColumnArray : Array
         }
     }
 
+    public override bool HasReferences => _columnArray.HasReferences;
+
+    public override AnyValue GetItem(int y, int x) => y < _columnArray.Height ? _columnArray.GetItem(y, 0) : XLError.NoValueAvailable;
+
     public override int DistinctHeight => _columnArray.GetDistinctHeight(Height);
 }
 
@@ -462,6 +468,10 @@ internal class RepeatedRowArray : Array
             return _rowArray[0, column];
         }
     }
+
+    public override bool HasReferences => _rowArray.HasReferences;
+
+    public override AnyValue GetItem(int y, int x) => x < _rowArray.Width ? _rowArray.GetItem(0, x) : XLError.NoValueAvailable;
 
     public override int DistinctHeight => 0;
 }
