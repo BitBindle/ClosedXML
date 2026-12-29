@@ -214,32 +214,65 @@ public class ArrayConstantTests
         Assert.AreEqual(expected, ws.Cell(row, 4).Value.ToString(CultureInfo.InvariantCulture));
     }
 
-    // Only SUM(TAKE(A1:A3,2)*2) is a recorded result of Excel. The formula is in the row 5.
+    // Check workbooks have the results of Excel. The formula is in the row 5.
     [TestCase("SUM(TAKE(A1:A3,2)*2)", "60")]
+    [TestCase("SUM(DROP(A1:A3,1)*2)", "100")]
+    [TestCase("SUM(-TAKE(A1:A3,2))", "-30")]
+    [TestCase("SUM(LEN(TAKE(A1:A3,2)))", "4")]
+    [TestCase("SUM(LEN(DROP(A1:A3,1)))", "4")]
+    [TestCase("SUM(IFS(TRUE,A1:A3)*2)", "120")]
+    [TestCase("SUM(SWITCH(1,1,A1:A3)*2)", "120")]
+    [TestCase("SUM(XLOOKUP(2,{1,2},A1:B3)*2)", "12")]
+    [Issue("509")]
+    public void Range_that_a_function_returns_has_all_cells(string formula, string expected)
+    {
+        Assert.AreEqual(expected, CalculateInRowFive(formula));
+    }
+
+    // The results are not recorded. They have the rule of the recorded results. The formula is in the row 5.
+    [TestCase("SUM(LEN(TAKE(A1:A6,-3)))", "6")]
+    [TestCase("SUM(LEN(IFS(TRUE,A1:A3)))", "6")]
+    [TestCase("SUM(LEN(SWITCH(1,1,A1:A3)))", "6")]
+    [TestCase("SUM(LEN(XLOOKUP(2,{1,2},A1:B3)))", "3")]
+    [TestCase("SUM(IF(TAKE(A1:A3,2)>10,1,3))", "4")]
     [TestCase("SUM(1+(TAKE(A1:A3,2)))", "32")]
     [TestCase("SUM(-TAKE(A1:A3,-2))", "-50")]
-    [TestCase("SUM(DROP(A1:A3,1)*2)", "100")]
     [TestCase("SUM(LEN(TAKE(A1:A3,2)&\"x\"))", "6")]
     [TestCase("SUM(TAKE(A1:A6,3)*2)", "120")]
     [TestCase("SUM(TAKE(A1:A6,1)*2)", "20")]
     [TestCase("SUM(DROP(A1:A3,3)*2)", "#CALC!")]
     [Issue("509")]
-    public void Operator_uses_all_cells_of_a_range_that_take_or_drop_returns(string formula, string expected)
+    public void Other_ranges_that_a_function_returns_also_have_all_cells(string formula, string expected)
     {
         Assert.AreEqual(expected, CalculateInRowFive(formula));
     }
 
-    // These results are not recorded. The formula is in the row 5.
+    // Check workbooks have the results of Excel. The formula is in the row 5. MROUND and EDATE refuse each range with more than one cell.
     [TestCase("SUM(IF(TRUE,TAKE(A1:A3,2))*2)", "#VALUE!")]
-    [TestCase("LET(x,TAKE(A1:A3,2),SUM(x*2))", "#VALUE!")]
+    [TestCase("LET(x,TAKE(A1:A3,2),SUM(x*1))", "#VALUE!")]
+    [TestCase("SUM(CHOOSE(1,A1:A3)*2)", "#VALUE!")]
+    [TestCase("TAKE(A1:A3,2)", "#VALUE!")]
+    [TestCase("DROP(A1:A3,1)", "#VALUE!")]
+    [TestCase("SUM(EDATE(TAKE(A1:A3,2),1))", "#VALUE!")]
+    [TestCase("SUM(MROUND(TAKE(A1:A3,2),2))", "#VALUE!")]
+    [TestCase("MATCH(2,B1:B3,TAKE(B1:B3,2))", "#REF!")]
+    [Issue("509")]
+    public void Range_does_not_have_all_cells_in_other_places(string formula, string expected)
+    {
+        Assert.AreEqual(expected, CalculateInRowFive(formula));
+    }
+
+    // The results are not recorded. The formula is in the row 5, so the implicit intersection gives the cell of this row.
     [TestCase("LET(x,TAKE(A1:A6,-3),SUM(x*2))", "100")]
     [TestCase("SUM(@TAKE(A1:A6,-3))", "50")]
-    [TestCase("SUM(LEN(TAKE(A1:A3,2)))", "#VALUE!")]
-    [TestCase("SUM(LEN(TAKE(A1:A6,-3)))", "2")]
-    [TestCase("SUM(MROUND(TAKE(A1:A3,2),2))", "#VALUE!")] // MROUND refuses each range with more than one cell.
-    [TestCase("MATCH(2,A1:A3,TAKE(A1:A3,2))", "#REF!")]
+    [TestCase("INDEX(A1:A6,TAKE(B1:B6,5))", "50")]
+    [TestCase("VLOOKUP(TAKE(A1:A6,5),A1:B6,2,FALSE)", "5")]
+    [TestCase("XLOOKUP(TAKE(A1:A6,5),A1:A6,B1:B6)", "5")]
+    [TestCase("SUM(VLOOKUP(20,A1:F3,TAKE(B1:B6,5),FALSE))", "0")]
+    [TestCase("SUM(VLOOKUP(20,A1:F3,TAKE(B1:B6,2),FALSE))", "#VALUE!")]
+    [TestCase("DSUM(A1:B6,TAKE(B1:B3,2),A1:A2)", "#VALUE!")]
     [Issue("509")]
-    public void Range_has_implicit_intersection_if_take_is_not_the_operand(string formula, string expected)
+    public void Range_has_implicit_intersection_in_other_places(string formula, string expected)
     {
         Assert.AreEqual(expected, CalculateInRowFive(formula));
     }
@@ -257,7 +290,7 @@ public class ArrayConstantTests
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
-        ws.Cell("A1").InsertData(new[] { 10, 20, 30, 40, 50, 60 });
+        ws.Cell("A1").InsertData(Enumerable.Range(1, 6).Select(x => new[] { x * 10, x }));
         ws.Cell("F5").FormulaA1 = formula;
         return ws.Cell("F5").Value.ToString(CultureInfo.InvariantCulture);
     }
