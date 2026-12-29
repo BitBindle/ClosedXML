@@ -65,6 +65,7 @@ public class FunctionItemTests
     [TestCase("AGGREGATE(14,6,HSTACK(SUM,1,2),1)", "2")]
     [TestCase("GROUPBY(VSTACK(SUM,MAX,1),{1;2;3},SUM,0,0)", "1|3;#CALC!|3")]
     [TestCase("LET(h,HSTACK(ROW,MAX),MAP(A1:A3,LAMBDA(x,MAP(x,TAKE(h,1,1),_xleta.MAP))))", "1;2;3")]
+    [TestCase("LET(h,HSTACK(ROW,MAX),MAP(A1:A3,LAMBDA(x,MAP(x,TAKE(h,1,1),MAP))))", "1;2;3")]
     [TestCase("IFERROR(HSTACK(SUM,MAX),\"x\")", "#CALC!|#CALC!")]
     [TestCase("IFERROR(HSTACK(SUM,MAX),{\"x\";\"y\"})", "#CALC!|#CALC!;#CALC!|#CALC!")]
     [TestCase("IFERROR(VSTACK(SUM,MAX),{\"x\",\"y\"})", "#CALC!|#CALC!;#CALC!|#CALC!")]

@@ -126,7 +126,7 @@ public class LambdaFunctionTests
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet();
         ws.Cell("A1").FormulaA1 = $"LET(f,{formula},f(-2))";
-        Assert.That(ws.Cell("A1").FormulaA1, Does.Contain("_xleta.ABS"));
+        Assert.That(ws.Cell("A1").FormulaA1, Does.Contain("_xlpm.f,ABS"));
     }
 
     [TestCase("SUM(MAP(A:A,LAMBDA(x,x*2)))", 20)]
@@ -137,6 +137,7 @@ public class LambdaFunctionTests
     [TestCase("MAX(SCAN(0,A:A,LAMBDA(a,b,a+b)))", 10)]
     [TestCase("SUM(BYROW(A:G,LAMBDA(r,SUM(r))))", 31)]
     [TestCase("SUM(BYROW(A:G,SUM))", 31)]
+    [TestCase("SUM(BYROW(A:G,LAMBDA(r,SUM(BYCOL(r,SUM)))))", 31)]
     [TestCase("SUM(BYCOL(1:1048576,LAMBDA(c,COUNT(c))))", 10)]
     [TestCase("SUM(MAP(A:A,LAMBDA(x,ROW(x))))", 549756338176)]
     public void Full_columns_are_fast(string formula, double expected)
@@ -188,6 +189,7 @@ public class LambdaFunctionTests
     [TestCase("SUM(MAP(A1:A100,LAMBDA(x,SUM(MAP(x,LAMBDA(y,ROW(y)))))))", "5050")]
     [TestCase("SUM(MAP(A1:A100,LAMBDA(x,SUM(MAP(x,LAMBDA(y,y+1))))))", "110")]
     [TestCase("SUM(MAP(A1:A100,LAMBDA(x,SUM(BYROW(x,SUM)))))", "10")]
+    [TestCase("SUM(MAP(A1:A100,LAMBDA(x,SUM(BYROW(x,_xleta.SUM)))))", "10")]
     [TestCase("SUM(MAP(A1:A100,LAMBDA(x,LAMBDA(g,SUM(MAP(x,g)))(LAMBDA(y,ROW(y))))))", "5050")]
     [TestCase("SUM(BYROW(A1:B100,ROW))", "5050")]
     [TestCase("SUM(SCAN(0,A1:A100,LAMBDA(a,b,a+ROW(b))))", "171700")]
@@ -443,7 +445,7 @@ public class LambdaFunctionTests
         Assert.AreEqual(128, XLWorkbook.EvaluateExpr("TYPE(SUM)"));
     }
 
-    // The priority of the name is not recorded.
+    // A check workbook has the result of Excel for a defined name in TYPE. The priority of a table is not recorded.
     [Test]
     [Issue("338")]
     public void Defined_name_or_table_has_priority_also_if_it_comes_after_the_formula()
@@ -488,6 +490,73 @@ public class LambdaFunctionTests
             Assert.AreEqual(2, ws.Cell("M2").Value);
             Assert.AreEqual(true, ws.Evaluate("Test"));
         }
+    }
+
+    // A check workbook has the result of Excel for SUM(MAP({4},Even)) and the name LAMBDA(x,x+100). The other results are not recorded.
+    [TestCase("SUM(MAP({4},Even))", "104", "4")]
+    [TestCase("GROUPBY(A1:A1,A1:A1,Even,0,0)", "1|101", "1|#VALUE!")]
+    [TestCase("GROUPBY(A1:A1,A1:A1,HSTACK(Even,SUM),0,0)", "|CUSTOM|SUM;1|101|1", "|EVEN|SUM;1|#VALUE!|1")]
+    [TestCase("LET(f,Even,f(3))", "103", "4")]
+    [TestCase("CHOOSE(1,Even,SUM)(5)", "105", "6")]
+    [TestCase("LAMBDA(f,f(6))(Even)", "106", "6")]
+    [Issue("338")]
+    public void Defined_name_has_priority_over_a_function_that_the_formula_calls(string formula, string expected, string functionResult)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb);
+            ws.Cell("K20").SetDynamicFormulaA1(formula);
+            ws.RecalculateAllFormulas();
+            Assert.AreEqual(functionResult, SpilledText.Get(ws, "K20"));
+
+            wb.DefinedNames.Add("Even", "LAMBDA(x,SUM(x)+100)");
+            ws.RecalculateAllFormulas();
+            Assert.AreEqual(expected, SpilledText.Get(ws, "K20"));
+            wb.SaveAs(stream);
+        }
+
+        stream.Position = 0;
+        using (var wb = new XLWorkbook(stream))
+        {
+            StringAssert.DoesNotContain("_xleta.Even", wb.Worksheet(1).Cell("K20").FormulaA1);
+            wb.RecalculateAllFormulas();
+            Assert.AreEqual(expected, SpilledText.Get(wb.Worksheet(1), "K20"));
+        }
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Defined_name_has_priority_over_a_function_in_a_lambda_for_blank_cells()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet();
+        wb.DefinedNames.Add("Even", "LAMBDA(x,ROW(x))");
+        ws.Cell("C1").FormulaA1 = "SUM(MAP(A1:A100,LAMBDA(x,SUM(BYROW(x,Even)))))";
+        Assert.AreEqual(5050, ws.Cell("C1").Value);
+    }
+
+    // The result of Excel for a table is not recorded.
+    [Test]
+    [Issue("338")]
+    public void Table_has_priority_over_a_function_that_the_formula_calls()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("M1").FormulaA1 = "SUM(BYROW(A1:A2,PRODUCT))";
+        var result = ws.Cell("M1").Value;
+        Assert.IsTrue(result.IsNumber);
+
+        // A formula before the table has no brackets, so the name is an error and not a function.
+        ws.Cell("G1").InsertTable(new[] { 7 }, "Product");
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("M1").Value);
+
+        ws.Cell("M2").FormulaA1 = "SUM(BYROW(A1:A2,PRODUCT))";
+        Assert.AreEqual("SUM(_xlfn.BYROW(A1:A2,PRODUCT[]))", ws.Cell("M2").FormulaA1);
+        Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("M2").Value);
+
+        ws.Tables.Remove("Product");
+        Assert.AreEqual(result, ws.Cell("M1").Value);
     }
 
     [Test]
@@ -598,8 +667,10 @@ public class LambdaFunctionTests
             var ws = CreateSheet(wb);
             ws.Cell("M1").FormulaA1 = formula;
             ws.Cell("P1").SetDynamicFormulaA1(formula);
-            Assert.AreEqual(expected, ws.Cell("M1").FormulaA1);
-            Assert.AreEqual(expected, ws.Cell("P1").FormulaA1);
+
+            // Only the save adds the prefix of a function.
+            Assert.AreEqual(expected.Replace("_xleta.", ""), ws.Cell("M1").FormulaA1);
+            Assert.AreEqual(expected.Replace("_xleta.", ""), ws.Cell("P1").FormulaA1);
             normal = ws.Cell("M1").Value.ToString(CultureInfo.InvariantCulture);
             dynamic = SpilledText.Get(ws, "P1");
             wb.SaveAs(stream);
