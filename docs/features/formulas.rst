@@ -594,7 +594,8 @@ The number format of ``TEXT`` has these rules:
 * A character outside of ASCII and a letter without a meaning are a part of the text, e.g. ``TEXT(123,"0円")``.
 * The letters of a date are the letters of the language of the culture. In the culture ``de-DE``, write
   ``TEXT(A1,"TT.MM.JJJJ")``. There, ``TEXT(A1,"yyyy")`` gives the text ``yyyy``, because ``y`` is not a letter of a date in
-  German. Excel does the same with the region of Windows.
+  German. Excel does the same with the region of Windows. An elapsed time has the same rule, e.g. ``[t]:mm`` in the culture ``fi-FI``. There,
+  ``[h]:mm`` is ``#VALUE!``.
 * ClosedXML knows the letters of these languages: Czech, Danish, Dutch, Finnish, French, German, Hungarian, Italian, Norwegian,
   Polish, Portuguese, Russian, Spanish, Swedish and Turkish. For the other languages, it uses the English letters.
 * The decimal separator and the group separator are also those of the culture. With ``1234.5`` in ``A1`` and the culture

@@ -7,13 +7,13 @@ namespace ClosedXML.Extensions
     internal static class CultureInfoExtensions
     {
         /// <summary>
-        /// The Gregorian copies of the cultures that can't change. The key is the object of the culture, because two cultures with
+        /// The Gregorian copies of the cultures that can't change. A copy also can't change, because other caches need this. The key is the object of the culture, because two cultures with
         /// different settings can be equal.
         /// </summary>
         private static readonly ConditionalWeakTable<CultureInfo, CultureInfo> GregorianCultures = new();
 
         /// <summary>
-        /// The copies of the cultures that can't change, with a colon in a time.
+        /// The copies of the cultures that can't change, with a colon in a time. A copy also can't change, because other caches need this.
         /// </summary>
         private static readonly ConditionalWeakTable<CultureInfo, CultureInfo> ColonCultures = new();
 
@@ -28,7 +28,7 @@ namespace ClosedXML.Extensions
                 return culture;
 
             // The settings of the other cultures can change after the copy.
-            return culture.IsReadOnly ? ColonCultures.GetValue(culture, Create) : Create(culture);
+            return culture.IsReadOnly ? ColonCultures.GetValue(culture, static x => CultureInfo.ReadOnly(Create(x))) : Create(culture);
 
             static CultureInfo Create(CultureInfo culture)
             {
@@ -58,7 +58,7 @@ namespace ClosedXML.Extensions
                 return culture;
 
             // The settings of the other cultures can change after the copy.
-            return culture.IsReadOnly ? GregorianCultures.GetValue(culture, Create) : Create(culture);
+            return culture.IsReadOnly ? GregorianCultures.GetValue(culture, static x => CultureInfo.ReadOnly(Create(x))) : Create(culture);
 
             static CultureInfo Create(CultureInfo culture)
             {

@@ -866,6 +866,7 @@ public class TextRuleTests
     // The letters are from the documentation of Microsoft for the function TEXT.
     [TestCase("de-CH", "TEXT(0.378472222222222,\"HH:MM\")", "09:05")]
     [TestCase("de-DE", "TEXT(46000.75,\"TT.MM.JJJJ hh:mm\")", "09.12.2025 18:00")]
+    [TestCase("fi-FI", "TEXT(1.5,\"[t]:mm\")", "36:00")]
     [TestCase("de-DE", "TEXT(0.5245,\"m\")", "35")]
     [TestCase("de-DE", "TEXT(0.50347222,\"m\")", "5")]
     [TestCase("de-DE", "TEXT(0.99999,\"m:ss\")", "59:59")]
@@ -903,7 +904,8 @@ public class TextRuleTests
     [TestCase("fi-FI", "TEXT(46000.75,\"[$-410]h:mm:ss\")", "h:00:00")]
     [TestCase("fi-FI", "TEXT(46000.75,\"d/m/yyyy h:mm:ss\")", "#VALUE!")]
     [TestCase("fi-FI", "TEXT(46000.75,\"[$-407]d/m/yyyy h:mm\")", "#VALUE!")]
-    [TestCase("fi-FI", "TEXT(46000.75,\"[h]:mm\")", "#VALUE!")]
+    [TestCase("fi-FI", "TEXT(0.75,\"[h]:mm\")", "#VALUE!")]
+    [TestCase("fi-FI", "TEXT(46000.75,\"[$-F400]h:mm:ss AM/PM\")", "18.00.00")] // Only the text of a time needs a colon.
     [TestCase("fi-FI", "DOLLAR(5)", "5,00 \u20AC")]
     [TestCase("ja-JP", "DOLLAR(5)", "\u00A55.00")]
     [TestCase("ja-JP", "TEXT(46000.75,\"h:mm\")", "18:00")]

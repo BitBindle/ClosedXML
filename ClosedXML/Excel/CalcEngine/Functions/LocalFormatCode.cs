@@ -364,7 +364,8 @@ internal sealed class LocalFormatCode
     }
 
     /// <summary>
-    /// Get the letter of an elapsed time, e.g. <c>[h]</c>. The English letters are valid only if the language also has them.
+    /// Get the letter of an elapsed time, e.g. <c>[h]</c>. The English letters are valid only if the language also has them. Only
+    /// the result of Excel for Finnish is recorded.
     /// </summary>
     private char? GetElapsedLetter(ReadOnlySpan<char> token)
     {
