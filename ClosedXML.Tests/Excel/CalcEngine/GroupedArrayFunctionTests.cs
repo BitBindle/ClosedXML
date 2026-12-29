@@ -458,10 +458,10 @@ public class GroupedArrayFunctionTests
         Assert.AreEqual("#NUM!", GetText(ws, "A1"));
     }
 
-    // A function is an argument only with its prefix, but a local name and a defined name stay as they are
-    [TestCase("GROUPBY(A1:A2,B1:B2,SUM)", "_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM)")]
-    [TestCase("PIVOTBY(A1:A2,B1:B2,C1:C2, percentof )", "_xlfn.PIVOTBY(A1:A2,B1:B2,C1:C2, _xleta.percentof )")]
-    [TestCase("GROUPBY(A1:A2,B1:B2,(STDEV.S))", "_xlfn.GROUPBY(A1:A2,B1:B2,(_xleta.STDEV.S))")]
+    // A defined name can have the text of a function, also if it comes after the formula. So only a save adds the prefix of a function.
+    [TestCase("GROUPBY(A1:A2,B1:B2,SUM)", "_xlfn.GROUPBY(A1:A2,B1:B2,SUM)")]
+    [TestCase("PIVOTBY(A1:A2,B1:B2,C1:C2, percentof )", "_xlfn.PIVOTBY(A1:A2,B1:B2,C1:C2, percentof )")]
+    [TestCase("GROUPBY(A1:A2,B1:B2,(STDEV.S))", "_xlfn.GROUPBY(A1:A2,B1:B2,(STDEV.S))")]
     [TestCase("_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM)", "_xlfn.GROUPBY(A1:A2,B1:B2,_xleta.SUM)")]
     [TestCase("GROUPBY(Sum,Max,Total,Min)", "_xlfn.GROUPBY(Sum,Max,Total,Min)")]
     [TestCase("GROUPBY(A1:A2,B1:B2,Sheet1!SUM)", "_xlfn.GROUPBY(A1:A2,B1:B2,Sheet1!SUM)")]
@@ -469,12 +469,12 @@ public class GroupedArrayFunctionTests
     [TestCase("LET(sum,LAMBDA(x,1),GROUPBY(A1:A2,B1:B2,sum))", "_xlfn.LET(_xlpm.sum,_xlfn.LAMBDA(_xlpm.x,1),_xlfn.GROUPBY(A1:A2,B1:B2,_xlpm.sum))")]
     [TestCase(
         "GROUPBY(A1:A2,B1:B2,VSTACK(HSTACK(SUM,MAX),C1:D1))",
-        "_xlfn.GROUPBY(A1:A2,B1:B2,_xlfn.VSTACK(_xlfn.HSTACK(_xleta.SUM,_xleta.MAX),C1:D1))")]
-    [TestCase("GROUPBY(A1:A2,B1:B2,VSTACK(SUM,MAX))", "_xlfn.GROUPBY(A1:A2,B1:B2,_xlfn.VSTACK(_xleta.SUM,_xleta.MAX))")]
-    [TestCase("GROUPBY(HSTACK(SUM,A1),B1,MAX)", "_xlfn.GROUPBY(_xlfn.HSTACK(SUM,A1),B1,_xleta.MAX)")]
+        "_xlfn.GROUPBY(A1:A2,B1:B2,_xlfn.VSTACK(_xlfn.HSTACK(SUM,MAX),C1:D1))")]
+    [TestCase("GROUPBY(A1:A2,B1:B2,VSTACK(SUM,MAX))", "_xlfn.GROUPBY(A1:A2,B1:B2,_xlfn.VSTACK(SUM,MAX))")]
+    [TestCase("GROUPBY(HSTACK(SUM,A1),B1,MAX)", "_xlfn.GROUPBY(_xlfn.HSTACK(SUM,A1),B1,MAX)")]
     [TestCase("LET(x,Rate,x*2)", "_xlfn.LET(_xlpm.x,Rate,_xlpm.x*2)")]
     [TestCase("LET(x,IF(Count,Rate,Price),x+1)", "_xlfn.LET(_xlpm.x,IF(Count,Rate,Price),_xlpm.x+1)")]
-    [TestCase("LET(f,IF(Count,SUM,Total),f(1))", "_xlfn.LET(_xlpm.f,IF(Count,_xleta.SUM,Total),_xlpm.f(1))")]
+    [TestCase("LET(f,IF(Count,SUM,Total),f(1))", "_xlfn.LET(_xlpm.f,IF(Count,SUM,Total),_xlpm.f(1))")]
     [TestCase("LAMBDA(f,f+1)(Rate)", "_xlfn.LAMBDA(_xlpm.f,_xlpm.f+1)(Rate)")]
     [TestCase("LAMBDA(1)(Rate)", "_xlfn.LAMBDA(1)(Rate)")]
     [TestCase("LET(sum,1,f,sum,f(1))", "_xlfn.LET(_xlpm.sum,1,_xlpm.f,_xlpm.sum,_xlpm.f(1))")]
@@ -1034,7 +1034,7 @@ public class GroupedArrayFunctionTests
         ws.Cell("F1").FormulaA1 = "SUM(GROUPBY(B1:B7,C1:C7,HSTACK(SUM,MAX),,0))";
         ws.Row(1).InsertRowsAbove(1);
         ws.Column(1).InsertColumnsBefore(1);
-        Assert.AreEqual("SUM(_xlfn.GROUPBY(C2:C8,D2:D8,_xlfn.HSTACK(_xleta.SUM,_xleta.MAX),,0))", ws.Cell("G2").FormulaA1);
+        Assert.AreEqual("SUM(_xlfn.GROUPBY(C2:C8,D2:D8,_xlfn.HSTACK(SUM,MAX),,0))", ws.Cell("G2").FormulaA1);
         Assert.AreEqual(320, ws.Cell("G2").Value);
 
         using var other = new XLWorkbook();
