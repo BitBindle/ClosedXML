@@ -122,8 +122,8 @@ namespace ClosedXML.Excel
         /// Setter trims the formula and if formula starts with an <c>=</c>, it is removed. If the
         /// formula contains unprefixed future function (e.g. <c>CONCAT</c>), it will be correctly
         /// prefixed (e.g. <c>_xlfn.CONCAT</c>). The name of a table gets the brackets of a file, e.g.
-        /// <c>SUM(T)</c> becomes <c>SUM(T[])</c>. In the R1C1 form, <c>A:A</c> is a range between two names. The text of the column A is
-        /// <c>C1</c>.
+        /// <c>SUM(T)</c> becomes <c>SUM(T[])</c>. In the R1C1 form, <c>A1</c> is a name, and <c>A:A</c> is a range between two names.
+        /// The text of the cell A1 is <c>R1C1</c>, and the text of the column A is <c>C1</c>.
         /// </remarks>
         /// <value>The formula with R1C1 references.</value>
         /// <exception cref="InvalidOperationException">
