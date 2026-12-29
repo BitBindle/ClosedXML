@@ -704,6 +704,12 @@ Local names and lambdas
 * A local name can be the name of a function, e.g. ``LET(max,MAX(A1:A3),MAX(max,1))``. ``MAX(max,1)`` then
   calls the function, as in Excel. This is also true if the value of the name is a ``LAMBDA``. To call this
   lambda, write the prefix, e.g. ``_xlpm.max(1)``.
+* A recursion that is too deep stops the calculation of the complete formula, and its result is ``#NUM!``. ``IFERROR`` in
+  the same formula does not get this error, but a formula in another cell gets it. An unused name of ``LET`` has the same
+  effect.
+* ``IF``, ``IFERROR``, ``IFNA`` and ``CHOOSE`` evaluate only the argument that they use. If the first argument is an array, they
+  evaluate all arguments, also for an array with one item. So ``IF({1}*n=0,0,n+F(n-1))`` does not stop a recursion.
+  In a normal formula, they read only the first value of a larger array from a name of ``LET``, so they use one argument.
 * A defined name with the scope of a sheet can use other names in its formula. The calculation looks for them
   first in the sheet of the name, not in the sheet of the cell.
 * ``IXLWorksheet.Evaluate`` can call a lambda of a defined name. ``XLWorkbook.Evaluate`` can't.
@@ -712,9 +718,8 @@ Local names and lambdas
   ``FALSE`` and ``TYPE`` gives ``128``. An operator or a function that needs a value gives ``#VALUE!``, e.g.
   ``SUM(LAMBDA(x,x))``.
 * A call with a wrong number of arguments is ``#VALUE!``. A call of a cell is ``#REF!``, e.g. ``(A1)(5)``.
-* A lambda can call itself through a defined name. In a lambda, ``IF`` calculates only the used
-  argument, so it can stop the calls. The other functions calculate all their arguments, also
-  ``IFS`` and ``SWITCH``. A call is
+* A lambda can call itself through a defined name. ``IF``, ``IFERROR``, ``IFNA`` and ``CHOOSE`` can stop the calls. The other
+  functions calculate all their arguments, also ``IFS`` and ``SWITCH``. The formula is
   ``#NUM!`` if more than 1024 calls are in each other, or if the stack of the thread is full.
 * A parameter in brackets is optional, e.g. ``LAMBDA(x,[y],IF(ISOMITTED(y),x,x+y))``. It must be after the other
   parameters. A file has the prefix ``_xlop.`` for it, e.g. ``_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.x)``. If a column

@@ -25,6 +25,9 @@ namespace ClosedXML.Excel.CalcEngine
 
             ce.UseOneResultForOperator("IF");
             ce.UseAllCellsForOperator("IFS", "SWITCH");
+            ce.EvaluateOnlySelectedArgument("IF", static (_, condition) => !condition.TryCoerceLogicalOrBlankOrNumberOrText(out var isTrue, out XLError _) ? 0 : isTrue ? 1 : 2);
+            ce.EvaluateOnlySelectedArgument("IFERROR", static (_, value) => value.IsError ? 1 : 0);
+            ce.EvaluateOnlySelectedArgument("IFNA", static (_, value) => value.TryPickError(out var error) && error == XLError.NoValueAvailable ? 1 : 0);
         }
 
         private static AnyValue And(CalcContext ctx, Span<AnyValue> args)
