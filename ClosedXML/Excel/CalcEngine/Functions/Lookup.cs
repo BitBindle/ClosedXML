@@ -48,6 +48,7 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             ce.KeepWholeArray(2, "HLOOKUP", "VLOOKUP");
             ce.UseFirstLookupValue("HLOOKUP", "VLOOKUP");
             ce.UseOneResultForOperator("CHOOSE", "INDEX");
+            ce.EvaluateOnlySelectedArgument("CHOOSE", static (ctx, index) => index.ToNumber(ctx).TryPickT0(out var number, out _) && number is >= 1 and < 255 ? (int)number : 0);
             ce.KeepFirstResult("SINGLE");
             ce.IntersectInNormalFormula("TRANSPOSE");
             ce.IntersectRange(2, "MATCH");

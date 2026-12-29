@@ -22,5 +22,19 @@ namespace ClosedXML.Excel.CalcEngine
         /// itself too many times?
         /// </summary>
         internal bool IsTooDeep { get; init; }
+
+        /// <summary>
+        /// Did a <c>LAMBDA</c> call itself too many times? Excel stops the calculation of the complete formula, and its result is
+        /// <c>#NUM!</c>. A function such as <c>IFERROR</c> can't catch this error.
+        /// </summary>
+        internal bool IsRecursion { get; init; }
+
+        /// <summary>
+        /// Create the exception for a recursion that needs more levels than the calculation has.
+        /// </summary>
+        internal static ExpressionParseException CreateForRecursion()
+        {
+            return new ExpressionParseException("A lambda calls itself too many times.") { IsTooDeep = true, IsRecursion = true };
+        }
     }
 }
