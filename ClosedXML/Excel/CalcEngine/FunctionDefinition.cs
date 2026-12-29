@@ -70,6 +70,12 @@ namespace ClosedXML.Excel.CalcEngine
         public bool HasOneResultForOperator { get; set; }
 
         /// <summary>
+        /// A method that gets the index of the only argument that the function uses, from the value of the first argument. It returns
+        /// <c>0</c> if the function uses no other argument. The value is <c>null</c> for a function that uses all arguments.
+        /// </summary>
+        public Func<CalcContext, ScalarValue, int>? ArgumentSelector { get; set; }
+
+        /// <summary>
         /// Does an operator use all cells of a range that the function returns? Such a range has no implicit intersection in a normal
         /// formula. Excel has this rule for <c>TAKE</c>, but not for <c>TRIMRANGE</c>. The result of Excel for a range from <c>DROP</c> is not recorded.
         /// </summary>

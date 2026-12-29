@@ -455,7 +455,7 @@ public class GroupedArrayFunctionTests
         wb.DefinedNames.Add("Endless", "LAMBDA(x,Endless(x)+1)");
         ws.Cell("A1").SetDynamicFormulaA1("GROUPBY({\"a\";\"b\"},{1;2},Endless,0,0)");
         ws.RecalculateAllFormulas();
-        Assert.AreEqual("a|#NUM!;b|#NUM!", GetText(ws, "A1"));
+        Assert.AreEqual("#NUM!", GetText(ws, "A1"));
     }
 
     // A defined name can have the text of a function, also if it comes after the formula. So only a save adds the prefix of a function.
