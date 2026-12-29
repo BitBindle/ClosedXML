@@ -118,6 +118,77 @@ public class AlwaysCalculateFormulaTests
         AssertSavedFormulas(wb, formula);
     }
 
+    [TestCase(true, false, "<f ca=\"1\">RAND()</f>")]
+    [TestCase(true, true, "<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>")]
+    [TestCase(false, false, "<f>RAND()</f>")]
+    [TestCase(false, false, "<f ca=\"1\">RAND()</f>")]
+    [TestCase(false, false, "<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>")]
+    [TestCase(false, true, "<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>")]
+    public void New_table_row_gets_attributes_of_row_above(bool propagateExtraColumns, bool isDynamic, string formula)
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Cell("A1").InsertTable(new[] { new { Number = 1, Random = 0 } });
+
+            // The table part has a mark for an array formula of the column.
+            if (!isDynamic && formula.Contains("array"))
+                ws.Range("B2:B2").FormulaArrayA1 = "RAND()";
+            else
+                SetFormula(ws.Cell("B2"), "RAND()", isDynamic);
+        }, formula);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Tables.Single().AppendData(new[] { new { Number = 2 } }, propagateExtraColumns);
+
+        AssertSavedFormulas(wb, formula, formula.Replace("B2", "B3"));
+    }
+
+    [Test]
+    public void New_table_row_does_not_get_attributes_of_different_formula()
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Cell("A1").InsertTable(new[] { new { Number = 1, Random = 0 }, new { Number = 2, Random = 0 } });
+            ws.Cell("B2").FormulaA1 = "RAND()";
+            ws.Cell("B3").FormulaA1 = "RAND()";
+        }, "<f>RAND()</f>", "<f ca=\"1\">RAND()+1</f>");
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Tables.Single().AppendData(new[] { new { Number = 3 } });
+
+        AssertSavedFormulas(wb, "<f>RAND()</f>", "<f ca=\"1\">RAND()+1</f>", "<f>RAND()</f>");
+    }
+
+    [Test]
+    public void Rename_of_table_keeps_attributes_of_total()
+    {
+        using var file = CreateFile(ws =>
+        {
+            var table = ws.Cell("A1").InsertTable(new[] { new { Number = 1 } }, "Old").SetShowTotalsRow();
+            table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        }, "<f ca=\"1\">SUBTOTAL(109,Old[Number])</f>");
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Tables.Single().Name = "New";
+
+        AssertSavedFormulas(wb, "<f ca=\"1\">SUBTOTAL(109,New[Number])</f>");
+    }
+
+    [Test]
+    public void Different_function_of_total_removes_attributes()
+    {
+        using var file = CreateFile(ws =>
+        {
+            var table = ws.Cell("A1").InsertTable(new[] { new { Number = 1 } }).SetShowTotalsRow();
+            table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        }, "<f ca=\"1\">SUBTOTAL(109,[Number])</f>");
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Tables.Single().Field(0).TotalsRowFunction = XLTotalsRowFunction.Count;
+
+        AssertSavedFormulas(wb, "<f>SUBTOTAL(103,Table1[Number])</f>");
+    }
+
     [Test]
     public void New_formula_does_not_have_attribute_of_replaced_formula()
     {

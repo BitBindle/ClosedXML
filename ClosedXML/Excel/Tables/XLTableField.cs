@@ -695,11 +695,18 @@ namespace ClosedXML.Excel
             // A table that does not show the totals row keeps the function, but has no cell for the formula.
             if (HasTotalWithFunction && table.ShowTotalsRow)
             {
-                var cell = table.ShownTotalsRow().Cell(Index + 1);
+                var cell = (XLCell)table.ShownTotalsRow().Cell(Index + 1);
                 var prependTableName = GetReferenceInTotal().Contains(' ');
                 var argument = GetArgumentOfFunction(prependTableName ? table.NameInTotals : string.Empty);
                 var code = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
-                ((XLCell)cell).WriteFormulaA1($"SUBTOTAL({code},{argument})");
+                var formula = $"SUBTOTAL({code},{argument})";
+
+                // A formula of the file can have the attribute ca. It stays, if the total keeps its function.
+                if (cell.Formula is { Type: FormulaType.Normal, IsDynamic: false } source && TryGetFunction(source.A1, out var function, out _) && function == totalsRowFunction)
+                    cell.WriteCopiedFormulaA1(source, formula);
+                else
+                    cell.WriteFormulaA1(formula);
+
                 var lastCell = table.LastRow().Cell(Index + 1);
                 if (lastCell.DataType != XLDataType.Text)
                 {

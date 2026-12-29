@@ -1539,8 +1539,8 @@ namespace ClosedXML.Excel
                 var cell = (XLCell)ShownTotalsRow().Cell(field.Index + 1);
                 var formula = cell.FormulaA1;
                 var renamedFormula = rename.Rename(formula, Worksheet.Name);
-                if (renamedFormula != formula)
-                    cell.WriteFormulaA1(renamedFormula);
+                if (renamedFormula != formula && cell.Formula is { } source)
+                    cell.WriteCopiedFormulaA1(source, renamedFormula);
             }
         }
 
@@ -1559,8 +1559,8 @@ namespace ClosedXML.Excel
             var arguments = _fieldNames.Values.Select(field => field.GetArgumentOfFunction(oldName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var cell in ShownTotalsRow().Cells().Cast<XLCell>().Where(cell => cell.HasFormula))
             {
-                if (XLTableField.TryGetFunction(cell.FormulaA1, out _, out var argument) && arguments.Contains(argument))
-                    cell.WriteFormulaA1(rename.Rename(cell.FormulaA1, Worksheet.Name));
+                if (cell.Formula is { } source && XLTableField.TryGetFunction(cell.FormulaA1, out _, out var argument) && arguments.Contains(argument))
+                    cell.WriteCopiedFormulaA1(source, rename.Rename(cell.FormulaA1, Worksheet.Name));
             }
         }
 
@@ -3364,7 +3364,7 @@ namespace ClosedXML.Excel
                 field.Column.Cells(c => c.Address.RowNumber > previousLastDataRow && c.Address.RowNumber <= lastRow)
                     .ForEach(c =>
                     {
-                        if (cell.HasDynamicFormula)
+                        if (cell.Formula is { Type: FormulaType.Normal })
                             ((XLCell)c).CopyFormulaFrom((XLCell)cell);
                         else if (cell.HasFormula)
                             ((XLCell)c).WriteFormulaR1C1(cell.FormulaR1C1);

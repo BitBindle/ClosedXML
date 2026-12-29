@@ -87,6 +87,7 @@ namespace ClosedXML.Excel
             var formulaR1C1 = converter.ToR1C1(_text, _origin);
 
             var isLegacyArray = _isArray && HasLegacyArrays(sheet, firstRow);
+            var source = GetFormulaAbove(firstRow, formulaR1C1, converter);
             for (var row = firstRow; row <= lastRow; ++row)
             {
                 var cell = sheet.Cell(row, _origin.Column);
@@ -95,12 +96,27 @@ namespace ClosedXML.Excel
 
                 var text = converter.ToA1(formulaR1C1, cell.Point);
                 if (isLegacyArray)
-                    cell.WriteArrayFormulaA1(text);
+                    cell.WriteArrayFormulaA1(text, source);
+                else if (source is { Type: FormulaType.Normal } && source.IsDynamic == _isArray)
+                    cell.WriteCopiedFormulaA1(source, text);
                 else if (_isArray)
                     cell.WriteDynamicFormulaA1(text);
                 else
                     cell.WriteFormulaA1(text);
             }
+        }
+
+        /// <summary>
+        /// Get the formula of the data cell above a row, if it is the formula of the column. The file of the table does not
+        /// have the attributes <c>ca</c> and <c>aca</c> for the column, so only the cells have them.
+        /// </summary>
+        private XLCellFormula? GetFormulaAbove(int row, string formulaR1C1, TextConverter converter)
+        {
+            if (row <= _field.FirstDataPoint.Row)
+                return null;
+
+            var cell = Table.Worksheet.Cell(row - 1, _origin.Column);
+            return cell.Formula is { } formula && converter.ToR1C1(formula.A1, cell.Point) == formulaR1C1 ? formula : null;
         }
 
         /// <summary>

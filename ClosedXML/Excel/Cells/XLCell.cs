@@ -1045,7 +1045,8 @@ namespace ClosedXML.Excel
         /// Set an array formula for only this cell. The method does not check other array formulas.
         /// </summary>
         /// <param name="formulaA1">The text that a file has for the formula.</param>
-        internal void WriteArrayFormulaA1(string formulaA1)
+        /// <param name="source">The formula that gives the attributes <c>aca</c> and <c>ca</c>, or <c>null</c> for no attributes.</param>
+        internal void WriteArrayFormulaA1(string formulaA1, XLCellFormula? source)
         {
             if (SkipWriteToMergedCell())
                 return;
@@ -1053,7 +1054,9 @@ namespace ClosedXML.Excel
             var area = new Area(Point);
             Worksheet.ReadTableFieldsBeforeChange(area);
             Worksheet.RemoveFormulaOfRange(Point);
-            Worksheet.SetArrayFormula(XLCellFormula.Array(formulaA1, area, false));
+            var formula = XLCellFormula.Array(formulaA1, area, source?.AlwaysCalculateArray ?? false);
+            formula.AlwaysCalculateCell = source?.AlwaysCalculateCell ?? false;
+            Worksheet.SetArrayFormula(formula);
         }
 
         /// <inheritdoc cref="ReplaceWithFormulaA1"/>
