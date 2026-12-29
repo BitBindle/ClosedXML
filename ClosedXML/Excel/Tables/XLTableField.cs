@@ -277,6 +277,10 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void LoadTotalsRowFunction(XLTotalsRowFunction value)
         {
+            // A new function does not get the attributes of the formula that it replaces.
+            if (totalsRowFunction != value)
+                _removedFormulaOfFunction = null;
+
             totalsRowFunction = value;
 
             // The totals cell has a label or a formula, not both.
@@ -411,8 +415,16 @@ namespace ClosedXML.Excel
         /// <returns>The custom formula, or <c>null</c> if the total has no custom formula.</returns>
         internal XLHiddenTotalsRowFormula? ReadFormulaOfRemovedTotal()
         {
+            _removedFormulaOfFunction = null;
+
+            // A table that lost all its cells has no totals cell.
+            if (totalsRowFunction == XLTotalsRowFunction.None || !table.RangeAddress.IsValid)
+                return null;
+
             var cell = (XLCell)table.ShownTotalsRow().Cell(Index + 1);
-            _removedFormulaOfFunction = HasTotalWithFunction ? cell.Formula : null;
+            if (HasTotalWithFunction)
+                _removedFormulaOfFunction = cell.Formula;
+
             return totalsRowFunction == XLTotalsRowFunction.Custom ? XLHiddenTotalsRowFormula.Create(table, cell) : null;
         }
 
@@ -446,6 +458,7 @@ namespace ClosedXML.Excel
                 RestoreTotalsRowFormula(HiddenTotalsRowFormula);
 
             HiddenTotalsRowFormula = null;
+            _removedFormulaOfFunction = null;
         }
 
         /// <summary>

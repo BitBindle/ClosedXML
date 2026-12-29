@@ -248,6 +248,24 @@ public class AlwaysCalculateFormulaTests
     }
 
     [Test]
+    public void New_function_of_total_does_not_get_attributes_of_removed_function([Values] bool setWhileHidden)
+    {
+        using var file = CreateFile(ws => AddTableWithTotal(ws, isDynamic: false), "<f ca=\"1\">SUBTOTAL(109,Old[First Number])</f>");
+        using var wb = new XLWorkbook(file);
+        var table = wb.Worksheet(1).Tables.Single();
+        table.SetShowTotalsRow(false);
+        table.Field(0).TotalsRowFunction = XLTotalsRowFunction.None;
+
+        if (!setWhileHidden)
+            table.SetShowTotalsRow();
+
+        table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        table.SetShowTotalsRow();
+
+        AssertSavedFormulas(wb, "<f>SUBTOTAL(109,Old[First Number])</f>");
+    }
+
+    [Test]
     public void Different_function_of_total_removes_attributes()
     {
         using var file = CreateFile(ws =>
