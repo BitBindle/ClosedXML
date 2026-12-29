@@ -28,6 +28,7 @@ internal static class DynamicArrays
         ce.UseValueErrorForSheetRangeResult("SORT");
         ce.UseFirstLookupValue("XLOOKUP");
         ce.UseOneResultForOperator("XLOOKUP");
+        ce.UseAllCellsForOperator("XLOOKUP");
     }
 
     private static AnyValue Filter(CalcContext ctx, Span<AnyValue> args)

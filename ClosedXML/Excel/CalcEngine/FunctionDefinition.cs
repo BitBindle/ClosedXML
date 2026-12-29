@@ -76,8 +76,8 @@ namespace ClosedXML.Excel.CalcEngine
         public Func<CalcContext, ScalarValue, int>? ArgumentSelector { get; set; }
 
         /// <summary>
-        /// Does an operator use all cells of a range that the function returns? Such a range has no implicit intersection in a normal
-        /// formula. Excel has this rule for <c>TAKE</c>, but not for <c>TRIMRANGE</c>. The result of Excel for a range from <c>DROP</c> is not recorded.
+        /// Do an operator and a parameter for one value use all cells of a range that the function returns? Such a range has no implicit
+        /// intersection in a normal formula. Excel has this rule for <c>TAKE</c>, but not for <c>TRIMRANGE</c>. See <see cref="UsesAllCells"/>.
         /// </summary>
         public bool HasAllCellsForOperator { get; set; }
 
@@ -224,6 +224,17 @@ namespace ClosedXML.Excel.CalcEngine
         /// Is the argument of the parameter evaluated as an array, even in a normal formula? See <see cref="FunctionFlags.ArrayParameters"/>.
         /// </summary>
         public bool IsArrayParameter(int paramIndex, int argCount) => _flags.HasFlag(FunctionFlags.ArrayParameters) && !IsParameterSingleValue(paramIndex, argCount);
+
+        /// <summary>
+        /// Does the parameter have a result for each cell of a range, if the range has no implicit intersection? See
+        /// <see cref="HasAllCellsForOperator"/>. A function that refuses a range also refuses it here. A function that uses only the first item
+        /// of an array, e.g. <c>INDEX</c>, keeps the implicit intersection.
+        /// </summary>
+        public bool UsesAllCells(int paramIndex, int argCount)
+        {
+            return HasResultForEachItem(paramIndex, argCount) && !RefusesRanges && !_flags.HasFlag(FunctionFlags.UsesFirstItem) &&
+                   !(UsesFirstLookupValue && paramIndex == 0) && paramIndex != IntersectedRangeParameter && paramIndex != CellParameter;
+        }
 
         /// <summary>
         /// Is the argument the blank result of a function, e.g. of <c>IF(TRUE,)</c>? A blank cell is a reference.

@@ -177,8 +177,8 @@ namespace ClosedXML.Tests.Excel
         [Test]
         public void UnimplementedStandardFunctionsAreEvaluatedToNameNotFoundError()
         {
-            // RTD will never be implemented
-            var actual = XLWorkbook.EvaluateExpr("RTD(\"MyRTDServerProdID\",\"MyServer\",\"RaceNum\",\"RunnerID\",\"StatType\")");
+            // The function is in an add-in of Excel.
+            var actual = XLWorkbook.EvaluateExpr("EUROCONVERT(1,\"DEM\",\"EUR\")");
             Assert.AreEqual(XLError.NameNotRecognized, actual);
         }
 

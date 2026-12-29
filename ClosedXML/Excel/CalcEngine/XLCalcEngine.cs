@@ -1475,6 +1475,7 @@ namespace ClosedXML.Excel.CalcEngine
             Logical.Register(fr);
             Lookup.Register(fr);
             PivotTableData.Register(fr);
+            ExternalData.Register(fr);
             DynamicArrays.Register(fr);
             ArrayShape.Register(fr);
             MathTrig.Register(fr);

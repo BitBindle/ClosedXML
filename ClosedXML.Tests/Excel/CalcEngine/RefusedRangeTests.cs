@@ -89,6 +89,14 @@ public class RefusedRangeTests
         Assert.AreEqual(XLError.IncompatibleValue, Calculate(wb, formula));
     }
 
+    // The result of Excel is not recorded.
+    [Test]
+    public void Operator_refuses_sheet_range_from_xlookup()
+    {
+        using var wb = CreateWorkbook();
+        Assert.AreEqual(XLError.CellReference, Calculate(wb, "XLOOKUP(9,{1,2},{5,6},Jan:Mar!A1)*2"));
+    }
+
     [TestCase("CONCAT(Jan:Mar!A1)", "123")]
     [TestCase("CONCAT(1,Jan:Mar!A1)", "1123")]
     [TestCase("TEXTJOIN(1,1,Jan:Mar!A1)", "11213")]

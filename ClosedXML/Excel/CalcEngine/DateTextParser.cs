@@ -67,7 +67,7 @@ internal static class DateTextParser
     {
         date = default;
         Span<Field> fields = stackalloc Field[MaxFields];
-        var count = ReadFields(text.Trim(' '), culture, fields, out var hasPoint, out var hasSpaces);
+        var count = ReadFields(text.Trim(' '), culture, fields, out var hasSpaces);
         if (count < 2)
             return false;
 
@@ -79,10 +79,6 @@ internal static class DateTextParser
 
         if (!hasMonthName)
         {
-            // In some languages, a point is also the separator of a time.
-            if (hasPoint && culture.DateTimeFormat.TimeSeparator == ".")
-                return false;
-
             // Excel does not read "1 -1/2" as a date.
             return count == 3
                 ? !hasSpaces && TryGetNumericDate(fields, order, out date)
@@ -98,7 +94,7 @@ internal static class DateTextParser
     internal static bool IsDayWithMonthName(ReadOnlySpan<char> text, CultureInfo culture)
     {
         Span<Field> fields = stackalloc Field[MaxFields];
-        return ReadFields(text.Trim(' '), culture, fields, out _, out _) == 2 && !fields[0].IsMonthName && fields[1].IsMonthName;
+        return ReadFields(text.Trim(' '), culture, fields, out _) == 2 && !fields[0].IsMonthName && fields[1].IsMonthName;
     }
 
     private static bool TryGetNumericDate(ReadOnlySpan<Field> fields, FieldOrder order, out (int Year, int Month, int Day) date)
@@ -199,9 +195,8 @@ internal static class DateTextParser
     /// Read the fields and the separators after them.
     /// </summary>
     /// <returns>The count of the fields, or 0 if the text is not a date.</returns>
-    private static int ReadFields(ReadOnlySpan<char> text, CultureInfo culture, Span<Field> fields, out bool hasPoint, out bool hasSpaces)
+    private static int ReadFields(ReadOnlySpan<char> text, CultureInfo culture, Span<Field> fields, out bool hasSpaces)
     {
-        hasPoint = false;
         hasSpaces = text.Contains(' ');
         var count = 0;
         while (!text.IsEmpty)
@@ -238,7 +233,7 @@ internal static class DateTextParser
             }
 
             text = text[length..];
-            if (!TryReadSeparator(ref text, culture, out var separator, ref hasPoint))
+            if (!TryReadSeparator(ref text, culture, out var separator))
                 return 0;
 
             fields[count++] = new Field(value, digitCount, separator);
@@ -250,7 +245,7 @@ internal static class DateTextParser
     /// <summary>
     /// Read the separator between two fields. Spaces can be around it. A comma needs a space after it.
     /// </summary>
-    private static bool TryReadSeparator(ref ReadOnlySpan<char> text, CultureInfo culture, out char separator, ref bool hasPoint)
+    private static bool TryReadSeparator(ref ReadOnlySpan<char> text, CultureInfo culture, out char separator)
     {
         separator = '\0';
         if (text.IsEmpty)
@@ -263,7 +258,6 @@ internal static class DateTextParser
         if (rest[0] is '/' or '-' or ',' || (rest[0] == '.' && DateTimeParser.HasPointInDate(culture)))
         {
             separator = rest[0] == '.' ? '/' : rest[0];
-            hasPoint |= rest[0] == '.';
             var isComma = separator == ',';
             text = rest[1..].TrimStart(' ');
 
