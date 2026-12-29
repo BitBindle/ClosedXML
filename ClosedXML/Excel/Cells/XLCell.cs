@@ -920,13 +920,6 @@ namespace ClosedXML.Excel
             ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(formula, isUserText));
         }
 
-        /// <inheritdoc cref="WriteFormulaA1"/>
-        internal void WriteFormulaR1C1(string? value)
-        {
-            if (!SkipWriteToMergedCell())
-                ReplaceWithFormulaR1C1(value, isUserText: false);
-        }
-
         /// <summary>
         /// Create a normal formula for the cell from the text of the user. The method does not change the cell.
         /// </summary>
@@ -950,13 +943,6 @@ namespace ClosedXML.Excel
         {
             if (!SkipWriteToMergedCell())
                 ReplaceFormula(formula);
-        }
-
-        /// <inheritdoc cref="ReplaceWithFormulaA1"/>
-        private void ReplaceWithFormulaR1C1(string? value, bool isUserText)
-        {
-            var formula = value?.TrimFormulaEqual();
-            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaTransformation.ToA1(formula, Point), isUserText));
         }
 
         /// <summary>
@@ -1066,16 +1052,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Set a copy of the formula of a different cell. The relative references move with the cell. An array formula
-        /// and a data table have one formula for many cells, so this cell gets no formula.
+        /// Set a copy of the formula of a different cell. The relative references move with the cell.
         /// </summary>
-        internal void CopyFormulaFrom(XLCell source)
-        {
-            if (source.Formula is not { Type: FormulaType.Normal } formula)
-                WriteFormulaA1(null);
-            else
-                SetCopiedFormula(source.FormulaR1C1, formula);
-        }
+        internal void CopyFormulaFrom(XLCell source) => SetCopiedFormula(source.FormulaR1C1, source.Formula);
 
         /// <inheritdoc cref="XLWorkbook.GetFormulaForCopy"/>
         private string GetFormulaR1C1ForCopy(XLCellFormula formula, XLWorkbook target)
@@ -1086,30 +1065,27 @@ namespace ClosedXML.Excel
 
         private void SetCopiedFormula(string? formulaR1C1, XLCellFormula? source)
         {
-            if (SkipWriteToMergedCell())
-                return;
-
             var text = formulaR1C1?.TrimFormulaEqual();
             if (source is null || String.IsNullOrWhiteSpace(text))
-                ReplaceFormula(null);
+                WriteFormulaA1(null);
             else
-                ReplaceWithCopiedFormulaA1(source, FormulaTransformation.ToA1(text, Point));
+                WriteCopiedFormulaA1(source, FormulaTransformation.ToA1(text, Point));
         }
 
         /// <summary>
-        /// Set a formula of one cell with the type and the flags of a different formula.
+        /// Set a formula for only this cell with the type and the flags of a different formula. An array formula or a data
+        /// table of more than one cell gives a normal formula. Excel does not allow them in a table.
         /// </summary>
-        /// <param name="source">The formula that gives the type and the flags.</param>
+        /// <param name="source">The formula that gives the type and the flags. It can be the formula of this cell.</param>
         /// <param name="formulaA1">The text that a file has for the formula.</param>
         internal void WriteCopiedFormulaA1(XLCellFormula source, string formulaA1)
         {
-            if (!SkipWriteToMergedCell())
-                ReplaceWithCopiedFormulaA1(source, formulaA1);
-        }
-
-        private void ReplaceWithCopiedFormulaA1(XLCellFormula source, string formulaA1)
-        {
-            ReplaceFormula(source.WithA1(GetFileFormula(formulaA1, isUserText: false)));
+            if (source.Type == FormulaType.Array && source.Range.Width == 1 && source.Range.Height == 1)
+                WriteArrayFormulaA1(GetFileFormula(formulaA1, isUserText: false), source);
+            else if (source.Type != FormulaType.Normal)
+                WriteFormulaA1(formulaA1);
+            else if (!SkipWriteToMergedCell())
+                ReplaceFormula(source.WithA1(GetFileFormula(formulaA1, isUserText: false)));
         }
 
         /// <summary>
@@ -1138,7 +1114,8 @@ namespace ClosedXML.Excel
                     return;
 
                 ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
-                ReplaceWithFormulaR1C1(value, isUserText: true);
+                var formula = value?.TrimFormulaEqual();
+                ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaTransformation.ToA1(formula, Point), isUserText: true));
             }
         }
 

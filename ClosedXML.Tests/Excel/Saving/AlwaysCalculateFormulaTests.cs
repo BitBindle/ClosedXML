@@ -15,6 +15,7 @@ namespace ClosedXML.Tests.Excel.Saving;
 public class AlwaysCalculateFormulaTests
 {
     private const string SheetPart = "xl/worksheets/sheet1.xml";
+    private const string SecondSheetPart = "xl/worksheets/sheet2.xml";
 
     [TestCase("<f ca=\"1\">RAND()</f>")]
     [TestCase("<f t=\"array\" ref=\"A1:A1\" ca=\"1\">RAND()</f>")]
@@ -118,13 +119,15 @@ public class AlwaysCalculateFormulaTests
         AssertSavedFormulas(wb, formula);
     }
 
-    [TestCase(true, false, "<f ca=\"1\">RAND()</f>")]
-    [TestCase(true, true, "<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>")]
-    [TestCase(false, false, "<f>RAND()</f>")]
-    [TestCase(false, false, "<f ca=\"1\">RAND()</f>")]
-    [TestCase(false, false, "<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>")]
-    [TestCase(false, true, "<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>")]
-    public void New_table_row_gets_attributes_of_row_above(bool propagateExtraColumns, bool isDynamic, string formula)
+    [TestCase("<f>RAND()</f>", false, false)]
+    [TestCase("<f>RAND()</f>", false, true)]
+    [TestCase("<f ca=\"1\">RAND()</f>", false, false)]
+    [TestCase("<f ca=\"1\">RAND()</f>", false, true)]
+    [TestCase("<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>", false, false)]
+    [TestCase("<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>", false, true)]
+    [TestCase("<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>", true, false)]
+    [TestCase("<f t=\"array\" aca=\"1\" ref=\"B2:B2\" ca=\"1\">RAND()</f>", true, true)]
+    public void New_table_row_gets_attributes_of_row_above(string formula, bool isDynamic, bool propagateExtraColumns)
     {
         using var file = CreateFile(ws =>
         {
@@ -143,35 +146,68 @@ public class AlwaysCalculateFormulaTests
         AssertSavedFormulas(wb, formula, formula.Replace("B2", "B3"));
     }
 
-    [Test]
-    public void New_table_row_does_not_get_attributes_of_different_formula()
+    [TestCase("<f>RAND()</f>", "<f ca=\"1\">RAND()+1</f>")]
+    [TestCase("<f ca=\"1\">RAND()</f>", "<f>RAND()+1</f>")]
+    public void New_table_row_gets_attributes_of_nearest_row_with_formula_of_column(string columnFormula, string differentFormula)
     {
         using var file = CreateFile(ws =>
         {
             ws.Cell("A1").InsertTable(new[] { new { Number = 1, Random = 0 }, new { Number = 2, Random = 0 } });
             ws.Cell("B2").FormulaA1 = "RAND()";
             ws.Cell("B3").FormulaA1 = "RAND()";
-        }, "<f>RAND()</f>", "<f ca=\"1\">RAND()+1</f>");
+        }, columnFormula, differentFormula);
         using var wb = new XLWorkbook(file);
 
         wb.Worksheet(1).Tables.Single().AppendData(new[] { new { Number = 3 } });
 
-        AssertSavedFormulas(wb, "<f>RAND()</f>", "<f ca=\"1\">RAND()+1</f>", "<f>RAND()</f>");
+        AssertSavedFormulas(wb, columnFormula, differentFormula, columnFormula);
     }
 
+    /// <summary>
+    /// The total has the name of the table only if the name of the column has a space.
+    /// </summary>
     [Test]
-    public void Rename_of_table_keeps_attributes_of_total()
+    public void Rename_of_table_keeps_attributes_of_total(
+        [Values("<f ca=\"1\">SUBTOTAL(109,Old[First Number])</f>", "<f t=\"array\" aca=\"1\" ref=\"A3:A3\" ca=\"1\">SUBTOTAL(109,Old[First Number])</f>")] string formula,
+        [Values] bool isDynamic,
+        [Values] bool isRemoved)
+    {
+        using var file = CreateFile(ws => AddTableWithTotal(ws, isDynamic), formula);
+        using var wb = new XLWorkbook(file);
+        var tables = wb.Worksheet(1).Tables;
+        var table = tables.Single();
+        if (isRemoved)
+            tables.Remove("Old");
+
+        table.Name = "New";
+
+        if (isRemoved)
+            tables.Add(table);
+
+        AssertSavedFormulas(wb, formula.Replace("Old", "New"));
+    }
+
+    /// <summary>
+    /// Only a file can have two tables with the same name. The name means the table of the first sheet.
+    /// </summary>
+    [Test]
+    public void Rename_of_second_table_with_same_name_keeps_attributes_of_total(
+        [Values("<f ca=\"1\">SUBTOTAL(109,Old[First Number])</f>", "<f t=\"array\" aca=\"1\" ref=\"A3:A3\" ca=\"1\">SUBTOTAL(109,Old[First Number])</f>")] string formula,
+        [Values] bool isDynamic)
     {
         using var file = CreateFile(ws =>
         {
-            var table = ws.Cell("A1").InsertTable(new[] { new { Number = 1 } }, "Old").SetShowTotalsRow();
-            table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
-        }, "<f ca=\"1\">SUBTOTAL(109,Old[Number])</f>");
+            ws.Cell("A1").InsertTable(new[] { new { Number = 1 } }, "Other");
+            AddTableWithTotal(ws.Workbook.AddWorksheet("Second"), isDynamic);
+        }, [formula], SecondSheetPart);
+        PackageEditor.Edit(file, "xl/tables/table1.xml", xml => xml.Replace("\"Other\"", "\"Old\""));
         using var wb = new XLWorkbook(file);
+        Assert.AreEqual("Old", wb.Worksheet(1).Tables.Single().Name);
 
-        wb.Worksheet(1).Tables.Single().Name = "New";
+        wb.Worksheet("Second").Tables.Single().Name = "New";
 
-        AssertSavedFormulas(wb, "<f ca=\"1\">SUBTOTAL(109,New[Number])</f>");
+        using var saved = PackageEditor.Save(wb);
+        CollectionAssert.AreEqual(new[] { formula.Replace("Old", "New") }, PackageEditor.ReadElements(saved, SecondSheetPart, "f"));
     }
 
     [Test]
@@ -200,6 +236,15 @@ public class AlwaysCalculateFormulaTests
         AssertSavedFormulas(wb, "<f>1+2</f>");
     }
 
+    private static void AddTableWithTotal(IXLWorksheet ws, bool isDynamic)
+    {
+        ws.Cell("A1").Value = "First Number";
+        ws.Cell("A2").Value = 1;
+        var table = ws.Range("A1:A2").CreateTable("Old").SetShowTotalsRow();
+        table.Field(0).TotalsRowFunction = XLTotalsRowFunction.Sum;
+        SetFormula(ws.Cell("A3"), "SUBTOTAL(109,Old[First Number])", isDynamic);
+    }
+
     private static void SetFormula(IXLCell cell, string formula, bool isDynamic)
     {
         // A dynamic array formula has a flag in the metadata of its cell.
@@ -212,12 +257,14 @@ public class AlwaysCalculateFormulaTests
     /// <summary>
     /// Create a file and replace the content of each cell with a formula, in the order of the cells.
     /// </summary>
-    private static MemoryStream CreateFile(Action<IXLWorksheet> fill, params string[] contents)
+    private static MemoryStream CreateFile(Action<IXLWorksheet> fill, params string[] contents) => CreateFile(fill, contents, SheetPart);
+
+    private static MemoryStream CreateFile(Action<IXLWorksheet> fill, string[] contents, string sheetPart)
     {
         using var wb = new XLWorkbook();
         fill(wb.AddWorksheet());
         var index = 0;
-        var file = PackageEditor.Edit(PackageEditor.Save(wb), SheetPart, xml => Regex.Replace(
+        var file = PackageEditor.Edit(PackageEditor.Save(wb), sheetPart, xml => Regex.Replace(
             xml,
             "<x:f.*?</x:f>(<x:v>.*?</x:v>)?",
             _ => Regex.Replace(contents[index++], "<(/?)([fv])", "<$1x:$2")));

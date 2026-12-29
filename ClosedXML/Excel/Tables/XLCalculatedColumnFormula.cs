@@ -107,16 +107,23 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Get the formula of the data cell above a row, if it is the formula of the column. The file of the table does not
-        /// have the attributes <c>ca</c> and <c>aca</c> for the column, so only the cells have them.
+        /// Get the formula of the nearest data cell above a row that has the formula of the column. The file of the table does
+        /// not have the attributes <c>ca</c> and <c>aca</c> for the column, so only the cells have them.
         /// </summary>
         private XLCellFormula? GetFormulaAbove(int row, string formulaR1C1, TextConverter converter)
         {
             if (row <= _field.FirstDataPoint.Row)
                 return null;
 
-            var cell = Table.Worksheet.Cell(row - 1, _origin.Column);
-            return cell.Formula is { } formula && converter.ToR1C1(formula.A1, cell.Point) == formulaR1C1 ? formula : null;
+            var formulas = Table.Worksheet.Internals.CellsCollection.FormulaSlice;
+            using var points = formulas.GetEnumerator(new Area(_field.FirstDataPoint.Row, _origin.Column, row - 1, _origin.Column), reverse: true);
+            while (points.MoveNext())
+            {
+                if (formulas.Get(points.Current) is { } formula && converter.ToR1C1(formula.A1, points.Current) == formulaR1C1)
+                    return formula;
+            }
+
+            return null;
         }
 
         /// <summary>

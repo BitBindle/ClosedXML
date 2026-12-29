@@ -701,8 +701,8 @@ namespace ClosedXML.Excel
                 var code = _functionCodes.Single(x => x.Function == totalsRowFunction).Code;
                 var formula = $"SUBTOTAL({code},{argument})";
 
-                // A formula of the file can have the attribute ca. It stays, if the total keeps its function.
-                if (cell.Formula is { Type: FormulaType.Normal, IsDynamic: false } source && TryGetFunction(source.A1, out var function, out _) && function == totalsRowFunction)
+                // The formula of the file keeps its type and its attributes, if the total keeps its function.
+                if (cell.Formula is { } source && TryGetFunction(source.A1, out var function, out _) && function == totalsRowFunction)
                     cell.WriteCopiedFormulaA1(source, formula);
                 else
                     cell.WriteFormulaA1(formula);

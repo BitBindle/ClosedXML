@@ -3364,10 +3364,8 @@ namespace ClosedXML.Excel
                 field.Column.Cells(c => c.Address.RowNumber > previousLastDataRow && c.Address.RowNumber <= lastRow)
                     .ForEach(c =>
                     {
-                        if (cell.Formula is { Type: FormulaType.Normal })
+                        if (cell.HasFormula)
                             ((XLCell)c).CopyFormulaFrom((XLCell)cell);
-                        else if (cell.HasFormula)
-                            ((XLCell)c).WriteFormulaR1C1(cell.FormulaR1C1);
                         else
                             ((XLCell)c).SetContent(cell.Value, setTableHeader: true, checkMergedRanges: true);
                     });
