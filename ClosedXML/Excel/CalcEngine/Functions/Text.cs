@@ -1218,6 +1218,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return false;
 
             // No idea how Date/Time parsing works, good enough for initial approach
+            culture = culture.WithColonInTime(text);
             var cultureFormat = culture.DateTimeFormat;
             var dateFormats = new[]
             {
@@ -1351,8 +1352,15 @@ namespace ClosedXML.Excel.CalcEngine
             if (number < 0 && (rounded == 0 ? decimals >= 0 : decimals < 0 && rounded > -1))
                 rounded = -0d;
 
-            // The format of .NET for the language en-US has a minus sign, but Excel has parentheses.
+            // Excel for Windows has the half-width symbol of the yen, but .NET has the full-width symbol for Japanese.
             var format = ctx.NumberTextCulture.NumberFormat;
+            if (format.CurrencySymbol == "\uFFE5")
+            {
+                format = (NumberFormatInfo)format.Clone();
+                format.CurrencySymbol = "\u00A5";
+            }
+
+            // The format of .NET for the language en-US has a minus sign, but Excel has parentheses.
             if (ctx.Culture.Name == "en-US" && format.CurrencyNegativePattern == 1)
             {
                 format = (NumberFormatInfo)format.Clone();

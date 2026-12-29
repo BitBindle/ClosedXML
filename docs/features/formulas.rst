@@ -548,6 +548,8 @@ The functions read their arguments as Excel does:
   seconds. For example, ``"22:30:15.5"`` is ``#VALUE!`` in the cultures ``de-CH`` and ``ko-KR``. After a date, the point and the digits
   after it have no effect. Before a date, the time is ``#VALUE!``. The rule also
   applies if the culture has a point and the user changes the separator in Windows.
+* The separator of a time is a colon in each culture. So ``"18.30"*1`` is ``#VALUE!`` in the culture ``fi-FI``, although .NET has a point
+  there.
 * A sign after a number gives ``#VALUE!``, e.g. ``"5-"*1``. A hyphen after a time is valid, e.g. ``"1:30-"*1``.
 * The digits of other scripts are digits in each culture, e.g. the Arabic digits. Chinese, Japanese and Korean cultures also
   accept the full-width characters, e.g. ``"２５％"*1``, and the dollar sign, e.g. ``"$1"*1`` and ``"US$1"*1``.
@@ -600,7 +602,8 @@ The number format of ``TEXT`` has these rules:
 * A character outside of ASCII and a letter without a meaning are a part of the text, e.g. ``TEXT(123,"0円")``.
 * The letters of a date are the letters of the language of the culture. In the culture ``de-DE``, write
   ``TEXT(A1,"TT.MM.JJJJ")``. There, ``TEXT(A1,"yyyy")`` gives the text ``yyyy``, because ``y`` is not a letter of a date in
-  German. Excel does the same with the region of Windows.
+  German. Excel does the same with the region of Windows. An elapsed time has the same rule, e.g. ``[t]:mm`` in the culture ``fi-FI``. There,
+  ``[h]:mm`` is ``#VALUE!``.
 * ClosedXML knows the letters of these languages: Czech, Danish, Dutch, Finnish, French, German, Hungarian, Italian, Norwegian,
   Polish, Portuguese, Russian, Spanish, Swedish and Turkish. For the other languages, it uses the English letters.
 * The decimal separator and the group separator are also those of the culture. With ``1234.5`` in ``A1`` and the culture
