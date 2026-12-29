@@ -85,11 +85,11 @@ public class DocumentationFilterTests
         var path = Path.GetTempFileName();
         try
         {
-            // The new text must be shorter than the old text, so a rest of the old text makes the file invalid.
             await File.WriteAllTextAsync(path, $"<?xml version=\"1.0\"?>\n<doc>\n    <members>\n        {string.Join("\n        ", members)}\n    </members>\n</doc>\n", cancellationToken);
 
             await DocumentationFilter.RemoveInternalMembersAsync(typeof(DocumentationFilterTests).Assembly.Location, path, cancellationToken);
 
+            Assert.That(path + ".tmp", Does.Not.Exist);
             var text = await File.ReadAllTextAsync(path, cancellationToken);
             var documentation = XDocument.Parse(text);
             Assert.That(text.ReplaceLineEndings("\n"), Does.Not.Contain("\n\n").And.Not.Contain("\n        \n"));

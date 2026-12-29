@@ -1071,7 +1071,7 @@ namespace ClosedXML.Excel
             if (source.Formula is not { Type: FormulaType.Normal } formula)
                 WriteFormulaA1(null);
             else
-                SetCopiedFormula(source.FormulaR1C1, formula.IsDynamic);
+                SetCopiedFormula(source.FormulaR1C1, formula);
         }
 
         /// <inheritdoc cref="XLWorkbook.GetFormulaForCopy"/>
@@ -1081,12 +1081,32 @@ namespace ClosedXML.Excel
             return ReferenceEquals(formulaA1, formula.A1) ? formula.GetFormulaR1C1(Point) : GetFormulaR1C1(formulaA1);
         }
 
-        private void SetCopiedFormula(string? formulaR1C1, bool isDynamic)
+        private void SetCopiedFormula(string? formulaR1C1, XLCellFormula? source)
         {
-            if (isDynamic && formulaR1C1 is not null)
-                WriteDynamicFormulaA1(FormulaTransformation.ToA1(formulaR1C1, Point));
+            if (SkipWriteToMergedCell())
+                return;
+
+            var text = formulaR1C1?.TrimFormulaEqual();
+            if (source is null || String.IsNullOrWhiteSpace(text))
+                ReplaceFormula(null);
             else
-                WriteFormulaR1C1(formulaR1C1);
+                ReplaceWithCopiedFormulaA1(source, FormulaTransformation.ToA1(text, Point));
+        }
+
+        /// <summary>
+        /// Set a formula of one cell with the type and the flags of a different formula.
+        /// </summary>
+        /// <param name="source">The formula that gives the type and the flags.</param>
+        /// <param name="formulaA1">The text that a file has for the formula.</param>
+        internal void WriteCopiedFormulaA1(XLCellFormula source, string formulaA1)
+        {
+            if (!SkipWriteToMergedCell())
+                ReplaceWithCopiedFormulaA1(source, formulaA1);
+        }
+
+        private void ReplaceWithCopiedFormulaA1(XLCellFormula source, string formulaA1)
+        {
+            ReplaceFormula(source.WithA1(GetFileFormula(formulaA1, isUserText: false)));
         }
 
         /// <summary>
@@ -1579,7 +1599,7 @@ namespace ClosedXML.Excel
                     if (source.Formula is { Type: FormulaType.Normal } formula)
                     {
                         FormulaR1C1 = source.GetFormulaR1C1ForCopy(formula, target.Worksheet.Workbook);
-                        IsDynamicFormula = formula.IsDynamic;
+                        Formula = formula;
                     }
 
                     Comment = source.SliceComment == null ? null : XLComment.CreateAsCopy(target, source, source.SliceComment);
@@ -1608,7 +1628,10 @@ namespace ClosedXML.Excel
 
             internal string? FormulaR1C1 { get; }
 
-            internal bool IsDynamicFormula { get; }
+            /// <summary>
+            /// The formula of the source cell. It gives the type and the flags of the copy.
+            /// </summary>
+            internal XLCellFormula? Formula { get; }
 
             internal XLComment? Comment { get; }
 
@@ -1755,7 +1778,7 @@ namespace ClosedXML.Excel
             else
                 SliceRichText = source.RichText;
 
-            SetCopiedFormula(source.FormulaR1C1, source.IsDynamicFormula);
+            SetCopiedFormula(source.FormulaR1C1, source.Formula);
             SliceComment = source.Comment;
 
             // A source without a hyperlink removes the hyperlink of the target, like in Excel.

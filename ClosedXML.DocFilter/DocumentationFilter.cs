@@ -23,7 +23,7 @@ public static class DocumentationFilter
     /// <param name="assemblyPath">The path of the compiled assembly.</param>
     /// <param name="documentationPath">The path of the documentation file of the assembly.</param>
     /// <param name="cancellationToken">The token that stops the change.</param>
-    public static async Task RemoveInternalMembersAsync(string assemblyPath, string documentationPath, CancellationToken cancellationToken = default)
+    public static async Task RemoveInternalMembersAsync(string assemblyPath, string documentationPath, CancellationToken cancellationToken)
     {
         var assembly = await File.ReadAllBytesAsync(assemblyPath, cancellationToken);
         using var peReader = new PEReader(ImmutableCollectionsMarshal.AsImmutableArray(assembly));
@@ -35,8 +35,12 @@ public static class DocumentationFilter
 
         RemoveInternalMembers(documentation, visibleNames);
 
-        await using var output = OpenFile(documentationPath, FileMode.Create, FileAccess.Write);
-        await documentation.SaveAsync(output, SaveOptions.DisableFormatting, cancellationToken);
+        // If the build stops during the write, the documentation file stays valid.
+        var temporaryPath = documentationPath + ".tmp";
+        await using (var output = OpenFile(temporaryPath, FileMode.Create, FileAccess.Write))
+            await documentation.SaveAsync(output, SaveOptions.DisableFormatting, cancellationToken);
+
+        File.Move(temporaryPath, documentationPath, overwrite: true);
     }
 
     private static FileStream OpenFile(string path, FileMode mode, FileAccess access)

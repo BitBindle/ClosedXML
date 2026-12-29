@@ -88,16 +88,34 @@ public class AlwaysCalculateFormulaTests
     }
 
     [Test]
-    public void Copy_of_array_formula_keeps_attributes()
+    public void Copy_of_cell_keeps_attributes(
+        [Values("<f ca=\"1\">RAND()</f>", "<f>RAND()</f>", "<f t=\"array\" aca=\"1\" ref=\"A1:A1\" ca=\"1\">RAND()</f>")] string formula,
+        [Values] bool isDynamic)
     {
-        const string formula = "<f t=\"array\" aca=\"1\" ref=\"A1:A1\" ca=\"1\">RAND()</f>";
-        using var file = CreateFile(ws => ws.Cell("A1").FormulaA1 = "RAND()", formula);
+        using var file = CreateFile(ws => SetFormula(ws.Cell("A1"), "RAND()", isDynamic), formula);
         using var wb = new XLWorkbook(file);
         var ws = wb.Worksheet(1);
 
         ws.Cell("B1").CopyFrom(ws.Cell("A1"));
 
         AssertSavedFormulas(wb, formula, formula.Replace("A1", "B1"));
+    }
+
+    [Test]
+    public void Totals_row_keeps_attributes_when_the_table_hides_it(
+        [Values("<f ca=\"1\">RAND()</f>", "<f t=\"array\" aca=\"1\" ref=\"A3:A3\" ca=\"1\">RAND()</f>")] string formula,
+        [Values] bool isDynamic)
+    {
+        using var file = CreateFile(ws =>
+        {
+            ws.Cell("A1").InsertTable(new[] { new { Number = 1 } }).SetShowTotalsRow();
+            SetFormula(ws.Cell("A3"), "RAND()", isDynamic);
+        }, formula);
+        using var wb = new XLWorkbook(file);
+
+        wb.Worksheet(1).Tables.Single().SetShowTotalsRow(false).SetShowTotalsRow();
+
+        AssertSavedFormulas(wb, formula);
     }
 
     [Test]
@@ -109,6 +127,15 @@ public class AlwaysCalculateFormulaTests
         wb.Worksheet(1).Cell("A1").FormulaA1 = "1+2";
 
         AssertSavedFormulas(wb, "<f>1+2</f>");
+    }
+
+    private static void SetFormula(IXLCell cell, string formula, bool isDynamic)
+    {
+        // A dynamic array formula has a flag in the metadata of its cell.
+        if (isDynamic)
+            cell.SetDynamicFormulaA1(formula);
+        else
+            cell.FormulaA1 = formula;
     }
 
     /// <summary>
