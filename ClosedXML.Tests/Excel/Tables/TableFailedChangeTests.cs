@@ -205,6 +205,24 @@ public class TableFailedChangeTests
         Assert.AreEqual((XLTotalsRowFunction.None, true, true), (field.TotalsRowFunction, field.TotalsCell!.IsEmpty(), string.IsNullOrEmpty(field.TotalsRowLabel)));
     }
 
+    [Test]
+    public void Totals_row_can_be_hidden_when_the_table_lost_all_cells([Values("none", "function", "custom formula")] string total)
+    {
+        using var wb = new XLWorkbook();
+        var table = CreateTable(wb);
+        if (total == "function")
+            table.Field("B").TotalsRowFunction = XLTotalsRowFunction.Sum;
+        else if (total == "custom formula")
+            table.Field("B").TotalsRowFormulaA1 = "MAX(T[B])";
+
+        table.SetShowHeaderRow(false);
+        table.Worksheet.Columns(1, 3).Delete();
+
+        table.ShowTotalsRow = false;
+
+        Assert.False(table.ShowTotalsRow);
+    }
+
     private static void AssertKeepsState(IXLTable table, Action<IXLTable> change, bool readFields = true)
     {
         // The case of the array formula makes its precondition in the change, so the formula is not a part of the state.

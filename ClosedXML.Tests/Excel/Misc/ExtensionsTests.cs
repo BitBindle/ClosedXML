@@ -1,27 +1,11 @@
 ﻿using ClosedXML.Excel;
-using DocumentFormat.OpenXml;
 using NUnit.Framework;
-using System;
 
 namespace ClosedXML.Tests.Excel
 {
     [TestFixture]
     public class ExtensionsTests
     {
-        [Test]
-        public void DoubleSaveRound()
-        {
-            Double value = 1234.1234567;
-            Assert.AreEqual(value.SaveRound(), Math.Round(value, 6));
-        }
-
-        [Test]
-        public void DoubleValueSaveRound()
-        {
-            Double value = 1234.1234567;
-            Assert.AreEqual(new DoubleValue(value).SaveRound().Value, Math.Round(value, 6));
-        }
-
         [TestCase("NoEscaping", ExpectedResult = "NoEscaping")]
         [TestCase("1", ExpectedResult = "'1'")]
         [TestCase("AB-CD", ExpectedResult = "'AB-CD'")]

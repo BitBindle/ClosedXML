@@ -6,6 +6,7 @@
   <Folder Name="/Solution Items/">
     <File Path="Directory.Build.props" />
   </Folder>
+  <Project Path="ClosedXML.DocFilter/ClosedXML.DocFilter.csproj" />
   <Project Path="ClosedXML.Examples/ClosedXML.Examples.csproj" />
   <Project Path="ClosedXML.IO.CodeGen/ClosedXML.IO.CodeGen.csproj" />
   <Project Path="ClosedXML.IO/ClosedXML.IO.csproj" />

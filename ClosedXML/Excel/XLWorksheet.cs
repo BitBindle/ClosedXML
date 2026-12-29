@@ -95,7 +95,6 @@ namespace ClosedXML.Excel
 
             XLHelper.ValidateSheetName(sheetName);
             _name = sheetName;
-            Charts = new XLCharts();
             ShowFormulas = workbook.ShowFormulas;
             ShowGridLines = workbook.ShowGridLines;
             ShowOutlineSymbols = workbook.ShowOutlineSymbols;
@@ -182,8 +181,6 @@ namespace ClosedXML.Excel
         internal String? RelId { get; set; }
 
         public XLDataValidations DataValidations { get; private set; }
-
-        public IXLCharts Charts { get; private set; }
 
         public XLSheetProtection Protection
         {

@@ -920,13 +920,6 @@ namespace ClosedXML.Excel
             ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(formula, isUserText));
         }
 
-        /// <inheritdoc cref="WriteFormulaA1"/>
-        internal void WriteFormulaR1C1(string? value)
-        {
-            if (!SkipWriteToMergedCell())
-                ReplaceWithFormulaR1C1(value, isUserText: false);
-        }
-
         /// <summary>
         /// Create a normal formula for the cell from the text of the user. The method does not change the cell.
         /// </summary>
@@ -950,13 +943,6 @@ namespace ClosedXML.Excel
         {
             if (!SkipWriteToMergedCell())
                 ReplaceFormula(formula);
-        }
-
-        /// <inheritdoc cref="ReplaceWithFormulaA1"/>
-        private void ReplaceWithFormulaR1C1(string? value, bool isUserText)
-        {
-            var formula = value?.TrimFormulaEqual();
-            ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaTransformation.ToA1(formula, Point), isUserText));
         }
 
         /// <summary>
@@ -1045,7 +1031,8 @@ namespace ClosedXML.Excel
         /// Set an array formula for only this cell. The method does not check other array formulas.
         /// </summary>
         /// <param name="formulaA1">The text that a file has for the formula.</param>
-        internal void WriteArrayFormulaA1(string formulaA1)
+        /// <param name="source">The formula that gives the attributes <c>aca</c> and <c>ca</c>, or <c>null</c> for no attributes.</param>
+        internal void WriteArrayFormulaA1(string formulaA1, XLCellFormula? source)
         {
             if (SkipWriteToMergedCell())
                 return;
@@ -1053,7 +1040,9 @@ namespace ClosedXML.Excel
             var area = new Area(Point);
             Worksheet.ReadTableFieldsBeforeChange(area);
             Worksheet.RemoveFormulaOfRange(Point);
-            Worksheet.SetArrayFormula(XLCellFormula.Array(formulaA1, area, false));
+            var formula = XLCellFormula.Array(formulaA1, area, source?.AlwaysCalculateArray ?? false);
+            formula.AlwaysCalculateCell = source?.AlwaysCalculateCell ?? false;
+            Worksheet.SetArrayFormula(formula);
         }
 
         /// <inheritdoc cref="ReplaceWithFormulaA1"/>
@@ -1063,16 +1052,9 @@ namespace ClosedXML.Excel
         }
 
         /// <summary>
-        /// Set a copy of the formula of a different cell. The relative references move with the cell. An array formula
-        /// and a data table have one formula for many cells, so this cell gets no formula.
+        /// Set a copy of the formula of a different cell. The relative references move with the cell.
         /// </summary>
-        internal void CopyFormulaFrom(XLCell source)
-        {
-            if (source.Formula is not { Type: FormulaType.Normal } formula)
-                WriteFormulaA1(null);
-            else
-                SetCopiedFormula(source.FormulaR1C1, formula.IsDynamic);
-        }
+        internal void CopyFormulaFrom(XLCell source) => SetCopiedFormula(source.FormulaR1C1, source.Formula);
 
         /// <inheritdoc cref="XLWorkbook.GetFormulaForCopy"/>
         private string GetFormulaR1C1ForCopy(XLCellFormula formula, XLWorkbook target)
@@ -1081,12 +1063,29 @@ namespace ClosedXML.Excel
             return ReferenceEquals(formulaA1, formula.A1) ? formula.GetFormulaR1C1(Point) : GetFormulaR1C1(formulaA1);
         }
 
-        private void SetCopiedFormula(string? formulaR1C1, bool isDynamic)
+        private void SetCopiedFormula(string? formulaR1C1, XLCellFormula? source)
         {
-            if (isDynamic && formulaR1C1 is not null)
-                WriteDynamicFormulaA1(FormulaTransformation.ToA1(formulaR1C1, Point));
+            var text = formulaR1C1?.TrimFormulaEqual();
+            if (source is null || String.IsNullOrWhiteSpace(text))
+                WriteFormulaA1(null);
             else
-                WriteFormulaR1C1(formulaR1C1);
+                WriteCopiedFormulaA1(source, FormulaTransformation.ToA1(text, Point));
+        }
+
+        /// <summary>
+        /// Set a formula for only this cell with the type and the flags of a different formula. An array formula or a data
+        /// table of more than one cell gives a normal formula. Excel does not allow them in a table.
+        /// </summary>
+        /// <param name="source">The formula that gives the type and the flags. It can be the formula of this cell.</param>
+        /// <param name="formulaA1">The text that a file has for the formula.</param>
+        internal void WriteCopiedFormulaA1(XLCellFormula source, string formulaA1)
+        {
+            if (source.Type == FormulaType.Array && source.Range.Width == 1 && source.Range.Height == 1)
+                WriteArrayFormulaA1(GetFileFormula(formulaA1, isUserText: false), source);
+            else if (source.Type != FormulaType.Normal)
+                WriteFormulaA1(formulaA1);
+            else if (!SkipWriteToMergedCell())
+                ReplaceFormula(source.WithA1(GetFileFormula(formulaA1, isUserText: false)));
         }
 
         /// <summary>
@@ -1115,7 +1114,8 @@ namespace ClosedXML.Excel
                     return;
 
                 ArrayFormulaShiftCheck.ThrowIfWriteSplits(this);
-                ReplaceWithFormulaR1C1(value, isUserText: true);
+                var formula = value?.TrimFormulaEqual();
+                ReplaceFormula(String.IsNullOrWhiteSpace(formula) ? null : CreateNormalFormula(FormulaTransformation.ToA1(formula, Point), isUserText: true));
             }
         }
 
@@ -1579,7 +1579,7 @@ namespace ClosedXML.Excel
                     if (source.Formula is { Type: FormulaType.Normal } formula)
                     {
                         FormulaR1C1 = source.GetFormulaR1C1ForCopy(formula, target.Worksheet.Workbook);
-                        IsDynamicFormula = formula.IsDynamic;
+                        Formula = formula;
                     }
 
                     Comment = source.SliceComment == null ? null : XLComment.CreateAsCopy(target, source, source.SliceComment);
@@ -1608,7 +1608,10 @@ namespace ClosedXML.Excel
 
             internal string? FormulaR1C1 { get; }
 
-            internal bool IsDynamicFormula { get; }
+            /// <summary>
+            /// The formula of the source cell. It gives the type and the flags of the copy.
+            /// </summary>
+            internal XLCellFormula? Formula { get; }
 
             internal XLComment? Comment { get; }
 
@@ -1755,7 +1758,7 @@ namespace ClosedXML.Excel
             else
                 SliceRichText = source.RichText;
 
-            SetCopiedFormula(source.FormulaR1C1, source.IsDynamicFormula);
+            SetCopiedFormula(source.FormulaR1C1, source.Formula);
             SliceComment = source.Comment;
 
             // A source without a hyperlink removes the hyperlink of the target, like in Excel.
@@ -1952,7 +1955,7 @@ namespace ClosedXML.Excel
 
             // Do not use the setter of the formula, because it reads the data tables of the sheet. At this point, a data
             // table can already have its new range, but its formula is still in the old cell.
-            Formula = formula.IsDynamic ? formula.WithA1(shiftedFormulaA1) : CreateNormalFormula(shiftedFormulaA1, isUserText: false);
+            Formula = formula.WithA1(formula.IsDynamic ? shiftedFormulaA1 : GetFileFormula(shiftedFormulaA1, isUserText: false));
             InvalidateFormula();
         }
 

@@ -177,10 +177,5 @@ namespace ClosedXML.Excel
         public IEnumerator<KeyValuePair<int, XLColumn>> GetEnumerator() => _dictionary.GetEnumerator();
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => _dictionary.GetEnumerator();
-
-        public void RemoveAll(Func<XLColumn, Boolean> predicate)
-        {
-            _dictionary.RemoveAll(predicate);
-        }
     }
 }

@@ -223,11 +223,6 @@ namespace ClosedXML.Excel
             RangeAddress = (XLRangeAddress)ShiftRows(RangeAddress, range, rowsShifted);
         }
 
-        public IXLRange Range(int firstColumn, int lastColumn)
-        {
-            return Range(1, firstColumn, 1, lastColumn);
-        }
-
         public override XLRange Range(string rangeAddressStr)
         {
             string rangeAddressToUse;

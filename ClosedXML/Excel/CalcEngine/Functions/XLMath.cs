@@ -58,11 +58,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             return sum == 1 ? x : Math.Log(sum) * (x / (sum - 1));
         }
 
-        public static Boolean IsEven(Int32 value)
-        {
-            return Math.Abs(value % 2) == 0;
-        }
-
         public static Boolean IsEven(double value)
         {
             // Check the number doesn't have any fractions and that it is even.
@@ -71,11 +66,6 @@ namespace ClosedXML.Excel.CalcEngine.Functions
             var hasNoFraction = value % 1 == 0;
             var isEven = value % 2 == 0;
             return hasNoFraction && isEven;
-        }
-
-        public static Boolean IsOdd(Int32 value)
-        {
-            return Math.Abs(value % 2) != 0;
         }
 
         public static Boolean IsOdd(double value)

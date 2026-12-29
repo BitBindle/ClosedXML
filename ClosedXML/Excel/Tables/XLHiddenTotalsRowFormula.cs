@@ -14,7 +14,7 @@ namespace ClosedXML.Excel
         private readonly XLTable _table;
 
         /// <summary>
-        /// The formula of the deleted cell. It gives the type of the formula.
+        /// The formula of the deleted cell. It gives the type and the flags of the formula.
         /// </summary>
         private readonly XLCellFormula _formula;
 
@@ -94,12 +94,15 @@ namespace ClosedXML.Excel
         /// </summary>
         internal void WriteTo(XLCell totalsCell)
         {
-            if (_formula.Type == FormulaType.Array)
-                totalsCell.Worksheet.SetArrayFormula(XLCellFormula.Array(_text, new Area(totalsCell.Point), _formula.AlwaysCalculateArray));
-            else if (_formula.IsDynamic)
-                totalsCell.WriteDynamicFormulaA1(_text);
-            else
-                totalsCell.WriteFormulaA1(_text);
+            if (_formula.Type != FormulaType.Array)
+            {
+                totalsCell.WriteCopiedFormulaA1(_formula, _text);
+                return;
+            }
+
+            var arrayFormula = XLCellFormula.Array(_text, new Area(totalsCell.Point), _formula.AlwaysCalculateArray);
+            arrayFormula.AlwaysCalculateCell = _formula.AlwaysCalculateCell;
+            totalsCell.Worksheet.SetArrayFormula(arrayFormula);
         }
 
         // The text is an A1 formula, thus its references do not need the position of the cell.

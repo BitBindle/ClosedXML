@@ -368,17 +368,6 @@ internal readonly struct Area : IEquatable<Area>, IEnumerable<Point>
     }
 
     /// <summary>
-    /// Does this range overlaps the <paramref name="otherRange"/>?
-    /// </summary>
-    internal bool Overlaps(Area otherRange)
-    {
-        return TopRow <= otherRange.TopRow &&
-            RightColumn >= otherRange.RightColumn &&
-            BottomRow >= otherRange.BottomRow &&
-            LeftColumn <= otherRange.LeftColumn;
-    }
-
-    /// <summary>
     /// Does range cover all rows, from top row to bottom row of a sheet.
     /// </summary>
     internal bool IsEntireColumn()
@@ -856,60 +845,6 @@ internal readonly struct Area : IEquatable<Area>, IEnumerable<Point>
             nonExcludedAreas.Add(new Area(intersection.TopRow, intersection.RightColumn + 1, intersection.BottomRow, RightColumn));
 
         return intersection;
-    }
-
-    /// <summary>
-    /// Return an area that has dimensions as if columns were inserted at <paramref name="insertedLeftColumn"/>.
-    /// Mimics Excel behavior.
-    /// </summary>
-    /// <param name="insertedLeftColumn">A position where columns are inserted.</param>
-    /// <param name="insertedWidth">How many columns were inserted.</param>
-    internal Area? ShiftOrExtendRight(int insertedLeftColumn, int insertedWidth)
-    {
-        Debug.Assert(insertedWidth >= 0);
-
-        // Area inserted at the right edge extends - that is the reason for - 1
-        if (RightColumn < insertedLeftColumn - 1)
-        {
-            // inserted is to the right of area -> no shift
-            return this;
-        }
-
-        if (LeftColumn >= insertedLeftColumn)
-        {
-            // Inserted is to the left of affected area -> shift
-            return ShiftColumnsAndClip(insertedWidth);
-        }
-
-        // inserted is in the middle of affected: affectedLeft < insertedLeft <= affectedRight
-        return ExtendRight(insertedWidth);
-    }
-
-    /// <summary>
-    /// Return an area that has dimensions as if a rows were inserted at <paramref name="insertedTopRow"/>.
-    /// Mimics Excel behavior.
-    /// </summary>
-    /// <param name="insertedTopRow">A position where rows are inserted.</param>
-    /// <param name="insertedHeight">How many rows were inserted.</param>
-    internal Area? ShiftOrExtendDown(int insertedTopRow, int insertedHeight)
-    {
-        Debug.Assert(insertedHeight >= 0);
-
-        // Area inserted at the bottom edge extends - that is the reason for - 1
-        if (BottomRow < insertedTopRow - 1)
-        {
-            // inserted is below the area -> no shift
-            return this;
-        }
-
-        if (TopRow >= insertedTopRow)
-        {
-            // Inserted is above the area -> shift
-            return ShiftRowsAndClip(insertedHeight);
-        }
-
-        // inserted is in the middle of affected: affectedTop < insertedTop <= affectedBottom
-        return ExtendBelow(insertedHeight);
     }
 
     /// <summary>

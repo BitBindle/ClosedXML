@@ -121,33 +121,6 @@ internal class ReferenceTests
     }
 
     [Test]
-    public void Apply_gives_array_with_result_for_each_cell()
-    {
-        using var wb = new XLWorkbook();
-        var ws = (XLWorksheet)wb.AddWorksheet();
-        ws.Cell("A1").Value = 1;
-        ws.Cell("B1").Value = 2;
-        ws.Cell("A2").Value = 3;
-        ws.Cell("B2").Value = 4;
-        var ctx = CreateContext(wb, ws);
-
-        var result = Create(ws, "A1:B2").Apply(v => v.TryPickNumber(out var n) ? n * 10 : XLError.IncompatibleValue, ctx);
-
-        Assert.True(result.TryPickT0(out var array, out _));
-        var values = new double[2, 2];
-        for (var y = 0; y < 2; y++)
-        {
-            for (var x = 0; x < 2; x++)
-            {
-                Assert.True(array![y, x].TryPickNumber(out var number));
-                values[y, x] = number;
-            }
-        }
-
-        Assert.AreEqual(new double[,] { { 10, 20 }, { 30, 40 } }, values);
-    }
-
-    [Test]
     public void Array_operations_need_single_area()
     {
         using var wb = new XLWorkbook();
@@ -157,8 +130,6 @@ internal class ReferenceTests
 
         Assert.False(reference.ToArray(ctx).TryPickT0(out _, out var toArrayError));
         Assert.AreEqual(XLError.IncompatibleValue, toArrayError);
-        Assert.False(reference.Apply(v => v, ctx).TryPickT0(out _, out var applyError));
-        Assert.AreEqual(XLError.IncompatibleValue, applyError);
     }
 
     [Test]

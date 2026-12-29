@@ -98,7 +98,9 @@ jobs:
         run: |
           ls -l artifacts
           for id in BitBindle.ClosedXML BitBindle.ClosedXML.IO; do
-            [[ -f "artifacts/$id.$version.nupkg" ]] || { echo "::error::Package $id.$version.nupkg is missing"; exit 1; }
+            for extension in nupkg snupkg; do
+              [[ -f "artifacts/$id.$version.$extension" ]] || { echo "::error::Package $id.$version.$extension is missing"; exit 1; }
+            done
           done
 
       - name: Create tag
@@ -118,8 +120,7 @@ jobs:
           user: ${{ secrets.NUGET_USER }}
 
       - name: Push to nuget.org
-        # The packages contain the pdb, so the workflow does not push the .snupkg symbol packages
-        # (see the comment about the checksum in Directory.Build.props).
+        # The command also pushes the symbol package (.snupkg) that is next to each package.
         if: ${{ !inputs.dry_run }}
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
@@ -127,7 +128,6 @@ jobs:
           dotnet nuget push "artifacts/*.nupkg"
           --source "https://api.nuget.org/v3/index.json"
           --api-key "$NUGET_API_KEY"
-          --no-symbols
 
       - name: Create GitHub release
         if: ${{ !inputs.dry_run }}

@@ -237,30 +237,5 @@ namespace ClosedXML.Excel.CalcEngine
 
             return new ReferenceArray(area, context);
         }
-
-        public OneOf<Array, XLError> Apply(Func<ScalarValue, ScalarValue> op, CalcContext context)
-        {
-            if (Areas.Count != 1)
-                return AreasError;
-
-            var area = Areas.Single();
-            var width = area.ColumnSpan;
-            var height = area.RowSpan;
-            var startColumn = area.FirstAddress.ColumnNumber;
-            var startRow = area.FirstAddress.RowNumber;
-            var data = context.AllocateArray<ScalarValue>(height, width);
-            for (int y = 0; y < height; ++y)
-            {
-                for (int x = 0; x < width; ++x)
-                {
-                    var row = startRow + y;
-                    var column = startColumn + x;
-                    var cellValue = context.GetCellValue(area.Worksheet, row, column);
-                    data[y, x] = op(cellValue);
-                }
-            }
-
-            return new ConstArray(data);
-        }
     }
 }

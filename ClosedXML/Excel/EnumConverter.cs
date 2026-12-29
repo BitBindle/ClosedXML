@@ -5,37 +5,12 @@ using System;
 using System.Collections.Generic;
 using Vml = DocumentFormat.OpenXml.Vml;
 using X14 = DocumentFormat.OpenXml.Office2010.Excel;
-using Xdr = DocumentFormat.OpenXml.Drawing.Spreadsheet;
 
 namespace ClosedXML.Excel
 {
     internal static class EnumConverter
     {
         #region To OpenXml
-
-        public static UnderlineValues ToOpenXml(this XLFontUnderlineValues value)
-        {
-            switch (value)
-            {
-                case XLFontUnderlineValues.Double:
-                    return UnderlineValues.Double;
-
-                case XLFontUnderlineValues.DoubleAccounting:
-                    return UnderlineValues.DoubleAccounting;
-
-                case XLFontUnderlineValues.None:
-                    return UnderlineValues.None;
-
-                case XLFontUnderlineValues.Single:
-                    return UnderlineValues.Single;
-
-                case XLFontUnderlineValues.SingleAccounting:
-                    return UnderlineValues.SingleAccounting;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
 
         private static readonly String[] XLFontUnderlineValuesStrings =
         {
@@ -67,24 +42,6 @@ namespace ClosedXML.Excel
             }
         }
 
-        public static VerticalAlignmentRunValues ToOpenXml(this XLFontVerticalTextAlignmentValues value)
-        {
-            switch (value)
-            {
-                case XLFontVerticalTextAlignmentValues.Baseline:
-                    return VerticalAlignmentRunValues.Baseline;
-
-                case XLFontVerticalTextAlignmentValues.Subscript:
-                    return VerticalAlignmentRunValues.Subscript;
-
-                case XLFontVerticalTextAlignmentValues.Superscript:
-                    return VerticalAlignmentRunValues.Superscript;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
         private static readonly String[] XLFontVerticalTextAlignmentValuesStrings =
         {
             "baseline",
@@ -104,191 +61,6 @@ namespace ClosedXML.Excel
 
         public static String ToOpenXml(this XLFontScheme value)
             => XLFontSchemeStrings[(int)value];
-
-        public static FontSchemeValues ToOpenXmlEnum(this XLFontScheme value)
-        {
-            return value switch
-            {
-                XLFontScheme.None => FontSchemeValues.None,
-                XLFontScheme.Major => FontSchemeValues.Major,
-                XLFontScheme.Minor => FontSchemeValues.Minor,
-                _ => throw new ArgumentOutOfRangeException()
-            };
-        }
-
-        public static PatternValues ToOpenXml(this XLFillPatternValues value)
-        {
-            switch (value)
-            {
-                case XLFillPatternValues.DarkDown:
-                    return PatternValues.DarkDown;
-
-                case XLFillPatternValues.DarkGray:
-                    return PatternValues.DarkGray;
-
-                case XLFillPatternValues.DarkGrid:
-                    return PatternValues.DarkGrid;
-
-                case XLFillPatternValues.DarkHorizontal:
-                    return PatternValues.DarkHorizontal;
-
-                case XLFillPatternValues.DarkTrellis:
-                    return PatternValues.DarkTrellis;
-
-                case XLFillPatternValues.DarkUp:
-                    return PatternValues.DarkUp;
-
-                case XLFillPatternValues.DarkVertical:
-                    return PatternValues.DarkVertical;
-
-                case XLFillPatternValues.Gray0625:
-                    return PatternValues.Gray0625;
-
-                case XLFillPatternValues.Gray125:
-                    return PatternValues.Gray125;
-
-                case XLFillPatternValues.LightDown:
-                    return PatternValues.LightDown;
-
-                case XLFillPatternValues.LightGray:
-                    return PatternValues.LightGray;
-
-                case XLFillPatternValues.LightGrid:
-                    return PatternValues.LightGrid;
-
-                case XLFillPatternValues.LightHorizontal:
-                    return PatternValues.LightHorizontal;
-
-                case XLFillPatternValues.LightTrellis:
-                    return PatternValues.LightTrellis;
-
-                case XLFillPatternValues.LightUp:
-                    return PatternValues.LightUp;
-
-                case XLFillPatternValues.LightVertical:
-                    return PatternValues.LightVertical;
-
-                case XLFillPatternValues.MediumGray:
-                    return PatternValues.MediumGray;
-
-                case XLFillPatternValues.None:
-                    return PatternValues.None;
-
-                case XLFillPatternValues.Solid:
-                    return PatternValues.Solid;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
-        public static BorderStyleValues ToOpenXml(this XLBorderStyleValues value)
-        {
-            switch (value)
-            {
-                case XLBorderStyleValues.DashDot:
-                    return BorderStyleValues.DashDot;
-
-                case XLBorderStyleValues.DashDotDot:
-                    return BorderStyleValues.DashDotDot;
-
-                case XLBorderStyleValues.Dashed:
-                    return BorderStyleValues.Dashed;
-
-                case XLBorderStyleValues.Dotted:
-                    return BorderStyleValues.Dotted;
-
-                case XLBorderStyleValues.Double:
-                    return BorderStyleValues.Double;
-
-                case XLBorderStyleValues.Hair:
-                    return BorderStyleValues.Hair;
-
-                case XLBorderStyleValues.Medium:
-                    return BorderStyleValues.Medium;
-
-                case XLBorderStyleValues.MediumDashDot:
-                    return BorderStyleValues.MediumDashDot;
-
-                case XLBorderStyleValues.MediumDashDotDot:
-                    return BorderStyleValues.MediumDashDotDot;
-
-                case XLBorderStyleValues.MediumDashed:
-                    return BorderStyleValues.MediumDashed;
-
-                case XLBorderStyleValues.None:
-                    return BorderStyleValues.None;
-
-                case XLBorderStyleValues.SlantDashDot:
-                    return BorderStyleValues.SlantDashDot;
-
-                case XLBorderStyleValues.Thick:
-                    return BorderStyleValues.Thick;
-
-                case XLBorderStyleValues.Thin:
-                    return BorderStyleValues.Thin;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
-        public static HorizontalAlignmentValues ToOpenXml(this XLAlignmentHorizontalValues value)
-        {
-            switch (value)
-            {
-                case XLAlignmentHorizontalValues.Center:
-                    return HorizontalAlignmentValues.Center;
-
-                case XLAlignmentHorizontalValues.CenterContinuous:
-                    return HorizontalAlignmentValues.CenterContinuous;
-
-                case XLAlignmentHorizontalValues.Distributed:
-                    return HorizontalAlignmentValues.Distributed;
-
-                case XLAlignmentHorizontalValues.Fill:
-                    return HorizontalAlignmentValues.Fill;
-
-                case XLAlignmentHorizontalValues.General:
-                    return HorizontalAlignmentValues.General;
-
-                case XLAlignmentHorizontalValues.Justify:
-                    return HorizontalAlignmentValues.Justify;
-
-                case XLAlignmentHorizontalValues.Left:
-                    return HorizontalAlignmentValues.Left;
-
-                case XLAlignmentHorizontalValues.Right:
-                    return HorizontalAlignmentValues.Right;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
-        public static VerticalAlignmentValues ToOpenXml(this XLAlignmentVerticalValues value)
-        {
-            switch (value)
-            {
-                case XLAlignmentVerticalValues.Bottom:
-                    return VerticalAlignmentValues.Bottom;
-
-                case XLAlignmentVerticalValues.Center:
-                    return VerticalAlignmentValues.Center;
-
-                case XLAlignmentVerticalValues.Distributed:
-                    return VerticalAlignmentValues.Distributed;
-
-                case XLAlignmentVerticalValues.Justify:
-                    return VerticalAlignmentValues.Justify;
-
-                case XLAlignmentVerticalValues.Top:
-                    return VerticalAlignmentValues.Top;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
 
         public static PageOrderValues ToOpenXml(this XLPageOrderValues value)
         {
@@ -371,24 +143,6 @@ namespace ClosedXML.Excel
 
                 case XLReferenceStyle.A1:
                     return ReferenceModeValues.A1;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
-        public static uint ToOpenXml(this XLAlignmentReadingOrderValues value)
-        {
-            switch (value)
-            {
-                case XLAlignmentReadingOrderValues.ContextDependent:
-                    return 0;
-
-                case XLAlignmentReadingOrderValues.LeftToRight:
-                    return 1;
-
-                case XLAlignmentReadingOrderValues.RightToLeft:
-                    return 2;
 
                 default:
                     throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
@@ -547,27 +301,6 @@ namespace ClosedXML.Excel
         public static String ToOpenXmlString(this XLPhoneticAlignment value)
             => XLPhoneticAlignmentStrings[(int)value];
 
-        public static PhoneticValues ToOpenXml(this XLPhoneticType value)
-        {
-            switch (value)
-            {
-                case XLPhoneticType.FullWidthKatakana:
-                    return PhoneticValues.FullWidthKatakana;
-
-                case XLPhoneticType.HalfWidthKatakana:
-                    return PhoneticValues.HalfWidthKatakana;
-
-                case XLPhoneticType.Hiragana:
-                    return PhoneticValues.Hiragana;
-
-                case XLPhoneticType.NoConversion:
-                    return PhoneticValues.NoConversion;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
         private static readonly String[] XLPhoneticTypeStrings =
         {
             "fullwidthKatakana",
@@ -578,46 +311,6 @@ namespace ClosedXML.Excel
 
         public static String ToOpenXmlString(this XLPhoneticType value)
             => XLPhoneticTypeStrings[(int)value];
-
-        public static DataConsolidateFunctionValues ToOpenXml(this XLPivotSummary value)
-        {
-            switch (value)
-            {
-                case XLPivotSummary.Sum: return DataConsolidateFunctionValues.Sum;
-                case XLPivotSummary.Count: return DataConsolidateFunctionValues.Count;
-                case XLPivotSummary.Average: return DataConsolidateFunctionValues.Average;
-                case XLPivotSummary.Minimum: return DataConsolidateFunctionValues.Minimum;
-                case XLPivotSummary.Maximum: return DataConsolidateFunctionValues.Maximum;
-                case XLPivotSummary.Product: return DataConsolidateFunctionValues.Product;
-                case XLPivotSummary.CountNumbers: return DataConsolidateFunctionValues.CountNumbers;
-                case XLPivotSummary.StandardDeviation: return DataConsolidateFunctionValues.StandardDeviation;
-                case XLPivotSummary.PopulationStandardDeviation: return DataConsolidateFunctionValues.StandardDeviationP;
-                case XLPivotSummary.Variance: return DataConsolidateFunctionValues.Variance;
-                case XLPivotSummary.PopulationVariance: return DataConsolidateFunctionValues.VarianceP;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
-        public static ShowDataAsValues ToOpenXml(this XLPivotCalculation value)
-        {
-            switch (value)
-            {
-                case XLPivotCalculation.Normal: return ShowDataAsValues.Normal;
-                case XLPivotCalculation.DifferenceFrom: return ShowDataAsValues.Difference;
-                case XLPivotCalculation.PercentageOf: return ShowDataAsValues.Percent;
-                case XLPivotCalculation.PercentageDifferenceFrom: return ShowDataAsValues.PercentageDifference;
-                case XLPivotCalculation.RunningTotal: return ShowDataAsValues.RunTotal;
-                case XLPivotCalculation.PercentageOfRow: return ShowDataAsValues.PercentOfRaw; // There's a typo in the OpenXML SDK =)
-                case XLPivotCalculation.PercentageOfColumn: return ShowDataAsValues.PercentOfColumn;
-                case XLPivotCalculation.PercentageOfTotal: return ShowDataAsValues.PercentOfTotal;
-                case XLPivotCalculation.Index: return ShowDataAsValues.Index;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
 
         public static FilterOperatorValues ToOpenXml(this XLFilterOperator value)
         {
@@ -825,57 +518,6 @@ namespace ClosedXML.Excel
             return PictureFormatMap[value];
         }
 
-        public static Xdr.EditAsValues ToOpenXml(this XLPicturePlacement value)
-        {
-            switch (value)
-            {
-                case XLPicturePlacement.FreeFloating:
-                    return Xdr.EditAsValues.Absolute;
-
-                case XLPicturePlacement.Move:
-                    return Xdr.EditAsValues.OneCell;
-
-                case XLPicturePlacement.MoveAndSize:
-                    return Xdr.EditAsValues.TwoCell;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
-        public static PivotAreaValues ToOpenXml(this XLPivotAreaType value)
-        {
-            switch (value)
-            {
-                case XLPivotAreaType.None:
-                    return PivotAreaValues.None;
-
-                case XLPivotAreaType.Normal:
-                    return PivotAreaValues.Normal;
-
-                case XLPivotAreaType.Data:
-                    return PivotAreaValues.Data;
-
-                case XLPivotAreaType.All:
-                    return PivotAreaValues.All;
-
-                case XLPivotAreaType.Origin:
-                    return PivotAreaValues.Origin;
-
-                case XLPivotAreaType.Button:
-                    return PivotAreaValues.Button;
-
-                case XLPivotAreaType.TopRight:
-                    return PivotAreaValues.TopRight;
-
-                case XLPivotAreaType.TopEnd:
-                    return PivotAreaValues.TopEnd;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "XLPivotAreaValues value not implemented");
-            }
-        }
-
         public static X14.SparklineTypeValues ToOpenXml(this XLSparklineType value)
         {
             switch (value)
@@ -941,19 +583,6 @@ namespace ClosedXML.Excel
             }
         }
 
-        public static FieldSortValues ToOpenXml(this XLPivotSortType value)
-        {
-            switch (value)
-            {
-                case XLPivotSortType.Default: return FieldSortValues.Manual;
-                case XLPivotSortType.Ascending: return FieldSortValues.Ascending;
-                case XLPivotSortType.Descending: return FieldSortValues.Descending;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
-        }
-
         #endregion To OpenXml
 
         #region To ClosedXml
@@ -1011,92 +640,6 @@ namespace ClosedXML.Excel
         public static XLFontVerticalTextAlignmentValues ToClosedXml(this VerticalAlignmentRunValues value)
         {
             return VerticalAlignmentRunMap[value];
-        }
-
-        private static readonly IReadOnlyDictionary<PatternValues, XLFillPatternValues> PatternMap =
-            new Dictionary<PatternValues, XLFillPatternValues>
-            {
-                { PatternValues.DarkDown, XLFillPatternValues.DarkDown },
-                { PatternValues.DarkGray, XLFillPatternValues.DarkGray },
-                { PatternValues.DarkGrid, XLFillPatternValues.DarkGrid },
-                { PatternValues.DarkHorizontal, XLFillPatternValues.DarkHorizontal },
-                { PatternValues.DarkTrellis, XLFillPatternValues.DarkTrellis },
-                { PatternValues.DarkUp, XLFillPatternValues.DarkUp },
-                { PatternValues.DarkVertical, XLFillPatternValues.DarkVertical },
-                { PatternValues.Gray0625, XLFillPatternValues.Gray0625 },
-                { PatternValues.Gray125, XLFillPatternValues.Gray125 },
-                { PatternValues.LightDown, XLFillPatternValues.LightDown },
-                { PatternValues.LightGray, XLFillPatternValues.LightGray },
-                { PatternValues.LightGrid, XLFillPatternValues.LightGrid },
-                { PatternValues.LightHorizontal, XLFillPatternValues.LightHorizontal },
-                { PatternValues.LightTrellis, XLFillPatternValues.LightTrellis },
-                { PatternValues.LightUp, XLFillPatternValues.LightUp },
-                { PatternValues.LightVertical, XLFillPatternValues.LightVertical },
-                { PatternValues.MediumGray, XLFillPatternValues.MediumGray },
-                { PatternValues.None, XLFillPatternValues.None },
-                { PatternValues.Solid, XLFillPatternValues.Solid },
-            };
-
-        public static XLFillPatternValues ToClosedXml(this PatternValues value)
-        {
-            return PatternMap[value];
-        }
-
-        private static readonly IReadOnlyDictionary<BorderStyleValues, XLBorderStyleValues> BorderStyleMap =
-            new Dictionary<BorderStyleValues, XLBorderStyleValues>
-            {
-                { BorderStyleValues.DashDot, XLBorderStyleValues.DashDot },
-                { BorderStyleValues.DashDotDot, XLBorderStyleValues.DashDotDot },
-                { BorderStyleValues.Dashed, XLBorderStyleValues.Dashed },
-                { BorderStyleValues.Dotted, XLBorderStyleValues.Dotted },
-                { BorderStyleValues.Double, XLBorderStyleValues.Double },
-                { BorderStyleValues.Hair, XLBorderStyleValues.Hair },
-                { BorderStyleValues.Medium, XLBorderStyleValues.Medium },
-                { BorderStyleValues.MediumDashDot, XLBorderStyleValues.MediumDashDot },
-                { BorderStyleValues.MediumDashDotDot, XLBorderStyleValues.MediumDashDotDot },
-                { BorderStyleValues.MediumDashed, XLBorderStyleValues.MediumDashed },
-                { BorderStyleValues.None, XLBorderStyleValues.None },
-                { BorderStyleValues.SlantDashDot, XLBorderStyleValues.SlantDashDot },
-                { BorderStyleValues.Thick, XLBorderStyleValues.Thick },
-                { BorderStyleValues.Thin, XLBorderStyleValues.Thin },
-            };
-
-        public static XLBorderStyleValues ToClosedXml(this BorderStyleValues value)
-        {
-            return BorderStyleMap[value];
-        }
-
-        private static readonly IReadOnlyDictionary<HorizontalAlignmentValues, XLAlignmentHorizontalValues> HorizontalAlignmentMap =
-            new Dictionary<HorizontalAlignmentValues, XLAlignmentHorizontalValues>
-            {
-                { HorizontalAlignmentValues.Center, XLAlignmentHorizontalValues.Center },
-                { HorizontalAlignmentValues.CenterContinuous, XLAlignmentHorizontalValues.CenterContinuous },
-                { HorizontalAlignmentValues.Distributed, XLAlignmentHorizontalValues.Distributed },
-                { HorizontalAlignmentValues.Fill, XLAlignmentHorizontalValues.Fill },
-                { HorizontalAlignmentValues.General, XLAlignmentHorizontalValues.General },
-                { HorizontalAlignmentValues.Justify, XLAlignmentHorizontalValues.Justify },
-                { HorizontalAlignmentValues.Left, XLAlignmentHorizontalValues.Left },
-                { HorizontalAlignmentValues.Right, XLAlignmentHorizontalValues.Right },
-            };
-
-        public static XLAlignmentHorizontalValues ToClosedXml(this HorizontalAlignmentValues value)
-        {
-            return HorizontalAlignmentMap[value];
-        }
-
-        private static readonly IReadOnlyDictionary<VerticalAlignmentValues, XLAlignmentVerticalValues> VerticalAlignmentMap =
-            new Dictionary<VerticalAlignmentValues, XLAlignmentVerticalValues>
-            {
-                { VerticalAlignmentValues.Bottom, XLAlignmentVerticalValues.Bottom },
-                { VerticalAlignmentValues.Center, XLAlignmentVerticalValues.Center },
-                { VerticalAlignmentValues.Distributed, XLAlignmentVerticalValues.Distributed },
-                { VerticalAlignmentValues.Justify, XLAlignmentVerticalValues.Justify },
-                { VerticalAlignmentValues.Top, XLAlignmentVerticalValues.Top },
-            };
-
-        public static XLAlignmentVerticalValues ToClosedXml(this VerticalAlignmentValues value)
-        {
-            return VerticalAlignmentMap[value];
         }
 
         private static readonly IReadOnlyDictionary<PageOrderValues, XLPageOrderValues> PageOrdersMap =
@@ -1161,24 +704,6 @@ namespace ClosedXML.Excel
         public static XLReferenceStyle ToClosedXml(this ReferenceModeValues value)
         {
             return ReferenceModeMap[value];
-        }
-
-        public static XLAlignmentReadingOrderValues ToClosedXml(this uint value)
-        {
-            switch (value)
-            {
-                case 0:
-                    return XLAlignmentReadingOrderValues.ContextDependent;
-
-                case 1:
-                    return XLAlignmentReadingOrderValues.LeftToRight;
-
-                case 2:
-                    return XLAlignmentReadingOrderValues.RightToLeft;
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(value), "Not implemented value!");
-            }
         }
 
         private static readonly IReadOnlyDictionary<TotalsRowFunctionValues, XLTotalsRowFunction> TotalsRowFunctionMap =
@@ -1262,35 +787,6 @@ namespace ClosedXML.Excel
         public static XLWorksheetVisibility ToClosedXml(this SheetStateValues value)
         {
             return SheetStateMap[value];
-        }
-
-        private static readonly IReadOnlyDictionary<PhoneticAlignmentValues, XLPhoneticAlignment> PhoneticAlignmentMap =
-            new Dictionary<PhoneticAlignmentValues, XLPhoneticAlignment>
-            {
-                { PhoneticAlignmentValues.Center, XLPhoneticAlignment.Center },
-                { PhoneticAlignmentValues.Distributed, XLPhoneticAlignment.Distributed },
-                { PhoneticAlignmentValues.Left, XLPhoneticAlignment.Left },
-                { PhoneticAlignmentValues.NoControl, XLPhoneticAlignment.NoControl },
-            };
-
-
-        public static XLPhoneticAlignment ToClosedXml(this PhoneticAlignmentValues value)
-        {
-            return PhoneticAlignmentMap[value];
-        }
-
-        private static readonly IReadOnlyDictionary<PhoneticValues, XLPhoneticType> PhoneticMap =
-            new Dictionary<PhoneticValues, XLPhoneticType>
-            {
-                { PhoneticValues.FullWidthKatakana, XLPhoneticType.FullWidthKatakana },
-                { PhoneticValues.HalfWidthKatakana, XLPhoneticType.HalfWidthKatakana },
-                { PhoneticValues.Hiragana, XLPhoneticType.Hiragana },
-                { PhoneticValues.NoConversion, XLPhoneticType.NoConversion },
-            };
-
-        public static XLPhoneticType ToClosedXml(this PhoneticValues value)
-        {
-            return PhoneticMap[value];
         }
 
         private static readonly IReadOnlyDictionary<DataConsolidateFunctionValues, XLPivotSummary> DataConsolidateFunctionMap =
@@ -1389,21 +885,6 @@ namespace ClosedXML.Excel
         public static XLSheetViewOptions ToClosedXml(this SheetViewValues value)
         {
             return SheetViewMap[value];
-        }
-
-        private static readonly IReadOnlyDictionary<Vml.StrokeLineStyleValues, XLLineStyle> StrokeLineStyleMap =
-            new Dictionary<Vml.StrokeLineStyleValues, XLLineStyle>
-            {
-                { Vml.StrokeLineStyleValues.Single, XLLineStyle.Single },
-                { Vml.StrokeLineStyleValues.ThickBetweenThin, XLLineStyle.ThickBetweenThin },
-                { Vml.StrokeLineStyleValues.ThickThin, XLLineStyle.ThickThin },
-                { Vml.StrokeLineStyleValues.ThinThick, XLLineStyle.ThinThick },
-                { Vml.StrokeLineStyleValues.ThinThin, XLLineStyle.ThinThin },
-            };
-
-        public static XLLineStyle ToClosedXml(this Vml.StrokeLineStyleValues value)
-        {
-            return StrokeLineStyleMap[value];
         }
 
         private static readonly IReadOnlyDictionary<ConditionalFormatValues, XLConditionalFormatType> ConditionalFormatMap =

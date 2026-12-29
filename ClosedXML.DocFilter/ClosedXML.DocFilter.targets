@@ -1,0 +1,28 @@
+<Project>
+  <!-- The compiler writes the documentation of each member to the XML file. A user of the package can't use the
+       internal members, so remove their documentation. Import this file in a project that makes a package. -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ClosedXML.DocFilter.csproj"
+                      ReferenceOutputAssembly="false"
+                      OutputItemType="DocFilterAssembly"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <DocFilterHost>$(DOTNET_HOST_PATH)</DocFilterHost>
+    <DocFilterHost Condition="'$(DocFilterHost)' == ''">dotnet</DocFilterHost>
+  </PropertyGroup>
+
+  <!-- The stamp file is newer than the documentation file until the compiler writes the documentation file again. -->
+  <Target Name="RemoveInternalDocumentation"
+          AfterTargets="CoreCompile"
+          Condition="'$(DesignTimeBuild)' != 'true' And Exists('@(DocFileItem)')"
+          Inputs="@(IntermediateAssembly);@(DocFileItem);@(DocFilterAssembly)"
+          Outputs="$(IntermediateOutputPath)$(MSBuildProjectName).DocFilter.stamp">
+    <Exec Command="&quot;$(DocFilterHost)&quot; exec &quot;@(DocFilterAssembly)&quot; &quot;@(IntermediateAssembly->'%(FullPath)')&quot; &quot;@(DocFileItem->'%(FullPath)')&quot;" />
+    <Touch Files="$(IntermediateOutputPath)$(MSBuildProjectName).DocFilter.stamp" AlwaysCreate="true" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)$(MSBuildProjectName).DocFilter.stamp" />
+    </ItemGroup>
+  </Target>
+</Project>

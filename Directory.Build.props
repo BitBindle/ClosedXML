@@ -39,12 +39,9 @@
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
-    <!-- Nuget won't accept dll in nuget and pdb in snupkg because they have different checksum.
-         That is likely causes by Fody https://github.com/jbevain/cecil/issues/610. In the meantime,
-         just include pdb directly to nuget. Pdb also has to embed untracked sources, for example
-         the sources that the SDK generates in the obj directory. -->
+    <!-- The pdb is only in the symbol package (.snupkg). It embeds the untracked sources, for example the sources that
+         the SDK generates in the obj directory. -->
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.pdb</AllowedOutputExtensionsInPackageBuildOutputFolder>
 
     <LangVersion>9.0</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

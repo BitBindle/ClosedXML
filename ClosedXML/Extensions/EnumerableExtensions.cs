@@ -49,27 +49,5 @@ namespace ClosedXML.Excel
                 prev = enumerator.Current;
             }
         }
-
-        public static Boolean HasDuplicates<T>(this IEnumerable<T> source)
-        {
-            HashSet<T> distinctItems = new HashSet<T>();
-            foreach (var item in source)
-            {
-                if (!distinctItems.Add(item))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Select all <typeparamref name="TItem"/> that are not null.
-        /// </summary>
-        public static IEnumerable<TItem> WhereNotNull<T, TItem>(this IEnumerable<T> source, Func<T, TItem?> property)
-            where TItem : struct
-        {
-            return source.Select(property).Where(x => x.HasValue).Select(x => x!.Value);
-        }
     }
 }

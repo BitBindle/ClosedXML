@@ -270,42 +270,6 @@ namespace ClosedXML.Excel
 
         #region Operator Overloads
 
-        public static XLAddress operator +(XLAddress left, XLAddress right)
-        {
-            return new XLAddress(left.Worksheet,
-                                 left.RowNumber + right.RowNumber,
-                                 left.ColumnNumber + right.ColumnNumber,
-                                 left._fixedRow,
-                                 left._fixedColumn);
-        }
-
-        public static XLAddress operator -(XLAddress left, XLAddress right)
-        {
-            return new XLAddress(left.Worksheet,
-                                 left.RowNumber - right.RowNumber,
-                                 left.ColumnNumber - right.ColumnNumber,
-                                 left._fixedRow,
-                                 left._fixedColumn);
-        }
-
-        public static XLAddress operator +(XLAddress left, Int32 right)
-        {
-            return new XLAddress(left.Worksheet,
-                                 left.RowNumber + right,
-                                 left.ColumnNumber + right,
-                                 left._fixedRow,
-                                 left._fixedColumn);
-        }
-
-        public static XLAddress operator -(XLAddress left, Int32 right)
-        {
-            return new XLAddress(left.Worksheet,
-                                 left.RowNumber - right,
-                                 left.ColumnNumber - right,
-                                 left._fixedRow,
-                                 left._fixedColumn);
-        }
-
         public static Boolean operator ==(XLAddress left, XLAddress right)
         {
             return left.Equals(right);

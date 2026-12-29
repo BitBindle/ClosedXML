@@ -256,8 +256,8 @@ internal partial class SheetDataReader
         }
 
         // If the cell doesn't contain value, we should invalidate it, otherwise rely on the stored value.
-        // The value is likely more reliable. It should be set when cellFormula.CalculateCell is set or
-        // when value is missing. Formula can be null in some cases, e.g. slave cells of array formula.
+        // The value is likely more reliable, also for a formula with the attribute ca. Formula can be null in some
+        // cases, e.g. slave cells of array formula.
         if (formula is not null && !v.HasValue)
         {
             formula.IsDirty = true;
@@ -320,17 +320,16 @@ internal partial class SheetDataReader
         {
             // The file has no formula in the other cells of the spill range, but they are read later.
             formula = XLCellFormula.DynamicA1(formulaText);
+            formula.AlwaysCalculateArray = _formulaAca;
             formulaSlice.Set(cellAddress, formula);
             valueSlice.SetShareString(cellAddress, false);
             _dynamicFormulas.Add((cellAddress, formula, spillRange));
         }
         else if (formulaType == CellFormulaValues.Array && _formulaArea is { } arrayArea) // Child cells of an array may have array type, but not ref, that is reserved for master cell
         {
-            var aca = _formulaAca;
-
             // Because cells are read from top-to-bottom, from left-to-right, none of child cells have
             // a formula yet. Also, Excel doesn't allow change of array data, only through parent formula.
-            formula = XLCellFormula.Array(formulaText, arrayArea, aca);
+            formula = XLCellFormula.Array(formulaText, arrayArea, _formulaAca);
             formulaSlice.SetArray(arrayArea, formula);
 
             for (var col = arrayArea.FirstPoint.Column; col <= arrayArea.LastPoint.Column; ++col)
@@ -397,6 +396,9 @@ internal partial class SheetDataReader
 
             valueSlice.SetShareString(cellAddress, false);
         }
+
+        if (formula is not null)
+            formula.AlwaysCalculateCell = _formulaCa;
 
         return formula;
 
