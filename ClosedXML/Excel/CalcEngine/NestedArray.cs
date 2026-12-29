@@ -81,8 +81,11 @@ internal sealed class NestedArray(AnyValue[,] items) : Array
     /// <summary>
     /// Replace each lambda with its error value. The references and the arrays stay in the array.
     /// </summary>
-    public static NestedArray ReadLambdas(Array array, CalcContext ctx)
+    public static Array ReadLambdas(Array array, CalcContext ctx)
     {
+        if (!ContainsLambda(array, ctx))
+            return array;
+
         var result = ctx.AllocateArray<AnyValue>(array.Height, array.Width);
         for (var row = 0; row < array.Height; ++row)
         {

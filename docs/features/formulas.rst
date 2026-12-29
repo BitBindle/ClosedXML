@@ -741,8 +741,9 @@ item, row or column.
 * A file has the prefix ``_xleta.`` for a function without a call. A save of a cell formula or of a defined name adds it. The formula of a
   conditional format or of a data validation needs the prefix.
 * A lambda or a function can be an item of an array, e.g. of ``HSTACK(SUM,MAX)``. ``INDEX``, ``XLOOKUP`` and the functions that move items
-  keep it, so ``INDEX(HSTACK(SUM,MAX),1,2)(2,3)`` is ``3``. The cell of such an item has the value ``#CALC!``. An array from ``IF`` or from
-  another function that calculates each item has ``#CALC!`` and not the lambda.
+  keep it, so ``INDEX(HSTACK(SUM,MAX),1,2)(2,3)`` is ``3``. The cell of such an item has the value ``#CALC!``. A
+  function that calculates each item does not keep the lambda, e.g. ``IF({1,0},SUM,MAX)`` has ``#CALC!``. ``LEN(HSTACK(SUM,12))`` has ``#VALUE!`` for
+  the function.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.
 * If the lambda gives an array with more than one item, the result is ``#CALC!``. Only ``REDUCE`` accepts such a
   result.

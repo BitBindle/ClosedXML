@@ -9,7 +9,8 @@ namespace ClosedXML.Tests.Excel.CalcEngine;
 [TestFixture]
 public class FunctionItemTests
 {
-    // A check workbook has these results of Excel. A file has #VALUE! for a cell with #CALC!, so the first result can also be #VALUE!.
+    // A check workbook has these results of Excel. A file has #VALUE! for a cell with #CALC!, so it does not show which of the two errors
+    // Excel has.
     [TestCase("INDEX(GROUPBY({\"a\";\"b\"},{1;2},VSTACK(HSTACK(SUM,MAX),HSTACK(\"S\",MIN)),0,0),1,3)", "#CALC!")]
     [TestCase("TYPE(INDEX(GROUPBY({\"a\";\"b\"},{1;2},VSTACK(HSTACK(SUM,MAX),HSTACK(\"S\",MIN)),0,0),1,3))", "128")]
     [TestCase("ISERROR(INDEX(GROUPBY({\"a\";\"b\"},{1;2},VSTACK(HSTACK(SUM,MAX),HSTACK(\"S\",MIN)),0,0),1,3))", "FALSE")]
