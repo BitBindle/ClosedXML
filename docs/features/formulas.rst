@@ -361,6 +361,10 @@ The place that uses such a value selects the rule:
 * An array formula, a dynamic array formula and an argument that needs an array, e.g. of ``SUMPRODUCT``, use all results.
   ``IXLWorksheet.Evaluate`` without a formula address also uses them.
 
+``TAKE`` can return a range. An operator uses all cells of this range, without implicit intersection. So ``SUM(TAKE(A1:A3,2)*2)`` uses
+two cells. The range that ``TRIMRANGE`` returns has implicit intersection. ClosedXML has the rule of ``TAKE`` also for ``DROP``, but the
+result of Excel for a range from ``DROP`` is not recorded.
+
 The cell shows only the first item, e.g. ``1`` for ``LEN({"a","bb"})``. ``IXLWorksheet.EvaluateFormula`` returns all items.
 ``INDEX`` uses the first item of an array in its arguments. ``VLOOKUP``, ``HLOOKUP`` and ``XLOOKUP`` use only the first lookup value,
 e.g. in ``SUM(XLOOKUP({1;2},A1:A9,B1:B9))``. An argument of a function such as ``SUMPRODUCT`` uses all lookup values.

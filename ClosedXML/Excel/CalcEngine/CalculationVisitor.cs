@@ -31,7 +31,9 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue Visit(CalcContext context, UnaryNode node)
         {
             FormulaParser.EnsureSufficientStack();
-            var arg = node.Expression.Accept(context, this);
+            var arg = node.Operation is UnaryOp.SpillRange or UnaryOp.ImplicitIntersection
+                ? node.Expression.Accept(context, this)
+                : GetOperand(context, node.Expression);
 
             return node.Operation switch
             {
@@ -47,12 +49,17 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue Visit(CalcContext context, BinaryNode node)
         {
             FormulaParser.EnsureSufficientStack();
-            var leftArg = node.LeftExpression.Accept(context, this);
-            var rightArg = node.RightExpression.Accept(context, this);
+            AnyValue leftArg;
+            AnyValue rightArg;
             if (node.Operation is BinaryOp.Range or BinaryOp.Union or BinaryOp.Intersection)
             {
-                leftArg = ReferencesArray.ToFirstInNormalFormula(leftArg, context);
-                rightArg = ReferencesArray.ToFirstInNormalFormula(rightArg, context);
+                leftArg = ReferencesArray.ToFirstInNormalFormula(node.LeftExpression.Accept(context, this), context);
+                rightArg = ReferencesArray.ToFirstInNormalFormula(node.RightExpression.Accept(context, this), context);
+            }
+            else
+            {
+                leftArg = GetOperand(context, node.LeftExpression);
+                rightArg = GetOperand(context, node.RightExpression);
             }
 
             return node.Operation switch
@@ -74,6 +81,23 @@ namespace ClosedXML.Excel.CalcEngine
                 BinaryOp.Gt => AnyValue.IsGreaterThan(leftArg, rightArg, context),
                 _ => throw new NotSupportedException($"Unknown operator {node.Operation}.")
             };
+        }
+
+        /// <summary>
+        /// Get the value of an operand. In a normal formula, a range has implicit intersection there. But Excel uses all cells of the range
+        /// that <c>TAKE</c> returns, e.g. in <c>SUM(TAKE(A1:A3,2)*2)</c>. <c>DROP</c> has the same rule, but the result for its range is not
+        /// recorded. See <see cref="FunctionDefinition.HasAllCellsForOperator"/>.
+        /// </summary>
+        private AnyValue GetOperand(CalcContext context, ValueNode node)
+        {
+            var value = node.Accept(context, this);
+            if (context.IsArrayCalculation || node is not FunctionNode function || !value.TryPickReference(out var reference, out _) || reference.IsSingleCell())
+                return value;
+
+            if (!_functions.TryGetFunc(function.Name, out var definition) || !definition.HasAllCellsForOperator)
+                return value;
+
+            return value.TryPickSingleOrMultiValue(out var single, out var array, context) ? single.ToAnyValue() : array;
         }
 
         public AnyValue Visit(CalcContext context, FunctionNode functionNode)
