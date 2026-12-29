@@ -730,7 +730,10 @@ item, row or column.
   * ``IF`` or ``CHOOSE`` selects the function, e.g. ``IF(A1,SUM,MAX)(1,2)``.
   * The name is an argument of a lambda in the same place, e.g. ``LAMBDA(f,f(-2))(ABS)``.
 
-* In other places, the name can be a defined name. Then write the prefix, e.g. ``TYPE(_xleta.SUM)``.
+* In other places, the calculation looks for a defined name and for a table first, e.g. for ``Rate`` in ``A1*Rate``. If there is none,
+  the name is the function. So ``TYPE(SUM)`` is ``128``, and ``LET(g,LAMBDA(f,f(4)),g(SQRT))`` is ``2``. A save of a cell formula or of a
+  defined name then adds the prefix. The formula of a conditional format or of a data validation needs the prefix. If a table with the text
+  comes after the formula, the name is ``#NAME?``.
 * ``GROUPBY`` and ``PIVOTBY`` accept several functions only if ``HSTACK`` or ``VSTACK`` is directly the argument, not in a
   name of ``LET``.
 * The lambda gets a reference for each cell of a range, so it can call ``ROW(x)`` or ``OFFSET(x,0,1)``.

@@ -34,7 +34,8 @@ internal sealed partial class DisplayTextVisitor : CollectVisitor<DisplayTextVis
     /// <param name="point">The cell of the formula.</param>
     internal static string GetText(string formula, XLWorksheet sheet, Point point)
     {
-        formula = FormulaTransformation.RestoreSpillOperator(formula);
+        // The name of a function without its prefix is also in upper case.
+        formula = FormulaTransformation.AddFunctionPrefixes(FormulaTransformation.RestoreSpillOperator(formula), sheet.Workbook, sheet);
         var changes = new Changes(formula, sheet, point);
         try
         {

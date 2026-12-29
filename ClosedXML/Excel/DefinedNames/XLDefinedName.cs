@@ -216,6 +216,11 @@ internal class XLDefinedName : IXLDefinedName, IWorkbookListener
             WriteFormula(FormulaConverter.ModifyA1(_formula, newSheetName, 1, 1, RenameRefModVisitor.ForSheet(oldSheetName, newSheetName)));
     }
 
+    /// <summary>
+    /// Get the text of the formula for a file.
+    /// </summary>
+    internal string GetFileText() => FormulaTransformation.GetFileText(RefersTo, _container.Workbook, _container.Worksheet);
+
     [MemberNotNull(nameof(_formula), nameof(_references))]
     private void SetFormula(String value, bool isUserText)
     {

@@ -82,7 +82,8 @@ namespace ClosedXML.Excel
         /// workbook doesn't have, it gets the text of the formula, so compare names without case.
         /// A table and a workbook-scoped defined name with the same name get the same arguments,
         /// so the function blocks both or neither. A name of a different workbook, e.g. <c>[1]Sheet1!Rate</c>,
-        /// is also a name that the workbook doesn't have.
+        /// is also a name that the workbook doesn't have. In <c>Rate*2</c>, <c>Rate</c> is
+        /// the Excel function if the workbook has no such name or table. The filter does not get such a function.
         /// </para>
         /// <para>
         /// The evaluation of a blocked name throws an <see cref="InvalidOperationException"/>,

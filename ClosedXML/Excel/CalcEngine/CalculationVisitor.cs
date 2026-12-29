@@ -176,17 +176,24 @@ namespace ClosedXML.Excel.CalcEngine
 
         public AnyValue Visit(CalcContext context, NameNode node)
         {
-            if (node.Prefix is not null || !FunctionLambda.HasPrefix(node.Name))
+            var hasPrefix = FunctionLambda.HasPrefix(node.Name);
+            if (node.Prefix is not null || !(hasPrefix || IsFunctionValue(context, node.Name)))
                 return FirstResultArray.Create(context, node.GetValue(context));
 
             // The parameters of LET and LAMBDA are names, so a call with values is not possible.
-            var function = node.Name[FunctionLambda.Prefix.Length..];
+            var function = hasPrefix ? node.Name[FunctionLambda.Prefix.Length..] : node.Name;
             if (XLHelper.FunctionComparer.Equals(function, "LET") || XLHelper.FunctionComparer.Equals(function, "LAMBDA"))
                 return XLError.NameNotRecognized;
 
             return _functions.TryGetFunc(function, out var definition)
                 ? new FunctionLambda(function, definition)
                 : XLError.NameNotRecognized;
+        }
+
+        private static bool IsFunctionValue(CalcContext context, string name)
+        {
+            return !LocalNames<AnyValue>.TryGetValue(context.LocalNames, name, out _) &&
+                   FunctionNames.IsFunctionValue(name, context.HasWorkbook ? context.Workbook : null, context.NameScope ?? (context.HasWorksheet ? context.Worksheet : null));
         }
 
         public AnyValue Visit(CalcContext context, NotSupportedNode node)

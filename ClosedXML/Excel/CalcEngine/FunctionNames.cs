@@ -40,6 +40,22 @@ internal static class FunctionNames
 
     internal static bool IsFunction(string name) => Names.Value.Contains(name);
 
+    internal static bool IsFunction(ReadOnlySpan<char> name) => Names.Value.GetAlternateLookup<ReadOnlySpan<char>>().Contains(name);
+
+    /// <summary>
+    /// Is a name without a call the function as a value, e.g. <c>SUM</c> in <c>TYPE(SUM)</c>? A defined name or a table with the same
+    /// text has priority.
+    /// </summary>
+    /// <param name="name">The name in the formula. It is not a name of <c>LET</c> or a parameter of <c>LAMBDA</c>.</param>
+    /// <param name="workbook">The workbook of the formula, or null if the formula has no workbook.</param>
+    /// <param name="sheet">The sheet of the formula, or null for a formula without a sheet.</param>
+    internal static bool IsFunctionValue(string name, XLWorkbook? workbook, XLWorksheet? sheet)
+    {
+        return IsFunction(name) &&
+               sheet?.DefinedNames.Contains(name) != true &&
+               (workbook is null || (!workbook.DefinedNamesInternal.Contains(name) && !workbook.TryGetTable(name, out _)));
+    }
+
     /// <summary>
     /// Does a call with this number of arguments miss an argument of a pair?
     /// </summary>

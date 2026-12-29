@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using ClosedXML.Excel;
+using ClosedXML.Excel.CalcEngine.Visitors;
 using NUnit.Framework;
 
 namespace ClosedXML.Tests.Excel.CalcEngine;
@@ -300,6 +301,278 @@ public class LambdaFunctionTests
 
         ws.Cell("A1000").Value = 5;
         Assert.AreEqual(15, ws.Cell("M1").Value);
+    }
+
+    // Results that the repository DnaCalc/DnaCalc recorded in Excel for Windows.
+    [TestCase("RATE", "#CALC!")]
+    [TestCase("SUM(A1:A2)+RATE", "#VALUE!")]
+    [TestCase("RATE*2", "#VALUE!")]
+    [TestCase("SUM(RATE)", "#VALUE!")]
+    [TestCase("RATE+1", "#VALUE!")]
+    [TestCase("IFERROR(RATE,-1)", "#CALC!")]
+    [TestCase("ISERROR(RATE)", "FALSE")]
+    [TestCase("ERROR.TYPE(RATE)", "#N/A")]
+    [TestCase("IF(A1>0,1,RATE)", "1")]
+    [TestCase("-RATE", "#VALUE!")]
+    [TestCase("RATE&\"x\"", "#VALUE!")]
+    [TestCase("RATE=RATE", "#VALUE!")]
+    [TestCase("MAX(RATE,1)", "#VALUE!")]
+    [TestCase("AND(RATE)", "#VALUE!")]
+    [TestCase("ABS(RATE)", "#VALUE!")]
+    [TestCase("N(RATE)", "#VALUE!")]
+    [TestCase("T(RATE)", "#VALUE!")]
+    [TestCase("LEN(RATE)", "#VALUE!")]
+    [TestCase("SUM(LAMBDA(x,x))", "#VALUE!")]
+    [TestCase("LAMBDA(x,x)+1", "#VALUE!")]
+    [TestCase("IF(TRUE,RATE)", "#CALC!")]
+    [TestCase("IFNA(RATE,1)", "#CALC!")]
+    [TestCase("CHOOSE(1,RATE)", "#CALC!")]
+    [TestCase("INDEX(RATE,1)", "#CALC!")]
+    [TestCase("ISERR(RATE)", "FALSE")]
+    [TestCase("ISNA(RATE)", "FALSE")]
+    [TestCase("ISNUMBER(RATE)", "FALSE")]
+    [TestCase("ISTEXT(RATE)", "FALSE")]
+    [TestCase("ISLOGICAL(RATE)", "FALSE")]
+    [TestCase("ISREF(RATE)", "FALSE")]
+    [TestCase("TYPE(RATE)", "128")]
+    [TestCase("TYPE(LAMBDA(x,x))", "128")]
+    [TestCase("COUNT(RATE)", "0")]
+    [TestCase("COUNTA(RATE)", "1")]
+    [TestCase("ROWS(RATE)", "1")]
+    [TestCase("COLUMNS(RATE)", "1")]
+    [TestCase("ISBLANK(RATE)", "FALSE")]
+    [TestCase("ISNONTEXT(RATE)", "TRUE")]
+    [TestCase("ISEVEN(RATE)", "#VALUE!")]
+    [TestCase("SUM(A1:A2,RATE)", "#VALUE!")]
+    [TestCase("AVERAGE(RATE)", "#VALUE!")]
+    [TestCase("CONCAT(RATE)", "#VALUE!")]
+    [TestCase("TEXTJOIN(\",\",,RATE)", "#VALUE!")]
+    [TestCase("ROUND(RATE,0)", "#VALUE!")]
+    [TestCase("NOT(RATE)", "#VALUE!")]
+    [TestCase("IFERROR(RATE*2,-1)", "-1")]
+    [TestCase("ISERROR(RATE*2)", "TRUE")]
+    [TestCase("ERROR.TYPE(RATE*2)", "3")]
+    [TestCase("COUNTA(RATE,1)", "2")]
+    [Issue("338")]
+    public void Function_as_a_value_has_the_result_of_Excel(string formula, string expected)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet();
+            ws.Cell("A1").Value = 1;
+            ws.Cell("A2").Value = 2;
+            ws.Cell("Z1").SetDynamicFormulaA1(formula);
+            Assert.AreEqual(expected, ws.Cell("Z1").Value.ToString(CultureInfo.InvariantCulture));
+            Assert.AreEqual(expected, ws.Evaluate(formula).ToString(CultureInfo.InvariantCulture));
+            wb.SaveAs(stream);
+        }
+
+        stream.Position = 0;
+        using (var wb = new XLWorkbook(stream))
+        {
+            var cell = wb.Worksheet(1).Cell("Z1");
+            StringAssert.Contains("_xleta.RATE", cell.FormulaA1.Replace("LAMBDA(_xlpm.x,_xlpm.x)", "_xleta.RATE"));
+            wb.RecalculateAllFormulas();
+            Assert.AreEqual(expected, cell.Value.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
+    // The first two texts are recorded in Excel. The others follow from the rule for them.
+    [TestCase("SUM", "_xleta.SUM")]
+    [TestCase("ISREF(SUM)", "ISREF(_xleta.SUM)")]
+    [TestCase("1+isnumber( (average) )", "1+isnumber( (_xleta.average) )")]
+    [TestCase("Year!$T$1+SUM(Year!N:N,'Year'!A1)", "Year!$T$1+SUM(Year!N:N,'Year'!A1)")]
+    [TestCase("ISERROR(Total)", "ISERROR(Total)")]
+    [TestCase("\"SUM\"&LEN(\"a\")", "\"SUM\"&LEN(\"a\")")]
+    [TestCase("LET(max,1,max+1)", "_xlfn.LET(_xlpm.max,1,_xlpm.max+1)")]
+    [TestCase("SUM(1,2)+Year!Days", "SUM(1,2)+Year!Days")]
+    [Issue("338")]
+    public void Save_adds_the_prefix_of_a_function(string formula, string expected)
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb);
+            wb.AddWorksheet("Year");
+            ws.Cell("M1").FormulaA1 = formula;
+            ws.Range("N1:N2").FormulaArrayA1 = formula;
+            wb.DefinedNames.Add("Test", formula);
+            wb.SaveAs(stream);
+        }
+
+        stream.Position = 0;
+        using (var wb = new XLWorkbook(stream))
+        {
+            Assert.AreEqual(expected, wb.Worksheet(1).Cell("M1").FormulaA1);
+            Assert.AreEqual(expected, wb.Worksheet(1).Cell("N1").FormulaA1);
+            Assert.AreEqual(expected, wb.DefinedNames.DefinedName("Test").RefersTo);
+        }
+    }
+
+    // The results are not recorded, but they follow from the meaning of the functions.
+    [TestCase("LET(g,LAMBDA(f,f(4)),g(SQRT))", "2")]
+    [TestCase("LET(k,9,LAMBDA(f,f(k)))(SQRT)", "3")]
+    [TestCase("LAMBDA(x,SUM)(1)(2,3)", "5")]
+    [TestCase("LET(g,LAMBDA(x,SUM),g(1)(2,3))", "5")]
+    [TestCase("LET(g,LAMBDA(f,f(4)),h,SQRT,k,g,k(h))", "2")]
+    [TestCase("LAMBDA(x,LAMBDA(f,f(x)))(4)(SQRT)", "2")]
+    [TestCase("LET(a,LAMBDA(h,h(SQRT)),a(LAMBDA(f,f(4))))", "2")]
+    [TestCase("SWITCH(2,1,MAX,2,SUM,MIN)(2,3)", "5")]
+    [TestCase("IFS(A1>9,MAX,TRUE,SUM)(2,3)", "5")]
+    [TestCase("LET(f,SUM,TYPE(f))", "128")]
+    [TestCase("LET(sum,1,TYPE(sum))", "1")]
+    [TestCase("TYPE(LET)", "16")]
+    [TestCase("SUM(GROUPBY(A1:A2,A1:A2,CHOOSE(1,SUM),0,0))", "6")]
+    [Issue("338")]
+    public void Function_can_be_an_argument_or_a_result(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("M1").SetDynamicFormulaA1(formula);
+        Assert.AreEqual(expected, ws.Cell("M1").Value.ToString(CultureInfo.InvariantCulture));
+        Assert.AreEqual(expected, ws.Evaluate(formula).ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Formula_without_a_sheet_can_have_a_function_as_a_value()
+    {
+        using var wb = new XLWorkbook();
+        Assert.AreEqual(128, wb.Evaluate("TYPE(SUM)"));
+        Assert.AreEqual(128, XLWorkbook.EvaluateExpr("TYPE(SUM)"));
+    }
+
+    // The priority of the name is not recorded.
+    [Test]
+    [Issue("338")]
+    public void Defined_name_or_table_has_priority_also_if_it_comes_after_the_formula()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb);
+            ws.Cell("M1").FormulaA1 = "A1*Rate";
+            ws.Cell("M2").FormulaA1 = "TYPE(Days)";
+            ws.Cell("M3").FormulaA1 = "ISREF(Year)";
+            Assert.AreEqual(XLError.IncompatibleValue, ws.Cell("M1").Value);
+            Assert.AreEqual(128, ws.Cell("M2").Value);
+
+            wb.DefinedNames.Add("Test", "ISNUMBER(Rate)");
+            wb.DefinedNames.Add("Rate", "5");
+            ws.DefinedNames.Add("Days", "\"text\"");
+            ws.Cell("G1").InsertTable(new[] { 7 }, "Year");
+            AssertNames(ws);
+            AssertNames(ws.CopyTo("Copy"));
+            wb.SaveAs(stream);
+        }
+
+        stream.Position = 0;
+        using (var wb = new XLWorkbook(stream))
+        {
+            AssertNames(wb.Worksheet(1));
+            AssertNames(wb.Worksheet("Copy"));
+            Assert.AreEqual("ISREF(Year)", wb.Worksheet(1).Cell("M3").FormulaA1);
+            Assert.AreEqual("ISNUMBER(Rate)", wb.DefinedNames.DefinedName("Test").RefersTo);
+
+            // Without the name, the formula has the function again.
+            wb.DefinedNames.Delete("Rate");
+            Assert.AreEqual(XLError.IncompatibleValue, wb.Worksheet(1).Cell("M1").Value);
+        }
+
+        static void AssertNames(IXLWorksheet ws)
+        {
+            Assert.AreEqual("A1*Rate", ws.Cell("M1").FormulaA1);
+            Assert.AreEqual(ws.Cell("A1").Value.GetNumber() * 5, ws.Cell("M1").Value);
+            Assert.AreEqual("TYPE(Days)", ws.Cell("M2").FormulaA1);
+            Assert.AreEqual(2, ws.Cell("M2").Value);
+            Assert.AreEqual(true, ws.Evaluate("Test"));
+        }
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Table_with_the_text_of_a_function_changes_the_result()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("M1").FormulaA1 = "TYPE(Year)";
+        Assert.AreEqual(128, ws.Cell("M1").Value);
+
+        // The formula has no brackets for the table, so the name is #NAME?.
+        var table = ws.Cell("G1").InsertTable(new[] { 7 }, "Year");
+        Assert.AreEqual(16, ws.Cell("M1").Value);
+        table.Name = "Other";
+        Assert.AreEqual(128, ws.Cell("M1").Value);
+        table.Name = "Year";
+        Assert.AreEqual(16, ws.Cell("M1").Value);
+        ws.Tables.Remove("Year");
+        Assert.AreEqual(128, ws.Cell("M1").Value);
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Save_keeps_a_name_of_a_sheet_in_a_defined_name_of_the_workbook()
+    {
+        using var stream = new MemoryStream();
+        using (var wb = new XLWorkbook())
+        {
+            var ws = CreateSheet(wb);
+            ws.DefinedNames.Add("Rate", "5");
+            wb.DefinedNames.Add("Test", "ISNUMBER(Rate)");
+            Assert.AreEqual(true, ws.Evaluate("Test"));
+            wb.SaveAs(stream);
+        }
+
+        stream.Position = 0;
+        using (var wb = new XLWorkbook(stream))
+        {
+            Assert.AreEqual("ISNUMBER(Rate)", wb.DefinedNames.DefinedName("Test").RefersTo);
+            Assert.AreEqual(true, wb.Worksheet(1).Evaluate("Test"));
+        }
+    }
+
+    // FORMULATEXT writes a function in upper case and a name as it is. Excel stores the function in upper case.
+    [TestCase("TYPE(sum)", "=TYPE(SUM)")]
+    [TestCase("TYPE(_xleta.sum)", "=TYPE(SUM)")]
+    [TestCase("TYPE(rate)", "=TYPE(rate)")]
+    [TestCase("LET(max,1,max)", "=LET(max,1,max)")]
+    [Issue("338")]
+    public void Text_of_a_formula_has_the_function_in_upper_case(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        wb.DefinedNames.Add("Rate", "5");
+        ws.Cell("M1").FormulaA1 = formula;
+        Assert.AreEqual(expected, ws.Evaluate("FORMULATEXT(M1)"));
+    }
+
+    // A different program can write the local names without their prefix.
+    [TestCase("_xlfn.LET(max,1,max+1)", "_xlfn.LET(max,1,max+1)")]
+    [TestCase("_xlfn.LET(max,max,TYPE(max))", "_xlfn.LET(max,_xleta.max,TYPE(max))")]
+    [TestCase("_xlfn.LET(_xlpm.max,1,max+1)", "_xlfn.LET(_xlpm.max,1,max+1)")]
+    [TestCase("_xlfn.LAMBDA(_xlop.max,max+TYPE(min))(1)+TYPE(max)", "_xlfn.LAMBDA(_xlop.max,max+TYPE(_xleta.min))(1)+TYPE(_xleta.max)")]
+    [TestCase("=_xlfn.LET(1,sum,max,2,max+TYPE(sum))", "=_xlfn.LET(1,_xleta.sum,max,2,max+TYPE(_xleta.sum))")]
+    [TestCase("TYPE(SUM", "TYPE(SUM")]
+    [Issue("338")]
+    public void Text_of_a_file_keeps_local_names_without_a_prefix(string formula, string expected)
+    {
+        using var wb = new XLWorkbook();
+        var ws = (XLWorksheet)wb.AddWorksheet();
+        Assert.AreEqual(expected, FormulaTransformation.GetFileText(formula, (XLWorkbook)wb, ws));
+    }
+
+    [Test]
+    [Issue("338")]
+    public void Function_as_an_argument_can_read_each_cell()
+    {
+        using var wb = new XLWorkbook();
+        var ws = CreateSheet(wb);
+        ws.Cell("M1").FormulaA1 = "LET(g,LAMBDA(f,f(\"A1\")*2),g(INDIRECT))";
+        ws.Cell("A1").Value = 5;
+        Assert.AreEqual(10, ws.Cell("M1").Value);
+        ws.Cell("A1").Value = 7;
+        Assert.AreEqual(14, ws.Cell("M1").Value);
     }
 
     [TestCase("MAP(A1:A2,LAMBDA(x,x))", "_xlfn.MAP(A1:A2,_xlfn.LAMBDA(_xlpm.x,_xlpm.x))")]
