@@ -114,6 +114,19 @@ public class NameRangeTests
         Assert.AreEqual(expected, ws.Cell("C8").Value);
     }
 
+    [Test]
+    [Issue("338")]
+    public void Text_of_a_column_is_an_unknown_name_in_the_R1C1_style()
+    {
+        using var wb = CreateWorkbook(out var ws);
+
+        // The result is not recorded.
+        ws.Cell("C8").FormulaR1C1 = "SUM(G:G)";
+
+        Assert.AreEqual("SUM((G):G)", ws.Cell("C8").FormulaA1);
+        Assert.AreEqual(XLError.NameNotRecognized, ws.Cell("C8").Value);
+    }
+
     [TestCase("LET(a,G8,SUM(a:G10))", "_xlfn.LET(_xlpm.a,G8,SUM(_xlpm.a:G10))")]
     [TestCase("SUM(tax:G10)", "SUM(tax:G10)")]
     [Issue("338")]

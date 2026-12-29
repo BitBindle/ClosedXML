@@ -415,7 +415,7 @@ namespace ClosedXML.Tests
                 ws.Cell("A2").FormulaR1C1 = "=1";
                 ws.Cell("A3").FormulaR1C1 = "=1";
                 ws.Cell("A4").FormulaR1C1 = "=1";
-                ws.Cell("B1").FormulaR1C1 = "SUM(A:A)";
+                ws.Cell("B1").FormulaR1C1 = "SUM(C1)";
                 Assert.AreEqual(1, ws.Cell("B1").Value);
             }
 
@@ -426,7 +426,7 @@ namespace ClosedXML.Tests
                 ws.Cell("A2").SetFormulaR1C1("=1");
                 ws.Cell("A3").SetFormulaR1C1("=1");
                 ws.Cell("A4").SetFormulaR1C1("=1");
-                ws.Cell("B1").SetFormulaR1C1("SUM(A:A)");
+                ws.Cell("B1").SetFormulaR1C1("SUM(C1)");
                 Assert.AreEqual(1, ws.Cell("B1").Value);
             }
         }
