@@ -1479,9 +1479,10 @@ namespace ClosedXML.Excel.CalcEngine
 
         private static AnyValue TTest(CalcContext ctx, Span<AnyValue> args)
         {
-            // A paired test ignores the references and the arrays in the second sample. The other tests read them as #NUM!.
+            // A paired test ignores the references and the arrays in the second sample. The other tests read them as #NUM!. A lambda is an error.
             if (args[1].TryPickArray(out var second) && second.HasReferences)
             {
+                second = NestedArray.ReadLambdas(second, ctx);
                 var isPaired = ToNumber(args[3], ctx).TryPickT0(out var typeNumber, out _) && Math.Truncate(typeNumber) == 1;
                 args[1] = isPaired
                     ? ReferencesArray.Read(NestedArray.Replace(second, string.Empty, ctx), ReferenceItems.Text, ctx)

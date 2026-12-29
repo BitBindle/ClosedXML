@@ -404,6 +404,13 @@ namespace ClosedXML.Excel.CalcEngine
                 }
 
                 var items = GetReferenceItems(i, args.Length);
+                if (items is ReferenceItems.Each or ReferenceItems.EachInArrayFormula && !array.ContainsReference(ctx))
+                {
+                    // An array of functions and values has no reference, so it is a usual array for a function such as COUNTIF.
+                    arg = ReferencesArray.Read(array, ReferenceItems.Text, ctx);
+                    continue;
+                }
+
                 if (items == ReferenceItems.Each || (items == ReferenceItems.EachInArrayFormula && ctx.IsArrayFormula))
                     continue;
 
