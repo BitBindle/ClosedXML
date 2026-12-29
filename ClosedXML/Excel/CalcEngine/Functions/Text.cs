@@ -1218,7 +1218,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return false;
 
             // No idea how Date/Time parsing works, good enough for initial approach
-            culture = culture.WithColonInTime();
+            culture = culture.WithColonInTime(text);
             var cultureFormat = culture.DateTimeFormat;
             var dateFormats = new[]
             {

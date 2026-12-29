@@ -12,9 +12,9 @@ namespace ClosedXML.Excel.CalcEngine.Functions;
 /// <c>TT.MM.JJJJ</c> and <c>0,00</c> in German. This class writes the format with the English letters and separators.
 /// </summary>
 /// <remarks>
-/// The project DnaCalc has recorded results of Excel for German, French, Turkish, Japanese and English. A check workbook has results for
-/// Finnish. The letters of the other languages are from the documentation of Microsoft for <c>TEXT</c>, as this project has them. The file
-/// <c>THIRD-PARTY-NOTICES.md</c> has its license.
+/// The project DnaCalc has recorded results of Excel for German, French, Turkish, Japanese and English. The letters
+/// of the other languages are from the documentation of Microsoft for <c>TEXT</c>, as DnaCalc has them. The file
+/// <c>THIRD-PARTY-NOTICES.md</c> has the license of DnaCalc. A check workbook has results of Excel for Finnish.
 /// </remarks>
 internal sealed class LocalFormatCode
 {

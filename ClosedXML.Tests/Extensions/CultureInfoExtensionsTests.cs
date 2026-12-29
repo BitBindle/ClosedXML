@@ -8,18 +8,28 @@ namespace ClosedXML.Tests.Extensions;
 public class CultureInfoExtensionsTests
 {
     // The parser of dates keeps the names of the months only for a culture that can't change.
-    [Test]
+    [TestCase("fi-FI")]
+    [TestCase("fi")]
     [Issue("453")]
-    public void Copy_of_a_culture_that_cannot_change_also_cannot_change()
+    public void Copy_with_a_colon_cannot_change(string name)
     {
-        var finnish = CultureInfo.GetCultureInfo("fi-FI");
-        Assert.IsTrue(finnish.WithColonInTime().DateTimeFormat.IsReadOnly);
-        Assert.AreSame(finnish.WithColonInTime(), finnish.WithColonInTime());
+        var culture = CultureInfo.GetCultureInfo(name);
+        var copy = culture.WithColonInTime("18:30");
+        Assert.AreEqual(":", copy.DateTimeFormat.TimeSeparator);
+        Assert.IsTrue(copy.DateTimeFormat.IsReadOnly);
+        Assert.AreSame(copy, culture.WithColonInTime("18.30"));
+    }
 
-        var thai = CultureInfo.GetCultureInfo("th-TH");
-        Assert.IsInstanceOf<GregorianCalendar>(thai.WithGregorianCalendar().DateTimeFormat.Calendar);
-        Assert.IsTrue(thai.WithGregorianCalendar().DateTimeFormat.IsReadOnly);
-        Assert.AreSame(thai.WithGregorianCalendar(), thai.WithGregorianCalendar());
+    [TestCase("th-TH")]
+    [TestCase("th")]
+    [Issue("453")]
+    public void Copy_with_the_gregorian_calendar_cannot_change(string name)
+    {
+        var culture = CultureInfo.GetCultureInfo(name);
+        var copy = culture.WithGregorianCalendar();
+        Assert.IsInstanceOf<GregorianCalendar>(copy.DateTimeFormat.Calendar);
+        Assert.IsTrue(copy.DateTimeFormat.IsReadOnly);
+        Assert.AreSame(copy, culture.WithGregorianCalendar());
     }
 
     [Test]
@@ -28,8 +38,16 @@ public class CultureInfoExtensionsTests
     {
         var culture = (CultureInfo)CultureInfo.GetCultureInfo("fi-FI").Clone();
         culture.DateTimeFormat.LongTimePattern = "HH.mm.ss";
-        Assert.AreEqual("HH:mm:ss", culture.WithColonInTime().DateTimeFormat.LongTimePattern);
+        Assert.AreEqual("HH:mm:ss", culture.WithColonInTime("18:30").DateTimeFormat.LongTimePattern);
         culture.DateTimeFormat.LongTimePattern = "H.mm";
-        Assert.AreEqual("H:mm", culture.WithColonInTime().DateTimeFormat.LongTimePattern);
+        Assert.AreEqual("H:mm", culture.WithColonInTime("18:30").DateTimeFormat.LongTimePattern);
+    }
+
+    [Test]
+    [Issue("453")]
+    public void Text_without_a_separator_of_a_time_needs_no_copy()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("fi-FI").Clone();
+        Assert.AreSame(culture, culture.WithColonInTime("A1"));
     }
 }

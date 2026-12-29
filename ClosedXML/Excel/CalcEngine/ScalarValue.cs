@@ -579,7 +579,7 @@ namespace ClosedXML.Excel.CalcEngine
                 return false;
             }
 
-            culture = culture.WithColonInTime();
+            culture = culture.WithColonInTime(text);
             text = RemoveHyphenAfterTime(LocalNumberText.ReplaceWords(text, culture, timeProvider), culture, timeProvider, use1904DateSystem);
             return TryParseDate(text, culture, timeProvider, use1904DateSystem, hasTime: true, out serialDateTime) ||
                    TryParseTime(text, culture, out serialDateTime) ||

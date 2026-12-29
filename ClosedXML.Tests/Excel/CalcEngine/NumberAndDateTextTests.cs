@@ -205,7 +205,7 @@ public class NumberAndDateTextTests
     [TestCase("en-US", "12,34,567", null)]
     [TestCase("en-IN", "12,34,567", 1234567)]
     // The point is a separator of a date in German and in Finnish. It is also the separator of a time in the culture fi-FI of .NET, but
-    // not in a text. A check workbook has the results of Excel for 18:30, 18.30 and 18.30.15 in Finnish. The other results in Finnish,
+    // not in a text. A check workbook has the results of Excel for 18:30, 18.30, 18.30.15 and 1-Mar-2020 in Finnish. The other results in Finnish,
     // Danish and Indonesian are not recorded.
     [TestCase("de-DE", "1.2.2020", 43862)]
     [TestCase("de-DE", "10.30", 11232)]
@@ -216,7 +216,7 @@ public class NumberAndDateTextTests
     [TestCase("fi-FI", "10.30", 11232)]
     [TestCase("fi-FI", "1.2.2020 18:30", 43862 + 18.5 / 24)]
     [TestCase("fi-FI", "1.2.2020 18.30", null)]
-    [TestCase("fi-FI", "1-Mar-2020", 44136)] // The start of "marraskuu", also a recorded result.
+    [TestCase("fi-FI", "1-Mar-2020", 44136)] // The start of "marraskuu".
     [TestCase("da-DK", "18:30", 18.5 / 24)]
     [TestCase("da-DK", "18.30.15", null)]
     [TestCase("id-ID", "18:30", 18.5 / 24)]
