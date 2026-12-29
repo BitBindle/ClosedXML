@@ -220,7 +220,7 @@ namespace ClosedXML.Excel.CalcEngine
         private static bool IsFunctionValue(CalcContext context, string name)
         {
             return !LocalNames<AnyValue>.TryGetValue(context.LocalNames, name, out _) &&
-                   FunctionNames.IsFunctionValue(name, context.HasWorkbook ? context.Workbook : null, context.NameScope ?? (context.HasWorksheet ? context.Worksheet : null));
+                   context.IsFunctionValue(name);
         }
 
         public AnyValue Visit(CalcContext context, NotSupportedNode node)

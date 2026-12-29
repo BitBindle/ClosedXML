@@ -105,6 +105,12 @@ internal sealed class CalcContext
 
     internal bool HasWorkbook { get; }
 
+    /// <inheritdoc cref="FunctionNames.IsFunctionValue"/>
+    internal bool IsFunctionValue(string name)
+    {
+        return FunctionNames.IsFunctionValue(name, HasWorkbook ? Workbook : null, NameScope ?? (HasWorksheet ? Worksheet : null));
+    }
+
     /// <summary>
     /// The names of <c>LET</c> and the parameters of <c>LAMBDA</c> that the evaluated part of the formula can use.
     /// </summary>
