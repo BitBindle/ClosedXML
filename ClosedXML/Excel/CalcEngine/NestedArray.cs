@@ -58,6 +58,27 @@ internal sealed class NestedArray(AnyValue[,] items) : Array
     public static NestedArray ReadFirstValues(Array array, CalcContext ctx) => Replace(array, null, ctx);
 
     /// <summary>
+    /// Is an item a lambda? An array of references has no lambda, also if all its references are errors.
+    /// </summary>
+    public static bool ContainsLambda(Array array, CalcContext ctx)
+    {
+        if (!array.HasReferences)
+            return false;
+
+        for (var row = 0; row < array.Height; ++row)
+        {
+            ctx.ThrowIfCancelled();
+            for (var column = 0; column < array.Width; ++column)
+            {
+                if (array.GetItem(row, column).IsLambda)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Replace each lambda with its error value. The references and the arrays stay in the array.
     /// </summary>
     public static NestedArray ReadLambdas(Array array, CalcContext ctx)

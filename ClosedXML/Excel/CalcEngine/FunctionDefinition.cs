@@ -246,7 +246,7 @@ namespace ClosedXML.Excel.CalcEngine
         public AnyValue CallFunction(CalcContext ctx, Span<AnyValue> args, bool isFunctionValue = false)
         {
             ReadFirstValuesOfGroupResults(args);
-            ReadFunctions(args);
+            ReadFunctions(ctx, args);
 
             // The first reference of an array can be a range that the function refuses.
             ReadReferences(ctx, args);
@@ -330,7 +330,7 @@ namespace ClosedXML.Excel.CalcEngine
             ReadFirstValuesOfGroups(args, ctx.UsesFirstValueOfGroup || (UsesFirstValueOfGroup && ctx.IntersectsArrayOfGroup));
 
             ReadFirstValuesOfGroupResults(args);
-            ReadFunctions(args);
+            ReadFunctions(ctx, args);
             ReadReferences(ctx, args);
             ReplaceRefusedReferences(ctx, args);
             IntersectRange(ctx, args, isFunctionValue);
@@ -340,12 +340,12 @@ namespace ClosedXML.Excel.CalcEngine
         /// <summary>
         /// Change an array that can have functions to one value for the <see cref="LambdaParameter"/>, e.g. for <c>GROUPBY</c>.
         /// </summary>
-        private void ReadFunctions(Span<AnyValue> args)
+        private void ReadFunctions(CalcContext ctx, Span<AnyValue> args)
         {
             for (var i = 0; LambdaParameter is not null && i < args.Length; ++i)
             {
                 ref var arg = ref args[i];
-                if (!IsLambdaParameter(i, args.Length) || !arg.TryPickArray(out var array) || !array.HasReferences)
+                if (!IsLambdaParameter(i, args.Length) || !arg.TryPickArray(out var array) || !NestedArray.ContainsLambda(array, ctx))
                     continue;
 
                 arg = LambdaArray.TryGet(arg, out var lambda) ? lambda : new FunctionTable(array);
@@ -404,7 +404,7 @@ namespace ClosedXML.Excel.CalcEngine
                 }
 
                 var items = GetReferenceItems(i, args.Length);
-                if (items is ReferenceItems.Each or ReferenceItems.EachInArrayFormula && !array.ContainsReference(ctx))
+                if (items is ReferenceItems.Each or ReferenceItems.EachInArrayFormula && NestedArray.ContainsLambda(array, ctx) && !array.ContainsReference(ctx))
                 {
                     // An array of functions and values has no reference, so it is a usual array for a function such as COUNTIF.
                     arg = ReferencesArray.Read(array, ReferenceItems.Text, ctx);
@@ -470,7 +470,7 @@ namespace ClosedXML.Excel.CalcEngine
 
         /// <summary>
         /// Get the first error of the arguments that is not the value of an array or of a reference in an array. A text argument that
-        /// is not a number is also an error.
+        /// is not a number is also an error, and a lambda in an array too.
         /// </summary>
         private static XLError? GetOtherError(CalcContext ctx, Span<AnyValue> args)
         {
@@ -488,7 +488,11 @@ namespace ClosedXML.Excel.CalcEngine
                         ctx.ThrowIfCancelled();
                         for (var column = 0; column < array.Width; ++column)
                         {
-                            if (array.GetItem(row, column).TryPickError(out var error))
+                            var item = array.GetItem(row, column);
+                            if (item.IsLambda)
+                                return XLError.Calculation;
+
+                            if (item.TryPickError(out var error))
                                 return error;
                         }
                     }
@@ -652,7 +656,7 @@ namespace ClosedXML.Excel.CalcEngine
                     var itemResult = InvokeForItem(row, column);
                     if (itemResult.IsLambda)
                     {
-                        // An array of values can't have a lambda.
+                        // The result of this calculation has only values.
                         result[row, column] = XLError.Calculation;
                         continue;
                     }

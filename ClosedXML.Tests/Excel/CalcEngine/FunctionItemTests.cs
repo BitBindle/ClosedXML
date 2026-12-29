@@ -59,6 +59,10 @@ public class FunctionItemTests
     [TestCase("SUMPRODUCT(HSTACK(SUM,1))", "#CALC!")]
     [TestCase("SUMPRODUCT(HSTACK(2,3))", "5")]
     [TestCase("COUNTIF(HSTACK(SUM,1,2),1)", "#VALUE!")]
+    [TestCase("MAX(HSTACK(SUM,GROUPBY({\"a\"},{1},LAMBDA(x,{1,2}),0,0)))", "#CALC!")]
+    [TestCase("MAX(HSTACK(SUM,1),GROUPBY({\"a\"},{1},LAMBDA(x,{1,2}),0,0))", "#CALC!")]
+    [TestCase("MAX(GROUPBY({\"a\"},{1},LAMBDA(x,{1,2}),0,0),HSTACK(SUM,1))", "#CALC!")]
+    [TestCase("MAX(GROUPBY({\"a\"},{1},LAMBDA(x,{1,2}),0,0))", "#N/A")]
     [TestCase("T.TEST({1,2,4,7},HSTACK(SUM,2,3,9),2,1)", "#CALC!")]
     [TestCase("T.TEST({1,2,4,7},HSTACK(SUM,2,3,9),2,2)", "#CALC!")]
     [TestCase("AGGREGATE(14,4,HSTACK(SUM,1,2),1)", "#CALC!")]
@@ -81,6 +85,14 @@ public class FunctionItemTests
     public void Functions_that_move_items_keep_the_function(string formula, string expected)
     {
         Assert.AreEqual(expected, Calculate(formula));
+    }
+
+    // The result is not recorded. An array of references without a function keeps its first error.
+    [Test]
+    [Issue("510")]
+    public void Array_of_invalid_references_is_not_a_table_of_functions()
+    {
+        Assert.AreEqual("#REF!", CalculateNormal("GROUPBY(1,1,OFFSET(A1,{-1;-2},0))"));
     }
 
     [Test]

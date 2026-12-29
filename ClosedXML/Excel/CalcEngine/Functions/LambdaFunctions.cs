@@ -309,7 +309,7 @@ internal static class LambdaFunctions
                 area = address;
             }
 
-            // An array of values can't have a lambda.
+            // A lambda that is not in an array has no items.
             if (value.IsLambda)
                 return false;
 
