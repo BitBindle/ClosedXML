@@ -358,7 +358,8 @@ internal sealed class XLTextComparer : StringComparer
             return 1;
 
         var count = 0;
-        foreach (var part in rune.ToString().Normalize(NormalizationForm.FormKD).EnumerateRunes())
+        Span<char> parts = stackalloc char[CharacterParts.MaxLength];
+        foreach (var part in parts[..CharacterParts.Write(rune, parts)].EnumerateRunes())
         {
             if (part.IsBmp && TryGetLetters((char)part.Value, out var letters))
                 count += letters.Length;

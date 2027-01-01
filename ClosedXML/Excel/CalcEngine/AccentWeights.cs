@@ -85,8 +85,7 @@ internal static class AccentWeights
         var count = 0;
         var ignoresAccents = false;
 
-        // One character has at most 18 parts.
-        Span<char> parts = stackalloc char[18];
+        Span<char> parts = stackalloc char[CharacterParts.MaxLength];
         while (!text.IsEmpty)
         {
             var c = text[0];
@@ -97,9 +96,9 @@ internal static class AccentWeights
                     ignoresAccents |= CanHaveOwnAccent(Rune.GetUnicodeCategory(rune));
 
                 // U+FFFE is not a character, and .NET refuses to normalize it.
-                if (c != '\uFFFE' && text[..length].TryNormalize(parts, out var partCount, NormalizationForm.FormKD))
+                if (c != '\uFFFE')
                 {
-                    foreach (var part in parts[..partCount])
+                    foreach (var part in parts[..CharacterParts.Write(rune, parts)])
                         TryWrite(part, weights, ref count, ref ignoresAccents);
                 }
             }
@@ -199,11 +198,12 @@ internal static class AccentWeights
     private static byte[] Create(char first, char last)
     {
         var weights = new byte[last - first + 1];
+        Span<char> parts = stackalloc char[CharacterParts.MaxLength];
         for (var c = first; c <= last; ++c)
         {
             var weight = 0;
             var letters = 0;
-            foreach (var part in c.ToString().Normalize(NormalizationForm.FormKD))
+            foreach (var part in parts[..CharacterParts.Write(new Rune(c), parts)])
             {
                 if (IsAccent(part))
                     weight += GetWeightOfAccent(part);
