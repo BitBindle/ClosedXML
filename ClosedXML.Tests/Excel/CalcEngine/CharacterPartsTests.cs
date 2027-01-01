@@ -29,7 +29,7 @@ internal class CharacterPartsTests
                 if (value is >= 0xA7F2 and <= 0xA7F4 or >= 0x10781 and <= 0x107BA or >= 0x1E030 and <= 0x1E06D)
                     continue;
 
-                // The outlined letters and digits are new in Unicode 16.
+                // The outlined letters and digits are new in Unicode 16. ICU 74 of the CI does not know them, so the test calculates their parts.
                 if (value is >= 0x1CCD6 and <= 0x1CCF9)
                     expected = GetOutlinedCharacter(value);
             }
